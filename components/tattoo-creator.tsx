@@ -417,6 +417,7 @@ function buildSkinBase(canvas: HTMLCanvasElement, gender: Gender) {
     }
   }
   ctx.putImageData(image, 0, 0);
+
   ctx.globalAlpha = 0.055;
   for (let i = 0; i < 1250; i += 1) {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -431,6 +432,129 @@ function buildSkinBase(canvas: HTMLCanvasElement, gender: Gender) {
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+
+  const vignette = ctx.createRadialGradient(SKIN_SIZE * 0.5, SKIN_SIZE * 0.42, SKIN_SIZE * 0.08, SKIN_SIZE * 0.5, SKIN_SIZE * 0.46, SKIN_SIZE * 0.56);
+  vignette.addColorStop(0, "rgba(255,255,255,.045)");
+  vignette.addColorStop(1, "rgba(0,0,0,.12)");
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, SKIN_SIZE, SKIN_SIZE);
+
+  ctx.strokeStyle = "rgba(80,41,34,.14)";
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(SKIN_SIZE * 0.5, SKIN_SIZE * 0.18);
+  ctx.quadraticCurveTo(SKIN_SIZE * 0.51, SKIN_SIZE * 0.33, SKIN_SIZE * 0.5, SKIN_SIZE * 0.48);
+  ctx.stroke();
+
+  const chestShade = ctx.createLinearGradient(0, SKIN_SIZE * 0.16, 0, SKIN_SIZE * 0.42);
+  chestShade.addColorStop(0, "rgba(255,255,255,.035)");
+  chestShade.addColorStop(.6, "rgba(72,34,29,.06)");
+  chestShade.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = chestShade;
+  ctx.beginPath();
+  ctx.ellipse(SKIN_SIZE * 0.5, SKIN_SIZE * 0.28, SKIN_SIZE * 0.22, SKIN_SIZE * 0.11, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const drawAreola = (x: number, y: number, scale = 1) => {
+    const areola = ctx.createRadialGradient(x, y, 1, x, y, 10 * scale);
+    areola.addColorStop(0, "rgba(84,44,40,.92)");
+    areola.addColorStop(.45, "rgba(126,71,62,.68)");
+    areola.addColorStop(1, "rgba(126,71,62,0)");
+    ctx.fillStyle = areola;
+    ctx.beginPath();
+    ctx.arc(x, y, 10 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(74,35,32,.95)";
+    ctx.beginPath();
+    ctx.arc(x, y, 2.7 * scale, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  if (gender === "male") {
+    drawAreola(SKIN_SIZE * 0.37, SKIN_SIZE * 0.28, 1.05);
+    drawAreola(SKIN_SIZE * 0.63, SKIN_SIZE * 0.28, 1.05);
+
+    ctx.fillStyle = "rgba(99,55,48,.42)";
+    ctx.beginPath();
+    ctx.arc(SKIN_SIZE * 0.5, SKIN_SIZE * 0.455, 5.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(45,24,20,.55)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(SKIN_SIZE * 0.5, SKIN_SIZE * 0.455, 3.2, 0.3, Math.PI + 0.4);
+    ctx.stroke();
+
+    const shortsTop = SKIN_SIZE * 0.62;
+    const shortsBottom = SKIN_SIZE * 0.82;
+    const shortsGradient = ctx.createLinearGradient(0, shortsTop, 0, shortsBottom);
+    shortsGradient.addColorStop(0, "#162238");
+    shortsGradient.addColorStop(.55, "#0e1526");
+    shortsGradient.addColorStop(1, "#090d16");
+    ctx.fillStyle = shortsGradient;
+    ctx.fillRect(SKIN_SIZE * 0.24, shortsTop, SKIN_SIZE * 0.52, shortsBottom - shortsTop);
+    ctx.fillStyle = "rgba(255,255,255,.08)";
+    for (let i = 0; i < 8; i += 1) {
+      const x = SKIN_SIZE * 0.27 + (i % 4) * 44;
+      const y = shortsTop + Math.floor(i / 4) * 40 + 10;
+      ctx.fillRect(x, y, 18, 3);
+      ctx.fillRect(x + 5, y + 6, 10, 2);
+    }
+    ctx.strokeStyle = "rgba(134,168,255,.62)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(SKIN_SIZE * 0.24, shortsTop, SKIN_SIZE * 0.52, shortsBottom - shortsTop);
+  } else {
+    ctx.fillStyle = "rgba(124,77,68,.16)";
+    ctx.beginPath();
+    ctx.ellipse(SKIN_SIZE * 0.43, SKIN_SIZE * 0.3, SKIN_SIZE * 0.07, SKIN_SIZE * 0.08, -0.18, 0, Math.PI * 2);
+    ctx.ellipse(SKIN_SIZE * 0.57, SKIN_SIZE * 0.3, SKIN_SIZE * 0.07, SKIN_SIZE * 0.08, 0.18, 0, Math.PI * 2);
+    ctx.fill();
+
+    const braGradient = ctx.createLinearGradient(0, SKIN_SIZE * 0.2, 0, SKIN_SIZE * 0.39);
+    braGradient.addColorStop(0, "#12243d");
+    braGradient.addColorStop(.6, "#0c1626");
+    braGradient.addColorStop(1, "#080d16");
+    ctx.fillStyle = braGradient;
+    ctx.beginPath();
+    ctx.moveTo(SKIN_SIZE * 0.32, SKIN_SIZE * 0.24);
+    ctx.quadraticCurveTo(SKIN_SIZE * 0.42, SKIN_SIZE * 0.2, SKIN_SIZE * 0.49, SKIN_SIZE * 0.26);
+    ctx.lineTo(SKIN_SIZE * 0.49, SKIN_SIZE * 0.38);
+    ctx.quadraticCurveTo(SKIN_SIZE * 0.4, SKIN_SIZE * 0.36, SKIN_SIZE * 0.32, SKIN_SIZE * 0.24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(SKIN_SIZE * 0.68, SKIN_SIZE * 0.24);
+    ctx.quadraticCurveTo(SKIN_SIZE * 0.58, SKIN_SIZE * 0.2, SKIN_SIZE * 0.51, SKIN_SIZE * 0.26);
+    ctx.lineTo(SKIN_SIZE * 0.51, SKIN_SIZE * 0.38);
+    ctx.quadraticCurveTo(SKIN_SIZE * 0.6, SKIN_SIZE * 0.36, SKIN_SIZE * 0.68, SKIN_SIZE * 0.24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(170,195,255,.48)";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(SKIN_SIZE * 0.36, SKIN_SIZE * 0.205);
+    ctx.lineTo(SKIN_SIZE * 0.31, SKIN_SIZE * 0.08);
+    ctx.moveTo(SKIN_SIZE * 0.64, SKIN_SIZE * 0.205);
+    ctx.lineTo(SKIN_SIZE * 0.69, SKIN_SIZE * 0.08);
+    ctx.moveTo(SKIN_SIZE * 0.5, SKIN_SIZE * 0.25);
+    ctx.lineTo(SKIN_SIZE * 0.5, SKIN_SIZE * 0.08);
+    ctx.stroke();
+
+    const pantiesTop = SKIN_SIZE * 0.63;
+    const pantiesGradient = ctx.createLinearGradient(0, pantiesTop, 0, SKIN_SIZE * 0.8);
+    pantiesGradient.addColorStop(0, "#12243d");
+    pantiesGradient.addColorStop(1, "#081018");
+    ctx.fillStyle = pantiesGradient;
+    ctx.beginPath();
+    ctx.moveTo(SKIN_SIZE * 0.31, pantiesTop);
+    ctx.lineTo(SKIN_SIZE * 0.69, pantiesTop);
+    ctx.lineTo(SKIN_SIZE * 0.61, SKIN_SIZE * 0.81);
+    ctx.lineTo(SKIN_SIZE * 0.39, SKIN_SIZE * 0.81);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(170,195,255,.45)";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
 }
 
 function visibleForGender(item: TattooItem, gender: Gender) {
@@ -501,8 +625,10 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
   const placementModeRef = useRef(placementMode);
   const onPlacedRef = useRef(onPlaced);
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [hoverCursor, setHoverCursor] = useState<{ x: number; y: number; visible: boolean }>({ x: 0, y: 0, visible: false });
 
   useEffect(() => { placementModeRef.current = placementMode; }, [placementMode]);
+  useEffect(() => { if (!placementMode) setHoverCursor({ x: 0, y: 0, visible: false }); }, [placementMode]);
   useEffect(() => { onPlacedRef.current = onPlaced; }, [onPlaced]);
 
   useEffect(() => {
@@ -558,7 +684,23 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    const onPointerDown = (event: PointerEvent) => { pointerStartRef.current = { x: event.clientX, y: event.clientY }; };
+    const updateHoverFromEvent = (event: PointerEvent) => {
+      if (!placementModeRef.current || !bodyMeshesRef.current.length) {
+        setHoverCursor((current) => current.visible ? { ...current, visible: false } : current);
+        return;
+      }
+      const rect = renderer.domElement.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      pointer.x = (x / rect.width) * 2 - 1;
+      pointer.y = -(y / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hit = raycaster.intersectObjects(bodyMeshesRef.current, false).find((candidate) => candidate.uv);
+      setHoverCursor({ x, y, visible: Boolean(hit?.uv) });
+    };
+    const onPointerDown = (event: PointerEvent) => { pointerStartRef.current = { x: event.clientX, y: event.clientY }; updateHoverFromEvent(event); };
+    const onPointerMove = (event: PointerEvent) => { updateHoverFromEvent(event); };
+    const onPointerLeave = () => { setHoverCursor((current) => current.visible ? { ...current, visible: false } : current); };
     const onPointerUp = (event: PointerEvent) => {
       if (!placementModeRef.current || !bodyMeshesRef.current.length) return;
       const start = pointerStartRef.current;
@@ -594,6 +736,8 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
       });
     };
     renderer.domElement.addEventListener("pointerdown", onPointerDown);
+    renderer.domElement.addEventListener("pointermove", onPointerMove);
+    renderer.domElement.addEventListener("pointerleave", onPointerLeave);
     renderer.domElement.addEventListener("pointerup", onPointerUp);
 
     const resize = () => {
@@ -629,6 +773,8 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
       visibilityObserver.disconnect();
       observer.disconnect();
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+      renderer.domElement.removeEventListener("pointermove", onPointerMove);
+      renderer.domElement.removeEventListener("pointerleave", onPointerLeave);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       controls.dispose();
       if (bodyRef.current) disposeObject(bodyRef.current);
@@ -1013,7 +1159,7 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [tattoos, selectedId, gender, bodyRevision, focusZone, onUvPreviewChange]);
 
-  return <div className={`tattoo-real-body ${placementMode ? "placing" : ""}`} ref={rootRef} />;
+  return <div className={`tattoo-real-body ${placementMode ? "placing" : ""}`} ref={rootRef}>{placementMode && <div className={`tattoo-hover-cursor ${hoverCursor.visible ? "visible" : ""}`} style={{ left: hoverCursor.x, top: hoverCursor.y }}><span /><i /></div>}</div>;
 }
 
 function sizeFromFlag(flag: number, baseSize = 0x2000) {

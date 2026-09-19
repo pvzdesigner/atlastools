@@ -120,6 +120,17 @@ function downloadLocalFile(content: string, fileName: string, type = "applicatio
   const anchor = document.createElement("a"); anchor.href = url; anchor.download = fileName; anchor.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function downloadCanvasPng(canvas: HTMLCanvasElement, fileName: string) {
+  canvas.toBlob((blob) => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, "image/png");
+}
 const PART_TYPE_LABELS: Record<VehiclePartType, string> = {
   auto: "Automático", body: "Carroceria", glass: "Vidro", wheel: "Roda", door: "Porta", hood: "Capô", boot: "Porta-malas", interior: "Interior", collision: "Collision", other: "Outro",
 };
@@ -1248,8 +1259,43 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
     });
     const target = editableTextureForMesh(mesh, textures);
     if (target) setSelectedTextureId(textureDocKey(target));
-    setNotice(`${mesh.name || "Peça"} selecionada · ${target ? `diffuse ${target.name} · UV da peça pronto para editar` : "essa peça não possui diffuse editável detectada"}.`);
+    setNotice(`${mesh.name || "Peça"} selecionada · ${target ? `diffuse ${target.name} · pronto para gerar o UV e editar` : "essa peça não possui diffuse editável detectada"}.`);
   };
+
+  const openVehicleUvEditor = useCallback((nextMode: VehicleUvMode = "part") => {
+    if (nextMode === "part" && !selectedPartMesh) {
+      setNotice("Selecione uma peça antes de gerar o UV.");
+      return;
+    }
+    if (nextMode !== uvMode) changeUvMode(nextMode);
+    setTexturePanelOpen(true);
+    setPreviewMode("textured");
+    setNotice(nextMode === "part"
+      ? `${selectedPartMesh?.name || "Peça"} pronta · UV organizado aberto para edição em tempo real.`
+      : nextMode === "body"
+        ? "UV do carro inteiro aberto para edição em tempo real."
+        : `${selectedTexture?.name || "Textura"} aberta no editor YTD.`);
+  }, [changeUvMode, selectedPartMesh, selectedTexture, uvMode]);
+
+  const downloadCurrentUvMap = useCallback(() => {
+    if (uvMode !== "raw" && smartGuide) {
+      const suffix = uvMode === "part" ? safeName(selectedPartMesh?.name || "piece") : safeName(selectedTexture?.name || "vehicle");
+      downloadCanvasPng(smartGuide, `${safeName(name)}_${suffix}_uv.png`);
+      setNotice("UV map baixado em PNG.");
+      return;
+    }
+    if (uvMode === "raw" && selectedTexture) {
+      const data = textureDocsRef.current.get(textureDocKey(selectedTexture)) || imageDataFromTexture(selectedTexture);
+      const canvas = document.createElement("canvas");
+      canvas.width = data.width;
+      canvas.height = data.height;
+      canvas.getContext("2d")?.putImageData(data, 0, 0);
+      downloadCanvasPng(canvas, `${safeName(name)}_${safeName(selectedTexture.name)}.png`);
+      setNotice("Texture sheet baixada em PNG.");
+      return;
+    }
+    setNotice("Nenhum UV pronto para baixar ainda.");
+  }, [name, selectedPartMesh, selectedTexture, smartGuide, uvMode]);
 
   const classifySelectedPart = (type: VehiclePartType) => {
     if (!selectedPart) { setNotice("Selecione uma peça antes de classificar."); return; }
@@ -2174,6 +2220,8 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
     ? new Set([...baseViewportHidden, ...meshes.filter((mesh) => !glassSelectedSet.has(mesh.id)).map((mesh) => mesh.id)])
     : baseViewportHidden;
   const selectedTriangles = selectedPartMesh ? Math.floor(selectedPartMesh.indices.length / 3) : 0;
+  const selectedVertices = selectedPartMesh ? Math.floor(selectedPartMesh.positions.length / 3) : 0;
+  const selectedCharts = uvMode === "part" ? Math.max(1, organizedMeshes.length) : organizedTextureGroups.length;
   const canEditPart = Boolean(selectedPartMesh && selectedPartTexture);
   const canEditCurrent = uvMode === "part" ? canEditPart : uvMode === "body" ? organizedTextureGroups.length > 0 : Boolean(selectedTexture);
 
@@ -2185,8 +2233,8 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
     </section>
 
     {tab === "visual" && <section className="v821-panel">
-      <div className="v821-section-head"><div><h3>TEXTURE LAB</h3><small>Selecione uma peça clicando no carro.</small></div></div>
-      {selectedPartMesh ? <div className="v821-selected-card"><strong>{selectedPartMesh.name || "Peça"}</strong><span>{selectedPartMesh.materialName || "material"}</span><small>{selectedTriangles.toLocaleString("pt-BR")} tris · {selectedPartTexture?.name || "sem diffuse"}</small></div> : <div className="v821-empty-card">Clique em uma peça do veículo.</div>}
+      <div className="v821-section-head"><div><h3>VEHICLE UV MAPPER</h3><small>Fluxo otimizado: clique na peça, gere o UV e edite em tempo real.</small></div></div>
+      {selectedPartMesh ? <div className="v821-selected-card"><strong>{selectedPartMesh.name || "Peça"}</strong><span>{selectedPartMesh.materialName || "material"}</span><small>{selectedTriangles.toLocaleString("pt-BR")} tris · {selectedPartTexture?.name || "sem diffuse"}</small></div> : <div className="v821-empty-card">Clique em uma peça do veículo para selecionar o que você quer mapear.</div>}
       <label className="tool-check"><input type="checkbox" checked={isolatePart} disabled={!selectedPart} onChange={(event) => setIsolatePart(event.target.checked)}/> Isolar peça selecionada</label>
       <div className="v821-segmented three">
         <button className={uvMode === "part" ? "active" : ""} disabled={!canEditPart} onClick={() => changeUvMode("part")}>Peça</button>
@@ -2196,14 +2244,28 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       {(uvMode === "body" || uvMode === "raw") && <label className="tool-field">Textura para editar<select value={selectedTexture ? textureDocKey(selectedTexture) : ""} onChange={(event) => changeTexture(event.target.value)}>
         <option value="">Selecione uma textura…</option>
         {(uvMode === "body" ? smartTextureGroups.map((group) => group.texture) : (editableTextures.length ? editableTextures : textures)).map((texture) => <option key={textureDocKey(texture)} value={textureDocKey(texture)}>{texture.name} · {texture.width}×{texture.height}{texture.sourceFileName ? ` · ${baseName(texture.sourceFileName)}` : ""}</option>)}
-      </select><small>O editor carrega somente a textura selecionada para evitar travamentos.</small></label>}
-      <button className={`v821-editor-toggle ${texturePanelOpen ? "active" : ""}`} disabled={!canEditCurrent} onClick={() => setTexturePanelOpen((value) => !value)}><Paintbrush size={14}/>{texturePanelOpen ? "Fechar editor UV" : "Abrir editor UV"}</button>
+      </select><small>O editor carrega apenas a textura ativa para reduzir lag e deixar o preview mais leve.</small></label>}
+      <div className="v821-uv-actions">
+        <button className="tool-primary" disabled={!canEditCurrent} onClick={() => openVehicleUvEditor(uvMode === "raw" ? "raw" : uvMode === "body" ? "body" : "part")}><Paintbrush size={14}/>{texturePanelOpen ? "Continuar edição em tempo real" : "Gerar UV map / editar"}</button>
+        <button className="tool-secondary" disabled={uvMode !== "raw" ? !smartGuide : !selectedTexture} onClick={downloadCurrentUvMap}><Download size={13}/> Baixar PNG</button>
+      </div>
+      <div className="v821-zoov-stats">
+        <div><span>Vértices</span><b>{selectedVertices.toLocaleString("pt-BR")}</b></div>
+        <div><span>Charts</span><b>{selectedCharts.toLocaleString("pt-BR")}</b></div>
+        <div><span>Complexidade</span><b>{uvMessiness}/100</b></div>
+      </div>
+      <div className="v821-help-card">
+        <strong>Como usar</strong>
+        <small>1. Clique na peça no carro ou na lista.</small>
+        <small>2. Gere o UV map da peça selecionada.</small>
+        <small>3. Edite ao vivo no preview ou baixe o PNG.</small>
+      </div>
+      <button className={`v821-editor-toggle ${texturePanelOpen ? "active" : ""}`} disabled={!canEditCurrent} onClick={() => setTexturePanelOpen((value) => !value)}><Paintbrush size={14}/>{texturePanelOpen ? "Fechar editor UV" : "Abrir / fechar editor UV"}</button>
       {texturePanelOpen && <div className="v821-quick-actions">
         <div className="v85-color-row"><input type="color" value={vehicleColor} onChange={(event) => setVehicleColor(event.target.value)}/><button disabled={!canEditCurrent} onClick={() => workbenchRef.current?.addSolidColor(vehicleColor, .82, "multiply", uvMode === "raw" ? paintMeshes : undefined)}><Palette size={13}/> Camada de cor</button></div>
         <button disabled={!canEditCurrent} onClick={() => artworkRef.current?.click()}><ImagePlus size={13}/> Adicionar PNG / logo</button>
         {uvMode === "raw" && <button disabled={!selectedTexture} onClick={() => replaceTextureRef.current?.click()}><FileImage size={13}/> Substituir texture sheet</button>}
       </div>}
-      <div className="v821-info-line"><span>Complexidade UV</span><b>{uvMessiness}/100</b></div>
     </section>}
 
     {tab === "inspect" && <section className="v821-panel v823-inspector-panel">
