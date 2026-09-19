@@ -661,7 +661,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
   const [runtimeProperties, setRuntimeProperties] = useState<RuntimeVehicleProperties>(DEFAULT_RUNTIME_PROPERTIES);
   const [flagQuery, setFlagQuery] = useState("");
   const [rights, setRights] = useState(false);
-  const [selectedTextureName, setSelectedTextureName] = useState("");
+  const [selectedTextureId, setSelectedTextureId] = useState("");
   const [paintOn3d, setPaintOn3d] = useState(false);
   const [vehicleColor, setVehicleColor] = useState("#ff6846");
   const [liveCanvas, setLiveCanvas] = useState<HTMLCanvasElement | null>(null);
@@ -800,13 +800,13 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
   const selectedPartMesh = useMemo(() => meshes.find((mesh) => mesh.id === selectedPart) || null, [meshes, selectedPart]);
   const selectedPartTexture = useMemo(() => selectedPartMesh ? editableTextureForMesh(selectedPartMesh, textures) : undefined, [selectedPartMesh, textures]);
   const selectedTexture = useMemo(() =>
-    editableTextures.find((texture) => textureKey(texture.name) === textureKey(selectedTextureName))
+    editableTextures.find((texture) => textureDocKey(texture) === selectedTextureId)
+      || textures.find((texture) => textureDocKey(texture) === selectedTextureId)
       || selectedPartTexture
       || preferredTextureForMeshes(smartMeshes, editableTextures, "vehicle")
       || editableTextures[0]
-      || textures.find((texture) => textureKey(texture.name) === textureKey(selectedTextureName))
       || textures[0],
-  [editableTextures, selectedTextureName, selectedPartTexture, smartMeshes, textures]);
+  [editableTextures, selectedTextureId, selectedPartTexture, smartMeshes, textures]);
   const sheetMeshes = useMemo(() => {
     const key = textureKey(selectedTexture?.name);
     if (!key) return [];
@@ -822,11 +822,30 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
     }
     return sheetMeshes;
   }, [selectedPartMesh, selectedTexture, textures, sheetMeshes]);
+  // Group body meshes by diffuse texture once, then edit only one group at a time.
+  // The old body editor prepared every texture sheet simultaneously, which could
+  // decode several large YTD textures and make the browser stall on complex cars.
+  const smartTextureGroups = useMemo(() => {
+    const groups = new Map<string, { texture: ParsedTexture; meshes: ParsedMesh[] }>();
+    for (const mesh of smartMeshes) {
+      const target = editableTextureForMesh(mesh, textures);
+      if (!target) continue;
+      const key = textureKey(target.name);
+      const current = groups.get(key);
+      if (current) current.meshes.push(mesh);
+      else groups.set(key, { texture: target, meshes: [mesh] });
+    }
+    return [...groups.values()];
+  }, [smartMeshes, textures]);
+  const bodyTextureGroup = useMemo(() => {
+    const selectedKey = textureKey(selectedTexture?.name);
+    return smartTextureGroups.find((group) => textureKey(group.texture.name) === selectedKey) || smartTextureGroups[0];
+  }, [selectedTexture, smartTextureGroups]);
   const organizedMeshes = useMemo(() => {
     if (uvMode === "part") return selectedPartMesh ? [selectedPartMesh] : [];
-    if (uvMode === "body") return smartMeshes;
+    if (uvMode === "body") return bodyTextureGroup?.meshes || [];
     return [];
-  }, [uvMode, selectedPartMesh, smartMeshes]);
+  }, [uvMode, selectedPartMesh, bodyTextureGroup]);
   const organizedTextureGroups = useMemo(() => {
     const groups = new Map<string, { texture: ParsedTexture; meshes: ParsedMesh[] }>();
     for (const mesh of organizedMeshes) {
@@ -839,6 +858,15 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
     }
     return [...groups.values()];
   }, [organizedMeshes, textures]);
+  // While the texture editor is open, only expose the sheet currently being
+  // edited to the Three.js preview. Other materials stay visible in solid mode
+  // instead of forcing every YTD diffuse into GPU memory at once.
+  const editorPreviewTextures = useMemo(() => {
+    if (!texturePanelOpen || previewMode !== "textured") return textures;
+    if (uvMode === "raw") return selectedTexture ? [selectedTexture] : [];
+    const activeKeys = new Set(organizedTextureGroups.map((group) => textureKey(group.texture.name)));
+    return textures.filter((texture) => activeKeys.has(textureKey(texture.name)));
+  }, [texturePanelOpen, previewMode, textures, uvMode, selectedTexture, organizedTextureGroups]);
   const uvMessiness = useMemo(() => vehicleUvMessiness(organizedMeshes.length ? organizedMeshes : smartMeshes), [organizedMeshes, smartMeshes]);
   const lods = useMemo(() => [...new Set<number>(allMeshes.map((mesh) => mesh.lod))].sort((a: number, b: number) => a - b), [allMeshes]);
   const name = useMemo(() => modelName(entries, assets), [entries, assets]);
@@ -1083,11 +1111,24 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
     textureDocsRef.current.set(textureDocKey(selectedTexture), workbenchRef.current.exportImageData(selectedTexture.width, selectedTexture.height));
   }, [selectedTexture, uvMode]);
 
-  const changeTexture = (next: string) => { saveTextureDocument(); setSelectedTextureName(next); };
+  const changeTexture = (next: string) => {
+    // Commit the current sheet before swapping. This makes switching textures
+    // safe and guarantees each YTD document keeps its own edits.
+    if (uvMode === "raw") saveTextureDocument(); else commitSmartArtwork();
+    setPaintOn3d(false);
+    setSelectedTextureId(next);
+  };
   const changeUvMode = (next: VehicleUvMode) => {
     if (next === uvMode) return;
     if (uvMode === "raw") saveTextureDocument(); else commitSmartArtwork();
     setPaintOn3d(false);
+    if (next === "body") {
+      const currentKey = textureKey(selectedTexture?.name);
+      const available = smartTextureGroups.some((group) => textureKey(group.texture.name) === currentKey);
+      if (!available && smartTextureGroups[0]) setSelectedTextureId(textureDocKey(smartTextureGroups[0].texture));
+    } else if (next === "raw" && !selectedTexture && editableTextures[0]) {
+      setSelectedTextureId(textureDocKey(editableTextures[0]));
+    }
     setUvMode(next);
   };
 
@@ -1186,7 +1227,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       } else {
         setGlassAssignments(new Map(savedAssignments.filter((entry) => validMeshIds.has(entry.meshId) || entry.meshId.startsWith("physical-window::")).map((entry) => [entry.key, entry])));
       }
-      setSelectedTextureName(defaultTexture?.name || "");
+      setSelectedTextureId(defaultTexture ? textureDocKey(defaultTexture) : "");
       setNotice(`${modelName(resEntries, normalizedAssets)} pronto · ${all.length} malhas · ${parsedTextures.length} texturas · ${localEditable.length} diffuse(s) editável(is)${restoredProject ? " · autosave restaurado" : ""}.`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "Falha ao abrir veículo."); setAssets([]); setEntries([]); setSourceFiles([]); }
     finally { setLoading(false); }
@@ -1206,7 +1247,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       return next;
     });
     const target = editableTextureForMesh(mesh, textures);
-    if (target) setSelectedTextureName(target.name);
+    if (target) setSelectedTextureId(textureDocKey(target));
     setNotice(`${mesh.name || "Peça"} selecionada · ${target ? `diffuse ${target.name} · UV da peça pronto para editar` : "essa peça não possui diffuse editável detectada"}.`);
   };
 
@@ -2149,9 +2190,13 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       <label className="tool-check"><input type="checkbox" checked={isolatePart} disabled={!selectedPart} onChange={(event) => setIsolatePart(event.target.checked)}/> Isolar peça selecionada</label>
       <div className="v821-segmented three">
         <button className={uvMode === "part" ? "active" : ""} disabled={!canEditPart} onClick={() => changeUvMode("part")}>Peça</button>
-        <button className={uvMode === "body" ? "active" : ""} disabled={!smartMeshes.length} onClick={() => changeUvMode("body")}>Carro</button>
-        <button className={uvMode === "raw" ? "active" : ""} disabled={!selectedTexture} onClick={() => changeUvMode("raw")}>YTD</button>
+        <button className={uvMode === "body" ? "active" : ""} disabled={!smartTextureGroups.length} onClick={() => changeUvMode("body")}>Carro</button>
+        <button className={uvMode === "raw" ? "active" : ""} disabled={!editableTextures.length && !textures.length} onClick={() => changeUvMode("raw")}>YTD</button>
       </div>
+      {(uvMode === "body" || uvMode === "raw") && <label className="tool-field">Textura para editar<select value={selectedTexture ? textureDocKey(selectedTexture) : ""} onChange={(event) => changeTexture(event.target.value)}>
+        <option value="">Selecione uma textura…</option>
+        {(uvMode === "body" ? smartTextureGroups.map((group) => group.texture) : (editableTextures.length ? editableTextures : textures)).map((texture) => <option key={textureDocKey(texture)} value={textureDocKey(texture)}>{texture.name} · {texture.width}×{texture.height}{texture.sourceFileName ? ` · ${baseName(texture.sourceFileName)}` : ""}</option>)}
+      </select><small>O editor carrega somente a textura selecionada para evitar travamentos.</small></label>}
       <button className={`v821-editor-toggle ${texturePanelOpen ? "active" : ""}`} disabled={!canEditCurrent} onClick={() => setTexturePanelOpen((value) => !value)}><Paintbrush size={14}/>{texturePanelOpen ? "Fechar editor UV" : "Abrir editor UV"}</button>
       {texturePanelOpen && <div className="v821-quick-actions">
         <div className="v85-color-row"><input type="color" value={vehicleColor} onChange={(event) => setVehicleColor(event.target.value)}/><button disabled={!canEditCurrent} onClick={() => workbenchRef.current?.addSolidColor(vehicleColor, .82, "multiply", uvMode === "raw" ? paintMeshes : undefined)}><Palette size={13}/> Camada de cor</button></div>
@@ -2228,8 +2273,8 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       </header>
       <div className="v823-viewport-toolbar"><div className="v823-view-modes">{(["solid", "textured", "wireframe", "xray"] as const).map((mode) => <button key={mode} className={previewMode === mode ? "active" : ""} onClick={() => setPreviewMode(mode)}>{mode === "textured" ? "Textura" : mode === "wireframe" ? "Wireframe" : mode === "xray" ? "X-Ray" : "Sólido"}</button>)}</div><div className="v823-camera-actions"><button onClick={() => issueCameraCommand("focus")} title="F"><Focus size={12}/></button><button onClick={() => issueCameraCommand("front")}>Frente</button><button onClick={() => issueCameraCommand("rear")}>Trás</button><button onClick={() => issueCameraCommand("left")}>Esq.</button><button onClick={() => issueCameraCommand("right")}>Dir.</button><button onClick={() => issueCameraCommand("top")}>Topo</button><button onClick={() => issueCameraCommand("reset")}><RotateCcw size={12}/></button></div><div className="v823-display-actions"><label><input type="checkbox" checked={showGrid} onChange={(event) => setShowGrid(event.target.checked)}/> Grid</label><label><input type="checkbox" checked={showBoundingBoxes} onChange={(event) => setShowBoundingBoxes(event.target.checked)}/> Bounds</label><label><input type="checkbox" checked={showPivots} onChange={(event) => setShowPivots(event.target.checked)}/> Pivôs</label><select value={viewportQuality} onChange={(event) => setViewportQuality(event.target.value as ViewportQuality)}><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High</option></select><select value={maxFps} onChange={(event) => setMaxFps(Number(event.target.value) as 30 | 60 | 0)}><option value={30}>30 FPS</option><option value={60}>60 FPS</option><option value={0}>Livre</option></select></div></div>
       {tab === "visual" ? <div className={`v821-visual ${texturePanelOpen ? "editing" : ""}`}>
-        <div className="v821-preview"><ModelPreview meshes={meshes} textures={textures} hiddenIds={previewHidden} selectedIds={selectedSet} armoredIds={armoredMeshIds} armorVisuals={armoredVisuals} onPick={selectPart} framing="vehicle" blenderSolid={previewMode === "solid"} wireframe={previewMode === "wireframe"} xray={previewMode === "xray"} showGrid={showGrid} showBoundingBoxes={showBoundingBoxes} showPivots={showPivots} cameraCommand={cameraCommand} cameraMemory={cameraMemoryRef} viewportQuality={viewportQuality} maxFps={maxFps} liveTextureCanvases={previewMode === "textured" && uvMode !== "raw" ? smartLiveCanvases : undefined} liveTextureCanvas={previewMode === "textured" && uvMode === "raw" ? liveCanvas : undefined} liveTextureName={previewMode === "textured" && uvMode === "raw" ? selectedTexture?.name : undefined} liveTextureRevision={liveTextureRevision} textureDomain="vehicle" paintOn3d={previewMode === "textured" && uvMode === "raw" && paintOn3d} onSurfaceUv={previewMode === "textured" && uvMode === "raw" ? ((u, v, phase) => workbenchRef.current?.applyUv(u, v, phase)) : undefined} selectionTint/><div className="v821-preview-note">{notice}</div></div>
-        {texturePanelOpen && <div className="v821-texture-editor">{uvMode !== "raw" ? <TextureWorkbench key={`${uvMode}:${name}:${selectedPart || "body"}:${organizedMeshes.length}`} ref={workbenchRef} meshes={[]} title={uvMode === "part" ? `UV organizado · ${selectedPartMesh?.name || "peça"}` : "UV organizado · carroceria"} guideCanvas={smartGuide} transparentBase onComposite={handleSmartComposite} compositeThrottleMs={uvMode === "part" ? 80 : 180}/> : <TextureWorkbench key={`raw:${selectedTexture?.sourceFileName || "ytd"}:${selectedTexture?.name || "none"}:${selectedPart || "sheet"}`} ref={workbenchRef} baseTexture={selectedTexture} meshes={paintMeshes} title={selectedPartMesh ? `Textura real · ${selectedPartMesh.name}` : "Textura real do YTD"} liveCanvas={liveCanvas} initialDocument={selectedTexture ? textureDocsRef.current.get(textureDocKey(selectedTexture)) || null : null} onComposite={handleRawComposite} compositeThrottleMs={70}/>}</div>}
+        <div className="v821-preview"><ModelPreview meshes={meshes} textures={editorPreviewTextures} hiddenIds={previewHidden} selectedIds={selectedSet} armoredIds={armoredMeshIds} armorVisuals={armoredVisuals} onPick={selectPart} framing="vehicle" blenderSolid={previewMode === "solid"} wireframe={previewMode === "wireframe"} xray={previewMode === "xray"} showGrid={showGrid} showBoundingBoxes={showBoundingBoxes} showPivots={showPivots} cameraCommand={cameraCommand} cameraMemory={cameraMemoryRef} viewportQuality={texturePanelOpen ? "performance" : viewportQuality} maxFps={texturePanelOpen ? 30 : maxFps} liveTextureCanvases={previewMode === "textured" && uvMode !== "raw" ? smartLiveCanvases : undefined} liveTextureCanvas={previewMode === "textured" && uvMode === "raw" ? liveCanvas : undefined} liveTextureName={previewMode === "textured" && uvMode === "raw" ? selectedTexture?.name : undefined} liveTextureRevision={liveTextureRevision} textureDomain="vehicle" paintOn3d={previewMode === "textured" && uvMode === "raw" && paintOn3d} onSurfaceUv={previewMode === "textured" && uvMode === "raw" ? ((u, v, phase) => workbenchRef.current?.applyUv(u, v, phase)) : undefined} selectionTint/><div className="v821-preview-note">{notice}</div></div>
+        {texturePanelOpen && <div className="v821-texture-editor">{uvMode !== "raw" ? <TextureWorkbench key={`${uvMode}:${name}:${selectedPart || "body"}:${selectedTexture?.name || "none"}:${organizedMeshes.length}`} ref={workbenchRef} meshes={[]} title={uvMode === "part" ? `UV organizado · ${selectedPartMesh?.name || "peça"}` : `UV organizado · ${selectedTexture?.name || "textura da carroceria"}`} guideCanvas={smartGuide} transparentBase onComposite={handleSmartComposite} compositeThrottleMs={uvMode === "part" ? 100 : 140}/> : selectedTexture ? <TextureWorkbench key={`raw:${selectedTexture.sourceFileName || "ytd"}:${selectedTexture.name}`} ref={workbenchRef} baseTexture={selectedTexture} meshes={paintMeshes} title={`Textura YTD · ${selectedTexture.name}`} liveCanvas={liveCanvas} initialDocument={textureDocsRef.current.get(textureDocKey(selectedTexture)) || null} onComposite={handleRawComposite} compositeThrottleMs={120}/> : <div className="v821-empty-card">Selecione uma textura no painel para abrir o editor.</div>}</div>}
       </div> : <div className="v821-full-preview"><ModelPreview meshes={meshes} textures={textures} hiddenIds={tab === "parts" ? viewportHidden : tab === "armor" ? armorPreviewHidden : baseViewportHidden} selectedIds={tab === "parts" ? removalSelectedIds : tab === "armor" ? glassSelectedSet : tab === "inspect" ? selectedSet : undefined} armoredIds={armoredMeshIds} armorVisuals={armoredVisuals} selectedFaces={tab === "parts" ? selectedFacesForPreview : undefined} onPick={tab === "parts" ? toggleSmartRemoval : tab === "armor" ? selectGlassForArmor : tab === "inspect" ? selectPart : undefined} framing="vehicle" blenderSolid={previewMode === "solid"} wireframe={previewMode === "wireframe"} xray={previewMode === "xray"} showGrid={showGrid} showBoundingBoxes={showBoundingBoxes} showPivots={showPivots} cameraCommand={cameraCommand} cameraMemory={cameraMemoryRef} viewportQuality={viewportQuality} maxFps={maxFps} textureDomain="vehicle"/><div className="v821-preview-note">{tab === "parts" ? `${removalMode === "smart" ? "Logo/ilha" : "Peça inteira"}: clique no carro para marcar ou restaurar.` : tab === "armor" ? `${armorSelection.size} vidro(s) selecionado(s) · ${windowArmor.size} com blindagem individual.` : tab === "inspect" ? "Clique para selecionar · Ctrl+clique adiciona/remove da seleção · F foca." : notice}</div></div>}
     </div>}
   </ToolShell>;

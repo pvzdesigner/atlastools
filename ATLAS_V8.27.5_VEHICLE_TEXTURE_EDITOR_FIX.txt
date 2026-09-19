@@ -1,0 +1,19 @@
+ATLAS FiveM Tools v8.27.5 - Vehicle Texture Editor Fix
+
+Alteracoes nesta revisao:
+- Vehicle Editor agora edita uma textura por vez no modo Carro/YTD.
+- Novo seletor "Textura para editar" com nome, resolucao e arquivo YTD de origem.
+- Texturas com nomes repetidos em YTDs diferentes sao distinguidas pelo documento de origem.
+- Ao trocar de textura, as alteracoes da textura atual sao salvas/commitadas antes da troca.
+- Modo Carro deixa de preparar todas as texture sheets simultaneamente e trabalha somente com o grupo selecionado.
+- Preview 3D durante a edicao carrega somente a textura ativa em vez de decodificar todos os YTDs.
+- Durante o editor aberto, o preview entra automaticamente em qualidade Performance e 30 FPS para reduzir uso de GPU/CPU.
+- Throttle do preview/composite ajustado para reduzir travamentos durante pintura e movimentacao de layers.
+- O export continua reconstruindo as YTDs alteradas usando os documentos editados salvos.
+
+Validacoes executadas:
+- Parse/transpile TSX do Vehicle Editor: OK.
+- Security scan do projeto: OK, sem secrets commitados detectados.
+
+Observacao:
+- O build completo nao foi executado neste ambiente porque as dependencias npm nao vieram instaladas no ZIP e a instalacao externa nao concluiu a tempo. O arquivo alterado passou na validacao sintatica TypeScript/TSX.
