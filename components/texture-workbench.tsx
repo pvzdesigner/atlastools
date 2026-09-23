@@ -1,5 +1,6 @@
 "use client";
 
+import JSZip from "jszip";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -8,6 +9,7 @@ import {
   ArrowUp,
   Circle,
   Copy,
+  Crop,
   Eraser,
   Eye,
   EyeOff,
@@ -35,7 +37,7 @@ import { drawUvMap, drawUvMask, wrapUvCoordinate, uvVToCanvasWithFlip } from "@/
 import type { ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 
 type BlendMode = "source-over" | "multiply" | "screen" | "overlay" | "lighter" | "soft-light";
-export type EditorTool = "paint" | "erase" | "fill" | "eyedropper" | "rect-cut" | "rect-mask" | "move" | "select-box";
+export type EditorTool = "paint" | "erase" | "fill" | "eyedropper" | "rect-cut" | "rect-mask" | "move" | "select-box" | "crop" | "mask-brush";
 type LayerKind = "bitmap" | "text" | "shape";
 type ShapeKind = "rect" | "circle" | "line";
 type TextAlignMode = "left" | "center" | "right";
@@ -44,6 +46,7 @@ type Layer = {
   id: string;
   name: string;
   canvas: HTMLCanvasElement;
+  mask?: HTMLCanvasElement;
   visible: boolean;
   opacity: number;
   blend: BlendMode;
@@ -98,6 +101,9 @@ export type TextureWorkbenchSerializedLayer = {
   shapeKind?: ShapeKind;
   cornerRadius?: number;
   file: string;
+  maskFile?: string;
+  pixelWidth?: number;
+  pixelHeight?: number;
 };
 
 export type TextureWorkbenchArchive = {
@@ -106,6 +112,9 @@ export type TextureWorkbenchArchive = {
     width: number;
     height: number;
     activeId: string | null;
+    baseFile?: string;
+    uvFlipV?: boolean;
+    snapEnabled?: boolean;
     layers: TextureWorkbenchSerializedLayer[];
   };
   files: Array<{ file: string; bytes: Uint8Array }>;
@@ -215,7 +224,12 @@ const DEG = Math.PI / 180;
 function cloneLayer(layer: Layer): Layer {
   const canvas = makeCanvas(layer.canvas.width, layer.canvas.height);
   canvas.getContext("2d")?.drawImage(layer.canvas, 0, 0);
-  return { ...layer, canvas };
+  const mask = layer.mask ? (() => {
+    const m = makeCanvas(layer.mask.width, layer.mask.height);
+    m.getContext("2d")?.drawImage(layer.mask, 0, 0);
+    return m;
+  })() : undefined;
+  return { ...layer, canvas, mask };
 }
 
 function cloneLayers(layers: Layer[]) {
@@ -261,7 +275,20 @@ function drawTransformedLayer(ctx: CanvasRenderingContext2D, layer: Layer, width
   ctx.translate(width / 2 + layer.x * width, height / 2 + layer.y * height);
   ctx.rotate(DEG * layer.rotation);
   ctx.scale(layer.scaleX, layer.scaleY);
-  ctx.drawImage(layer.canvas, -width / 2, -height / 2, width, height);
+  if (layer.mask) {
+    const off = makeCanvas(width, height);
+    const offCtx = off.getContext("2d");
+    if (offCtx) {
+      offCtx.drawImage(layer.canvas, 0, 0, width, height);
+      offCtx.globalCompositeOperation = "destination-in";
+      offCtx.drawImage(layer.mask, 0, 0, width, height);
+      ctx.drawImage(off, -width / 2, -height / 2, width, height);
+    } else {
+      ctx.drawImage(layer.canvas, -width / 2, -height / 2, width, height);
+    }
+  } else {
+    ctx.drawImage(layer.canvas, -width / 2, -height / 2, width, height);
+  }
   ctx.restore();
 }
 
@@ -271,9 +298,9 @@ function pointToLayerLocal(layer: Layer, x: number, y: number, width: number, he
   const a = -layer.rotation * DEG;
   const rx = Math.cos(a) * dx - Math.sin(a) * dy;
   const ry = Math.sin(a) * dx + Math.cos(a) * dy;
-  dx = rx / Math.max(0.01, layer.scaleX);
-  dy = ry / Math.max(0.01, layer.scaleY);
-  return { x: dx + width / 2, y: dy + height / 2 };
+  dx = rx / (Math.abs(layer.scaleX) < 0.01 ? (layer.scaleX < 0 ? -0.01 : 0.01) : layer.scaleX);
+  dy = ry / (Math.abs(layer.scaleY) < 0.01 ? (layer.scaleY < 0 ? -0.01 : 0.01) : layer.scaleY);
+  return { x: (dx + width / 2) * layer.canvas.width / width, y: (dy + height / 2) * layer.canvas.height / height };
 }
 
 function hexToRgba(hex: string, opacity = 1) {
@@ -471,11 +498,15 @@ function makeShapeLayer(id: string, name: string, width: number, height: number,
 function hitTestLayer(layer: Layer, x: number, y: number, width: number, height: number) {
   if (!layer.visible) return false;
   const local = pointToLayerLocal(layer, x, y, width, height);
-  if (local.x < 0 || local.y < 0 || local.x >= width || local.y >= height) return false;
+  if (local.x < 0 || local.y < 0 || local.x >= layer.canvas.width || local.y >= layer.canvas.height) return false;
   const ctx = layer.canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return false;
   const pixel = ctx.getImageData(Math.floor(local.x), Math.floor(local.y), 1, 1).data;
-  return pixel[3] > 10;
+  if (layer.mask) {
+    const maskAlpha = layer.mask.getContext("2d", { willReadFrequently: true })?.getImageData(Math.floor(local.x), Math.floor(local.y), 1, 1).data[3] ?? 255;
+    return pixel[3] * maskAlpha / 255 * layer.opacity > 10;
+  }
+  return pixel[3] * layer.opacity > 10;
 }
 
 
@@ -533,6 +564,7 @@ export const TextureWorkbench = forwardRef<
     initialDocument?: ImageData | null;
     transparentBase?: boolean;
     layersOnly?: boolean;
+    constrainToUv?: boolean;
     compositeThrottleMs?: number;
     uvFlipV?: boolean;
   }
@@ -552,25 +584,69 @@ export const TextureWorkbench = forwardRef<
       initialDocument = null,
       transparentBase = false,
       layersOnly = false,
+      constrainToUv = false,
       compositeThrottleMs = 0,
       uvFlipV = true,
     },
     ref,
   ) => {
-    const canvasWidth = Math.max(1, Math.round(width ?? size));
-    const canvasHeight = Math.max(1, Math.round(height ?? size));
+    const [canvasDimensions, setCanvasDimensionsInner] = useState({
+      width: Math.max(1, Math.round(width ?? size)),
+      height: Math.max(1, Math.round(height ?? size)),
+    });
+    const canvasWidth = canvasDimensions.width;
+    const canvasHeight = canvasDimensions.height;
     const canvasMax = Math.max(canvasWidth, canvasHeight);
+
+    const setCanvasDimensions = (newW: number, newH: number) => {
+      const w = Math.max(1, Math.round(newW));
+      const h = Math.max(1, Math.round(newH));
+      setLayers((currentLayers) =>
+        currentLayers.map((layer) => {
+          const newCanvas = makeCanvas(w, h);
+          newCanvas.getContext("2d")?.drawImage(layer.canvas, 0, 0, w, h);
+          const newMask = layer.mask ? (() => {
+            const m = makeCanvas(w, h);
+            m.getContext("2d")?.drawImage(layer.mask, 0, 0, w, h);
+            return m;
+          })() : undefined;
+          const next: Layer = { ...layer, canvas: newCanvas, mask: newMask };
+          if (next.kind === "text" || next.kind === "shape") rerenderProceduralLayer(next, w, h);
+          return next;
+        }),
+      );
+      setBaseCanvas((prev) => {
+        if (!prev) return prev;
+        const newBase = makeCanvas(w, h);
+        newBase.getContext("2d")?.drawImage(prev, 0, 0, w, h);
+        return newBase;
+      });
+      setCanvasDimensionsInner({ width: w, height: h });
+    };
 
     const displayRef = useRef<HTMLCanvasElement>(null);
     const uvRef = useRef<HTMLCanvasElement | null>(null);
     const dragRef = useRef<{ startX: number; startY: number; layerX: number; layerY: number; layerId: string } | null>(null);
     const rectRef = useRef<{ x: number; y: number } | null>(null);
     const selectionBoxRef = useRef<{ startX: number; startY: number; currentX: number; currentY: number } | null>(null);
+    const transformHandleRef = useRef<{
+      kind: "scale" | "rotate";
+      handle: string;
+      layerId: string;
+      startX: number;
+      startY: number;
+      startScaleX: number;
+      startScaleY: number;
+      startRotation: number;
+      startCenterX: number;
+      startCenterY: number;
+    } | null>(null);
     const snapGuideRef = useRef<{ vertical: number[]; horizontal: number[] }>({ vertical: [], horizontal: [] });
     const paintFrameRef = useRef<number | null>(null);
     const paintingRef = useRef(false);
-    const historyRef = useRef<Layer[][]>([]);
-    const futureRef = useRef<Layer[][]>([]);
+    type HistoryEntry = { layers: Layer[]; base: HTMLCanvasElement | null; width: number; height: number; activeId: string | null };
+    const historyRef = useRef<HistoryEntry[]>([]);
+    const futureRef = useRef<HistoryEntry[]>([]);
     const dirtyRef = useRef(false);
     const compositeTimerRef = useRef<number | null>(null);
     const pendingCompositeRef = useRef<HTMLCanvasElement | null>(null);
@@ -588,6 +664,19 @@ export const TextureWorkbench = forwardRef<
     const [patchDepth, setPatchDepth] = useState(2.2);
     const [snapEnabled, setSnapEnabled] = useState(true);
     const [overlayRevision, setOverlayRevision] = useState(0);
+    const [psConnected, setPsConnected] = useState(false);
+    const [psAutoSync, setPsAutoSync] = useState(false);
+
+    const projectFileRef = useRef<HTMLInputElement>(null);
+    const psFileInputRef = useRef<HTMLInputElement>(null);
+    const psHandleRef = useRef<{
+      getFile: () => Promise<File>;
+      createWritable: () => Promise<{ write: (blob: Blob) => Promise<void>; close: () => Promise<void> }>;
+    } | null>(null);
+    const psFileStampRef = useRef("");
+    const psBusyRef = useRef(false);
+    
+    const psReplaceModeRef = useRef<"replace" | "layer">("replace");
 
     const active = useMemo(() => layers.find((layer) => layer.id === activeId), [layers, activeId]);
     const activeRef = useRef<Layer | null>(null);
@@ -597,8 +686,19 @@ export const TextureWorkbench = forwardRef<
       dirtyRef.current = true;
     };
 
+    const captureHistory = (): HistoryEntry => {
+      const base = baseCanvas ? makeCanvas(baseCanvas.width, baseCanvas.height) : null;
+      if (base && baseCanvas) base.getContext("2d")?.drawImage(baseCanvas, 0, 0);
+      return { layers: cloneLayers(layers), base, width: canvasWidth, height: canvasHeight, activeId };
+    };
+    const restoreHistory = (entry: HistoryEntry) => {
+      setLayers(cloneLayers(entry.layers));
+      setBaseCanvas(entry.base);
+      setCanvasDimensionsInner({ width: entry.width, height: entry.height });
+      setActiveId(entry.activeId);
+    };
     const pushHistory = () => {
-      historyRef.current.push(cloneLayers(layers));
+      historyRef.current.push(captureHistory());
       if (historyRef.current.length > 24) historyRef.current.shift();
       futureRef.current = [];
       setHistoryRevision((v) => v + 1);
@@ -607,9 +707,8 @@ export const TextureWorkbench = forwardRef<
     const undo = () => {
       const previous = historyRef.current.pop();
       if (!previous) return;
-      futureRef.current.push(cloneLayers(layers));
-      setLayers(cloneLayers(previous));
-      setActiveId(previous.some((layer) => layer.id === activeId) ? activeId : previous.at(-1)?.id || null);
+      futureRef.current.push(captureHistory());
+      restoreHistory(previous);
       setHistoryRevision((v) => v + 1);
       markDirty();
     };
@@ -617,9 +716,8 @@ export const TextureWorkbench = forwardRef<
     const redo = () => {
       const next = futureRef.current.pop();
       if (!next) return;
-      historyRef.current.push(cloneLayers(layers));
-      setLayers(cloneLayers(next));
-      setActiveId(next.some((layer) => layer.id === activeId) ? activeId : next.at(-1)?.id || null);
+      historyRef.current.push(captureHistory());
+      restoreHistory(next);
       setHistoryRevision((v) => v + 1);
       markDirty();
     };
@@ -673,7 +771,7 @@ export const TextureWorkbench = forwardRef<
       return () => {
         cancelled = true;
       };
-    }, [baseTexture, canvasWidth, canvasHeight, baseColor, initialDocument, transparentBase]);
+    }, [baseTexture, baseColor, initialDocument, transparentBase]);
 
     useEffect(() => {
       if (guideCanvas) {
@@ -702,17 +800,120 @@ export const TextureWorkbench = forwardRef<
       uvRef.current = canvas;
     }, [meshes, canvasWidth, canvasHeight, canvasMax, guideCanvas, uvFlipV]);
 
+    const regionMask = useMemo(() => {
+      if (!constrainToUv || !meshes.length) return null;
+      const square = makeCanvas(canvasMax);
+      drawUvMask(square, meshes, { size: canvasMax, wrap: true, flipV: uvFlipV, maxTriangles: Number.MAX_SAFE_INTEGER });
+      const mask = makeCanvas(canvasWidth, canvasHeight);
+      mask.getContext("2d")?.drawImage(square, 0, 0, canvasWidth, canvasHeight);
+      return mask;
+    }, [constrainToUv, meshes, canvasWidth, canvasHeight, canvasMax, uvFlipV]);
+
     const composite = () => {
       const output = makeCanvas(canvasWidth, canvasHeight);
       const ctx = output.getContext("2d");
       if (!ctx) return output;
       if (baseCanvas) ctx.drawImage(baseCanvas, 0, 0, canvasWidth, canvasHeight);
       for (const layer of layers) drawTransformedLayer(ctx, layer, canvasWidth, canvasHeight);
+      if (regionMask) {
+        ctx.globalCompositeOperation = "destination-in";
+        ctx.drawImage(regionMask, 0, 0);
+        ctx.globalCompositeOperation = "destination-over";
+        if (baseCanvas) ctx.drawImage(baseCanvas, 0, 0, canvasWidth, canvasHeight);
+        ctx.globalCompositeOperation = "source-over";
+      }
       return output;
     };
 
+    type HandlePos = { handle: string; x: number; y: number; kind: "scale" | "rotate" };
+
+    const getHandles = (layer: Layer): HandlePos[] => {
+      const bounds = getLayerBounds(layer, canvasWidth, canvasHeight);
+      const { points, centerX, centerY } = bounds;
+      const midT = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+      const midR = { x: (points[1].x + points[2].x) / 2, y: (points[1].y + points[2].y) / 2 };
+      const midB = { x: (points[2].x + points[3].x) / 2, y: (points[2].y + points[3].y) / 2 };
+      const midL = { x: (points[3].x + points[0].x) / 2, y: (points[3].y + points[0].y) / 2 };
+      const angle = layer.rotation * DEG;
+      const dist = 42;
+      const rotate = {
+        x: midT.x - Math.sin(angle) * dist,
+        y: midT.y - Math.cos(angle) * dist,
+      };
+      void centerX; void centerY;
+      return [
+        { handle: "tl", x: points[0].x, y: points[0].y, kind: "scale" },
+        { handle: "tr", x: points[1].x, y: points[1].y, kind: "scale" },
+        { handle: "br", x: points[2].x, y: points[2].y, kind: "scale" },
+        { handle: "bl", x: points[3].x, y: points[3].y, kind: "scale" },
+        { handle: "mt", x: midT.x, y: midT.y, kind: "scale" },
+        { handle: "mr", x: midR.x, y: midR.y, kind: "scale" },
+        { handle: "mb", x: midB.x, y: midB.y, kind: "scale" },
+        { handle: "ml", x: midL.x, y: midL.y, kind: "scale" },
+        { handle: "rot", x: rotate.x, y: rotate.y, kind: "rotate" },
+      ];
+    };
+
+    const drawHandle = (ctx: CanvasRenderingContext2D, x: number, y: number, isRotate = false) => {
+      ctx.save();
+      ctx.fillStyle = "#0f1316";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      if (isRotate) {
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = "#6cf5d0";
+        ctx.beginPath();
+        ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.rect(x - 5, y - 5, 10, 10);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
     const drawOverlay = (ctx: CanvasRenderingContext2D) => {
-      if (active) {
+      if (active && tool === "move") {
+        const { points, centerX, centerY } = getLayerBounds(active, canvasWidth, canvasHeight);
+        const handles = getHandles(active);
+        ctx.save();
+        ctx.strokeStyle = "#ff8d6f";
+        ctx.setLineDash([9, 7]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        points.slice(1).forEach((point) => ctx.lineTo(point.x, point.y));
+        ctx.closePath();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const rotHandle = handles.find((h) => h.handle === "rot");
+        if (rotHandle) {
+          const midT = handles.find((h) => h.handle === "mt");
+          if (midT) {
+            ctx.strokeStyle = "rgba(255,141,111,.6)";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(midT.x, midT.y);
+            ctx.lineTo(rotHandle.x, rotHandle.y);
+            ctx.stroke();
+          }
+        }
+        handles.forEach((h) => drawHandle(ctx, h.x, h.y, h.kind === "rotate"));
+        ctx.strokeStyle = "rgba(255,141,111,.35)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(centerX - 12, centerY);
+        ctx.lineTo(centerX + 12, centerY);
+        ctx.moveTo(centerX, centerY - 12);
+        ctx.lineTo(centerX, centerY + 12);
+        ctx.stroke();
+        ctx.restore();
+      } else if (active) {
         const { points, centerX, centerY } = getLayerBounds(active, canvasWidth, canvasHeight);
         ctx.save();
         ctx.strokeStyle = "#ff8d6f";
@@ -769,12 +970,26 @@ export const TextureWorkbench = forwardRef<
         const width = Math.abs(selection.currentX - selection.startX);
         const height = Math.abs(selection.currentY - selection.startY);
         ctx.save();
-        ctx.fillStyle = "rgba(108,245,208,.10)";
-        ctx.strokeStyle = "rgba(108,245,208,.95)";
-        ctx.setLineDash([6, 4]);
-        ctx.lineWidth = 1.5;
-        ctx.fillRect(minX, minY, width, height);
-        ctx.strokeRect(minX, minY, width, height);
+        if (tool === "crop") {
+          ctx.fillStyle = "rgba(0,0,0,.45)";
+          ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+          ctx.clearRect(minX, minY, width, height);
+          ctx.strokeStyle = "#6cf5d0";
+          ctx.setLineDash([6, 4]);
+          ctx.lineWidth = 2;
+          ctx.strokeRect(minX, minY, width, height);
+          ctx.setLineDash([]);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "12px ui-sans-serif, system-ui";
+          ctx.fillText(`${Math.round(width)}×${Math.round(height)}`, minX + 6, minY > 18 ? minY - 6 : minY + height + 16);
+        } else {
+          ctx.fillStyle = "rgba(108,245,208,.10)";
+          ctx.strokeStyle = "rgba(108,245,208,.95)";
+          ctx.setLineDash([6, 4]);
+          ctx.lineWidth = 1.5;
+          ctx.fillRect(minX, minY, width, height);
+          ctx.strokeRect(minX, minY, width, height);
+        }
         ctx.restore();
       }
     };
@@ -871,6 +1086,7 @@ export const TextureWorkbench = forwardRef<
       liveCanvas,
       paintRevision,
       guideCanvas,
+      regionMask,
       baseColor,
       onComposite,
       compositeThrottleMs,
@@ -884,7 +1100,7 @@ export const TextureWorkbench = forwardRef<
           if (layer.id !== id) return layer;
           const next = { ...layer, ...patch };
           if (rerender && (next.kind === "text" || next.kind === "shape")) {
-            rerenderProceduralLayer(next, canvasWidth, canvasHeight);
+            rerenderProceduralLayer(next, next.canvas.width, next.canvas.height);
           }
           return next;
         }),
@@ -1014,7 +1230,7 @@ export const TextureWorkbench = forwardRef<
       image.src = url;
     };
 
-    const replaceBaseImage = (file?: File, preserveUnderlay = false) => {
+    const replaceBaseImage = (file?: File, preserveUnderlay = false, replaceComposite = false) => {
       if (!file) return;
       const url = URL.createObjectURL(file);
       const image = new Image();
@@ -1034,7 +1250,10 @@ export const TextureWorkbench = forwardRef<
           setTool("move");
           markDirty();
         } else {
+          pushHistory();
+          if (replaceComposite) { setLayers([]); setActiveId(null); }
           setBaseCanvas(canvas);
+          markDirty();
         }
         URL.revokeObjectURL(url);
       };
@@ -1045,6 +1264,97 @@ export const TextureWorkbench = forwardRef<
       image.src = url;
     };
 
+    // Shared PNG round-trip. Connection means a granted file handle, never a
+    // fabricated Photoshop process status. Photoshop opens/saves this same file.
+    const psWriteFile = async () => {
+      const handle = psHandleRef.current;
+      if (!handle || psBusyRef.current) return;
+      psBusyRef.current = true;
+      try {
+        const blob = await canvasBlob(composite());
+        const writer = await handle.createWritable();
+        await writer.write(blob);
+        await writer.close();
+        const file = await handle.getFile();
+        psFileStampRef.current = `${file.lastModified}:${file.size}`;
+      } finally { psBusyRef.current = false; }
+    };
+
+    const psToggleConnection = async () => {
+      if (psConnected) {
+        psHandleRef.current = null;
+        setPsConnected(false);
+        setPsAutoSync(false);
+        setNotice("Arquivo Photoshop desconectado.");
+        return;
+      }
+      const picker = (window as unknown as { showSaveFilePicker?: (options: unknown) => Promise<NonNullable<typeof psHandleRef.current>> }).showSaveFilePicker;
+      if (!picker) {
+        setNotice("Use Chrome/Edge para conectar um PNG compartilhado. Você também pode exportar e importar manualmente.");
+        return;
+      }
+      try {
+        psHandleRef.current = await picker.call(window, { suggestedName: "atlas-photoshop.png", types: [{ description: "PNG compartilhado", accept: { "image/png": [".png"] } }] });
+        await psWriteFile();
+        setPsConnected(true);
+        setNotice("PNG conectado. Abra esse arquivo no Photoshop e salve as alterações nele para atualizar o ATLAS.");
+      } catch (error) {
+        psHandleRef.current = null;
+        setPsConnected(false);
+        if (!(error instanceof DOMException && error.name === "AbortError")) setNotice("Não foi possível conectar o PNG compartilhado.");
+      }
+    };
+
+    const psSendToPhotoshop = async () => {
+      try {
+        if (psHandleRef.current) {
+          await psWriteFile();
+          setNotice("PNG compartilhado atualizado. Abra/recarregue esse arquivo no Photoshop.");
+        } else {
+          const blob = await canvasBlob(composite());
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "atlas-photoshop.png";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          setNotice("PNG exportado para abrir no Photoshop. Importe o arquivo salvo para atualizar o ATLAS.");
+        }
+      } catch { setNotice("Falha ao gravar PNG. Confira a permissão do arquivo."); }
+    };
+
+    const psReadFile = async (mode: "replace" | "layer", onlyChanged = false) => {
+      const handle = psHandleRef.current;
+      if (!handle || psBusyRef.current) return;
+      psBusyRef.current = true;
+      try {
+        const file = await handle.getFile();
+        const stamp = `${file.lastModified}:${file.size}`;
+        if (onlyChanged && stamp === psFileStampRef.current) return;
+        psFileStampRef.current = stamp;
+        // Replace the complete composite atomically; Undo retains the original layers.
+        if (mode === "replace") {
+          replaceBaseImage(file, false, true);
+        } else importImage(file);
+        setNotice("Imagem salva no Photoshop importada. Preview atualizado.");
+      } catch {
+        setPsAutoSync(false);
+        setNotice("Não foi possível ler o PNG compartilhado. Reconecte o arquivo.");
+      } finally { psBusyRef.current = false; }
+    };
+
+    const psUpdateFromPhotoshop = (mode: "replace" | "layer" = "replace") => {
+      if (psHandleRef.current) { void psReadFile(mode); return; }
+      psReplaceModeRef.current = mode;
+      psFileInputRef.current?.click();
+    };
+
+    const psOnFileChosen = (file?: File) => {
+      if (!file) return;
+      if (psReplaceModeRef.current === "replace") replaceBaseImage(file, false, true);
+      else importImage(file);
+    };
+
     const pickColorFromComposite = (x: number, y: number) => {
       const merged = composite();
       const ctx = merged.getContext("2d", { willReadFrequently: true });
@@ -1052,6 +1362,18 @@ export const TextureWorkbench = forwardRef<
       const pixel = ctx.getImageData(clamp(Math.floor(x), 0, canvasWidth - 1), clamp(Math.floor(y), 0, canvasHeight - 1), 1, 1).data;
       setBrush((value) => ({ ...value, color: rgbToHex(pixel[0], pixel[1], pixel[2]), opacity: clamp(pixel[3] / 255, 0.05, 1) }));
       setTool("paint");
+    };
+
+    const ensureLayerMask = (layer: Layer): HTMLCanvasElement => {
+      if (layer.mask) return layer.mask;
+      const mask = makeCanvas(layer.canvas.width, layer.canvas.height);
+      const mctx = mask.getContext("2d");
+      if (mctx) {
+        mctx.fillStyle = "#ffffff";
+        mctx.fillRect(0, 0, mask.width, mask.height);
+      }
+      layer.mask = mask;
+      return mask;
     };
 
     const applyAtPoint = (x: number, y: number, phase: "start" | "move" | "end") => {
@@ -1092,6 +1414,28 @@ export const TextureWorkbench = forwardRef<
         }
         return;
       }
+      if (tool === "mask-brush" && (phase === "start" || phase === "move")) {
+        const mask = ensureLayerMask(layer);
+        const mctx = mask.getContext("2d", { willReadFrequently: true });
+        if (mctx) {
+          mctx.save();
+          mctx.globalAlpha = brush.opacity;
+          mctx.globalCompositeOperation = "destination-out";
+          mctx.fillStyle = "#000000";
+          mctx.beginPath();
+          mctx.arc(local.x, local.y, brush.size / 2, 0, Math.PI * 2);
+          mctx.fill();
+          mctx.restore();
+        }
+        if (paintFrameRef.current === null) {
+          paintFrameRef.current = requestAnimationFrame(() => {
+            paintFrameRef.current = null;
+            setPaintRevision((v) => v + 1);
+          });
+        }
+        markDirty();
+        return;
+      }
       if ((tool === "paint" || tool === "erase") && (phase === "start" || phase === "move")) {
         ctx.save();
         ctx.globalAlpha = brush.opacity;
@@ -1111,6 +1455,56 @@ export const TextureWorkbench = forwardRef<
       }
     };
 
+    const performCrop = (sx: number, sy: number, sw: number, sh: number) => {
+      if (sw < 2 || sh < 2) return;
+      pushHistory();
+      const newW = Math.max(1, Math.round(sw));
+      const newH = Math.max(1, Math.round(sh));
+      // Keep each layer's pixels and procedural metadata; shift its transform
+      // into the cropped document instead of cropping untransformed pixels.
+      setLayers((currentLayers) => currentLayers.map((layer) => ({
+        ...layer,
+        x: (canvasWidth / 2 + layer.x * canvasWidth - sx - newW / 2) / newW,
+        y: (canvasHeight / 2 + layer.y * canvasHeight - sy - newH / 2) / newH,
+        scaleX: layer.scaleX * canvasWidth / newW,
+        scaleY: layer.scaleY * canvasHeight / newH,
+      })));
+      setBaseCanvas((prev) => {
+        if (!prev) return prev;
+        const newBase = makeCanvas(newW, newH);
+        newBase.getContext("2d")?.drawImage(prev, -sx, -sy);
+        return newBase;
+      });
+      setCanvasDimensionsInner({ width: newW, height: newH });
+      markDirty();
+    };
+
+    const applyLayerMask = (layerId: string) => {
+      setLayers((current) =>
+        current.map((layer) => {
+          if (layer.id !== layerId || !layer.mask) return layer;
+          const newCanvas = makeCanvas(layer.canvas.width, layer.canvas.height);
+          const nctx = newCanvas.getContext("2d");
+          if (nctx) {
+            nctx.drawImage(layer.canvas, 0, 0);
+            nctx.globalCompositeOperation = "destination-in";
+            nctx.drawImage(layer.mask, 0, 0);
+          }
+          return { ...layer, canvas: newCanvas, mask: undefined };
+        }),
+      );
+      markDirty();
+      setPaintRevision((v) => v + 1);
+    };
+
+    const removeLayerMask = (layerId: string) => {
+      setLayers((current) =>
+        current.map((layer) => (layer.id === layerId ? { ...layer, mask: undefined } : layer)),
+      );
+      markDirty();
+      setPaintRevision((v) => v + 1);
+    };
+
     const pointerPosition = (event: any) => {
       const rect = event.currentTarget.getBoundingClientRect();
       return {
@@ -1127,11 +1521,24 @@ export const TextureWorkbench = forwardRef<
       return null;
     };
 
+    const findHandleAt = (layer: Layer, x: number, y: number): HandlePos | null => {
+      const handles = getHandles(layer);
+      const threshold = 10;
+      for (const h of handles) {
+        if (h.kind === "rotate") {
+          if (Math.hypot(x - h.x, y - h.y) <= threshold + 2) return h;
+        } else {
+          if (Math.abs(x - h.x) <= threshold && Math.abs(y - h.y) <= threshold) return h;
+        }
+      }
+      return null;
+    };
+
     const onPointerDown = (event: any) => {
       event.currentTarget.setPointerCapture(event.pointerId);
       const p = pointerPosition(event);
 
-      if (tool === "select-box") {
+      if (tool === "select-box" || tool === "crop") {
         selectionBoxRef.current = { startX: p.x, startY: p.y, currentX: p.x, currentY: p.y };
         paintingRef.current = true;
         setOverlayRevision((v) => v + 1);
@@ -1139,6 +1546,28 @@ export const TextureWorkbench = forwardRef<
       }
 
       if (tool === "move") {
+        if (activeRef.current && !activeRef.current.locked) {
+          const handleHit = findHandleAt(activeRef.current, p.x, p.y);
+          if (handleHit) {
+            const bounds = getLayerBounds(activeRef.current, canvasWidth, canvasHeight);
+            pushHistory();
+            transformHandleRef.current = {
+              kind: handleHit.kind,
+              handle: handleHit.handle,
+              layerId: activeRef.current.id,
+              startX: p.x,
+              startY: p.y,
+              startScaleX: activeRef.current.scaleX,
+              startScaleY: activeRef.current.scaleY,
+              startRotation: activeRef.current.rotation,
+              startCenterX: bounds.centerX,
+              startCenterY: bounds.centerY,
+            };
+            paintingRef.current = true;
+            setOverlayRevision((v) => v + 1);
+            return;
+          }
+        }
         const hit = topmostLayerAt(p.x, p.y);
         if (hit) {
           setActiveId(hit.id);
@@ -1160,14 +1589,16 @@ export const TextureWorkbench = forwardRef<
         const id = crypto.randomUUID();
         const layer = makeBitmapLayer(id, `Camada ${layers.length + 1}`, makeCanvas(canvasWidth, canvasHeight));
         const ctx = layer.canvas.getContext("2d", { willReadFrequently: true });
-        if (ctx && tool === "paint") {
-          ctx.save();
-          ctx.globalAlpha = brush.opacity;
-          ctx.fillStyle = brush.color;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, brush.size / 2, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+        if (ctx && (tool === "paint" || tool === "mask-brush")) {
+          if (tool === "paint") {
+            ctx.save();
+            ctx.globalAlpha = brush.opacity;
+            ctx.fillStyle = brush.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, brush.size / 2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
         } else if (tool === "fill") {
           floodFill(layer.canvas, p.x, p.y, hexToRgba(brush.color, brush.opacity));
         }
@@ -1194,9 +1625,52 @@ export const TextureWorkbench = forwardRef<
     const onPointerMove = (event: any) => {
       if (!paintingRef.current) return;
       const p = pointerPosition(event);
-      if (tool === "select-box" && selectionBoxRef.current) {
+      if ((tool === "select-box" || tool === "crop") && selectionBoxRef.current) {
         selectionBoxRef.current = { ...selectionBoxRef.current, currentX: p.x, currentY: p.y };
         snapGuideRef.current = { vertical: [], horizontal: [] };
+        setOverlayRevision((v) => v + 1);
+        return;
+      }
+      if (tool === "move" && transformHandleRef.current) {
+        const info = transformHandleRef.current;
+        const currentLayer = layers.find((item) => item.id === info.layerId) || activeRef.current;
+        if (!currentLayer) return;
+        if (info.kind === "rotate") {
+          const dx = p.x - info.startCenterX;
+          const dy = p.y - info.startCenterY;
+          const angle = Math.atan2(dy, dx) * (180 / Math.PI) + 90;
+          patchLayer(info.layerId, { rotation: clamp(angle, -360, 360) }, false);
+        } else {
+          const dx = (p.x - info.startX) / canvasWidth;
+          const dy = (p.y - info.startY) / canvasHeight;
+          let sx = info.startScaleX;
+          let sy = info.startScaleY;
+          const h = info.handle;
+          const shift = event.shiftKey || currentLayer.lockAspect;
+          if (h === "tl") { sx = info.startScaleX - dx * 2; sy = info.startScaleY - dy * 2; }
+          else if (h === "tr") { sx = info.startScaleX + dx * 2; sy = info.startScaleY - dy * 2; }
+          else if (h === "br") { sx = info.startScaleX + dx * 2; sy = info.startScaleY + dy * 2; }
+          else if (h === "bl") { sx = info.startScaleX - dx * 2; sy = info.startScaleY + dy * 2; }
+          else if (h === "mt") { sy = info.startScaleY - dy * 2; }
+          else if (h === "mb") { sy = info.startScaleY + dy * 2; }
+          else if (h === "ml") { sx = info.startScaleX - dx * 2; }
+          else if (h === "mr") { sx = info.startScaleX + dx * 2; }
+          sx = clamp(sx, 0.05, 8);
+          sy = clamp(sy, 0.05, 8);
+          if (shift && (h === "tl" || h === "tr" || h === "br" || h === "bl" || h === "mt" || h === "mb" || h === "ml" || h === "mr")) {
+            const ratio = info.startScaleX / Math.max(0.001, info.startScaleY);
+            if (h === "mt" || h === "mb") {
+              sx = clamp(sy * ratio, 0.05, 8);
+            } else if (h === "ml" || h === "mr") {
+              sy = clamp(sx / Math.max(0.001, ratio), 0.05, 8);
+            } else {
+              const avg = (sx + sy * ratio) / 2;
+              sx = clamp(avg, 0.05, 8);
+              sy = clamp(avg / Math.max(0.001, ratio), 0.05, 8);
+            }
+          }
+          patchLayer(info.layerId, { scaleX: sx, scaleY: sy }, false);
+        }
         setOverlayRevision((v) => v + 1);
         return;
       }
@@ -1220,7 +1694,19 @@ export const TextureWorkbench = forwardRef<
 
     const onPointerUp = (event: any) => {
       const p = pointerPosition(event);
-      if (tool === "select-box" && selectionBoxRef.current) {
+      if (tool === "crop" && selectionBoxRef.current) {
+        selectionBoxRef.current = { ...selectionBoxRef.current, currentX: p.x, currentY: p.y };
+        const rect = selectionBoxRef.current;
+        const sx = clamp(Math.min(rect.startX, rect.currentX), 0, canvasWidth);
+        const sy = clamp(Math.min(rect.startY, rect.currentY), 0, canvasHeight);
+        const ex = clamp(Math.max(rect.startX, rect.currentX), 0, canvasWidth);
+        const ey = clamp(Math.max(rect.startY, rect.currentY), 0, canvasHeight);
+        const sw = Math.max(1, ex - sx);
+        const sh = Math.max(1, ey - sy);
+        selectionBoxRef.current = null;
+        performCrop(sx, sy, sw, sh);
+        setOverlayRevision((v) => v + 1);
+      } else if (tool === "select-box" && selectionBoxRef.current) {
         selectionBoxRef.current = { ...selectionBoxRef.current, currentX: p.x, currentY: p.y };
         const rect = selectionBoxRef.current;
         const box = {
@@ -1234,9 +1720,12 @@ export const TextureWorkbench = forwardRef<
         activeRef.current = found || null;
         selectionBoxRef.current = null;
         setOverlayRevision((v) => v + 1);
-      } else if (paintingRef.current) applyAtPoint(p.x, p.y, "end");
+      } else if (paintingRef.current && !transformHandleRef.current) {
+        applyAtPoint(p.x, p.y, "end");
+      }
       paintingRef.current = false;
       dragRef.current = null;
+      transformHandleRef.current = null;
       snapGuideRef.current = { vertical: [], horizontal: [] };
       setOverlayRevision((v) => v + 1);
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
@@ -1295,6 +1784,8 @@ export const TextureWorkbench = forwardRef<
         else if (key === "v") setTool("move");
         else if (key === "m") setTool("select-box");
         else if (key === "x") setTool(event.shiftKey ? "rect-mask" : "rect-cut");
+        else if (key === "c") setTool("crop");
+        else if (key === "k") setTool("mask-brush");
         if (active && ["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(event.key)) {
           event.preventDefault();
           const step = event.shiftKey ? 0.03 : 0.01;
@@ -1313,8 +1804,38 @@ export const TextureWorkbench = forwardRef<
       };
     }, [active, layers, tool, snapEnabled]);
 
-    useImperativeHandle(
-      ref,
+    useEffect(() => {
+      if (!psConnected || !psAutoSync) return;
+      // Poll for externally saved images; explicit Send controls outbound writes
+      // so an in-progress Photoshop edit cannot be overwritten by a timer.
+      const timer = window.setInterval(() => { void psReadFile("replace", true); }, 1500);
+      return () => window.clearInterval(timer);
+    }, [psConnected, psAutoSync, layers, baseCanvas]);
+
+    useEffect(() => {
+      const onPhotoshopImport = (event: Event) => {
+        const customEvent = event as CustomEvent;
+        const payload = customEvent.detail as { file?: File; blob?: Blob; mode?: "replace" | "layer"; name?: string };
+        let inputFile: File | undefined;
+        if (payload?.file instanceof File) {
+          inputFile = payload.file;
+        } else if (payload?.blob instanceof Blob) {
+          const name = payload.name || `photoshop_import_${Date.now()}.png`;
+          inputFile = new File([payload.blob], name, { type: payload.blob.type || "image/png" });
+        }
+        if (!inputFile) return;
+        const mode = payload.mode || "layer";
+        if (mode === "replace") replaceBaseImage(inputFile, false, true);
+        else importImage(inputFile);
+        setNotice(mode === "replace" ? "Base substituída via evento Photoshop." : "Camada importada via evento Photoshop.");
+      };
+      window.addEventListener("atlas-photoshop-import", onPhotoshopImport as EventListener);
+      return () => {
+        window.removeEventListener("atlas-photoshop-import", onPhotoshopImport as EventListener);
+      };
+    }, [layers, baseCanvas, canvasWidth, canvasHeight]);
+
+    const editorHandle = useMemo<TextureWorkbenchHandle>(
       () => ({
         exportPng: () => canvasBlob(composite()),
         exportNormalPng: () => canvasBlob(normalFromCanvas(active?.canvas || composite(), patchDepth)),
@@ -1406,12 +1927,18 @@ export const TextureWorkbench = forwardRef<
         exportProjectArchive: async () => {
           const files: Array<{ file: string; bytes: Uint8Array }> = [];
           const serialized: TextureWorkbenchSerializedLayer[] = [];
+          if (baseCanvas) files.push({ file: "base.png", bytes: new Uint8Array(await (await canvasBlob(baseCanvas)).arrayBuffer()) });
           for (let index = 0; index < layers.length; index += 1) {
             const layer = layers[index];
             const file = `layers/${String(index).padStart(3, "0")}-${layer.id}.png`;
             const blob = await canvasBlob(layer.canvas);
             files.push({ file, bytes: new Uint8Array(await blob.arrayBuffer()) });
+            const maskFile = layer.mask ? `layers/${String(index).padStart(3, "0")}-${layer.id}-mask.png` : undefined;
+            if (layer.mask && maskFile) files.push({ file: maskFile, bytes: new Uint8Array(await (await canvasBlob(layer.mask)).arrayBuffer()) });
             serialized.push({
+              maskFile,
+              pixelWidth: layer.canvas.width,
+              pixelHeight: layer.canvas.height,
               id: layer.id,
               name: layer.name,
               visible: layer.visible,
@@ -1441,19 +1968,32 @@ export const TextureWorkbench = forwardRef<
               file,
             });
           }
-          return { document: { schemaVersion: 1, width: canvasWidth, height: canvasHeight, activeId, layers: serialized }, files };
+          return { document: { schemaVersion: 1, width: canvasWidth, height: canvasHeight, activeId, baseFile: baseCanvas ? "base.png" : undefined, uvFlipV, snapEnabled, layers: serialized }, files };
         },
         restoreProjectArchive: async (archive: TextureWorkbenchArchive) => {
+          const restoredWidth = archive.document.width;
+          const restoredHeight = archive.document.height;
+          if (![restoredWidth, restoredHeight].every(value => Number.isInteger(value) && value > 0 && value <= 8192)) throw new Error("Dimensões de projeto inválidas.");
           const byFile = new Map(archive.files.map((item) => [item.file, item.bytes]));
           const restored: Layer[] = [];
+          let restoredBase: HTMLCanvasElement | null = baseCanvas;
+          if (archive.document.schemaVersion !== 1) throw new Error("Versão de projeto não suportada.");
+          if (archive.document.baseFile) {
+            const base = byFile.get(archive.document.baseFile);
+            if (!base) throw new Error("Base do projeto ausente.");
+            restoredBase = await imageCanvasFromBytes(base, restoredWidth, restoredHeight);
+          }
           for (const item of archive.document.layers) {
             const bytes = byFile.get(item.file);
-            if (!bytes) continue;
-            const canvas = await imageCanvasFromBytes(bytes, canvasWidth, canvasHeight);
+            if (!bytes) throw new Error(`Camada ausente: ${item.name}`);
+            if (item.maskFile && !byFile.has(item.maskFile)) throw new Error(`Máscara ausente: ${item.name}`);
+            if (![item.pixelWidth || restoredWidth, item.pixelHeight || restoredHeight].every(value => Number.isInteger(value) && value > 0 && value <= 8192)) throw new Error("Dimensões de camada inválidas.");
+            const canvas = await imageCanvasFromBytes(bytes, item.pixelWidth || restoredWidth, item.pixelHeight || restoredHeight);
             const layer: Layer = {
               id: item.id,
               name: item.name,
               canvas,
+              mask: item.maskFile && byFile.has(item.maskFile) ? await imageCanvasFromBytes(byFile.get(item.maskFile)!, item.pixelWidth || restoredWidth, item.pixelHeight || restoredHeight) : undefined,
               visible: item.visible,
               opacity: item.opacity,
               blend: item.blend,
@@ -1479,32 +2019,77 @@ export const TextureWorkbench = forwardRef<
               shapeKind: item.shapeKind,
               cornerRadius: item.cornerRadius,
             };
-            if (layer.kind === "text" || layer.kind === "shape") rerenderProceduralLayer(layer, canvasWidth, canvasHeight);
+            if (layer.kind === "text" || layer.kind === "shape") rerenderProceduralLayer(layer, layer.canvas.width, layer.canvas.height);
             restored.push(layer);
           }
           historyRef.current = [];
           futureRef.current = [];
+          setBaseCanvas(restoredBase);
+          if (typeof archive.document.snapEnabled === "boolean") setSnapEnabled(archive.document.snapEnabled);
+          setCanvasDimensionsInner({ width: restoredWidth, height: restoredHeight });
           setLayers(restored);
           setActiveId(
             archive.document.activeId && restored.some((layer) => layer.id === archive.document.activeId)
               ? archive.document.activeId
               : restored.at(-1)?.id || null,
           );
-          dirtyRef.current = restored.length > 0;
+          dirtyRef.current = true;
           setHistoryRevision((value) => value + 1);
           setTool("move");
         },
         getTool: () => tool,
         isDirty: () => dirtyRef.current,
       }),
-      [layers, active, canvasWidth, canvasHeight, tool, brush, patchDepth, uvFlipV],
+      [layers, active, baseCanvas, canvasWidth, canvasHeight, tool, brush, patchDepth, uvFlipV, snapEnabled, regionMask],
     );
+
+    useImperativeHandle(ref, () => editorHandle, [editorHandle]);
+
+    const saveLayerProject = async () => {
+      try {
+        const archive = await editorHandle.exportProjectArchive();
+        const zip = new JSZip();
+        zip.file("workbench.json", JSON.stringify(archive.document));
+        for (const file of archive.files) zip.file(file.file, file.bytes);
+        const url = URL.createObjectURL(await zip.generateAsync({ type: "blob" }));
+        const link = document.createElement("a");
+        link.href = url; link.download = "atlas-texture.atlas-texture.zip"; link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        setNotice("Projeto de textura salvo com camadas, máscaras e base editáveis.");
+      } catch { setNotice("Falha ao salvar projeto de textura."); }
+    };
+    const openLayerProject = async (file?: File) => {
+      if (!file) return;
+      try {
+        if (file.size > 150 * 1024 * 1024) throw new Error("Projeto maior que 150 MB.");
+        const zip = await JSZip.loadAsync(file);
+        const manifest = zip.file("workbench.json");
+        if (!manifest) throw new Error("Projeto de textura inválido.");
+        const project = JSON.parse(await manifest.async("string")) as TextureWorkbenchArchive["document"];
+        if (project.schemaVersion !== 1 || !Array.isArray(project.layers) || project.layers.length > 100) throw new Error("Projeto de textura inválido.");
+        const paths = new Set([project.baseFile, ...project.layers.flatMap(layer => [layer.file, layer.maskFile])].filter((value): value is string => Boolean(value)));
+        const files: TextureWorkbenchArchive["files"] = [];
+        let total = 0;
+        for (const path of paths) {
+          const entry = zip.file(path);
+          if (!entry) throw new Error(`Arquivo ausente: ${path}`);
+          const bytes = await entry.async("uint8array");
+          total += bytes.length;
+          if (total > 250 * 1024 * 1024) throw new Error("Projeto descompactado maior que 250 MB.");
+          files.push({ file: path, bytes });
+        }
+        await editorHandle.restoreProjectArchive({ document: project, files });
+        setNotice("Projeto de textura restaurado.");
+      } catch (error) { setNotice(error instanceof Error ? error.message : "Falha ao abrir projeto."); }
+    };
 
     const tools: Array<{ id: EditorTool; label: string; icon: any }> = [
       { id: "paint", label: "Pintar", icon: <Paintbrush size={12} /> },
       { id: "erase", label: "Borracha", icon: <Eraser size={12} /> },
+      { id: "mask-brush", label: "Pincel máscara", icon: <Sparkles size={12} /> },
       { id: "fill", label: "Preencher", icon: <PaintBucket size={12} /> },
       { id: "eyedropper", label: "Conta-gotas", icon: <Pipette size={12} /> },
+      { id: "crop", label: "Cortar (C)", icon: <Crop size={12} /> },
       { id: "select-box", label: "Seleção", icon: <Square size={12} /> },
       { id: "rect-cut", label: "Recortar", icon: <Scissors size={12} /> },
       { id: "rect-mask", label: "Máscara box", icon: <Scissors size={12} /> },
@@ -1515,6 +2100,11 @@ export const TextureWorkbench = forwardRef<
 
     return (
       <div className="v80-texture-lab">
+        <input ref={projectFileRef} hidden type="file" accept=".zip" onChange={(event) => { void openLayerProject(event.target.files?.[0]); event.currentTarget.value = ""; }}/>
+        <div className="v80-layer-actions">
+          <button onClick={() => void saveLayerProject()}>Salvar camadas</button>
+          <button onClick={() => projectFileRef.current?.click()}>Abrir camadas</button>
+        </div>
         <header>
           <div>
             <Layers3 size={15} />
@@ -1867,6 +2457,37 @@ export const TextureWorkbench = forwardRef<
                   <button onClick={() => { pushHistory(); updateLayer(active.id, { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0 }); }} title="Reset"><RotateCcw size={13} /></button>
                   <button onClick={() => { pushHistory(); setLayers((value) => value.filter((layer) => layer.id !== active.id)); setActiveId(null); markDirty(); }} title="Excluir"><Trash2 size={13} /></button>
                 </div>
+                <div className="atlas-mini-actions" style={{ marginTop: 10 }}>
+                  <button
+                    disabled={!canEditLayer}
+                    onClick={() => {
+                      pushHistory();
+                      ensureLayerMask(active);
+                      setLayers((current) => [...current]);
+                      setPaintRevision((v) => v + 1);
+                      setTool("mask-brush");
+                    }}
+                  >
+                    <Sparkles size={12} /> Criar máscara
+                  </button>
+                  <button
+                    disabled={!active?.mask}
+                    onClick={() => { pushHistory(); applyLayerMask(active.id); }}
+                  >
+                    Aplicar máscara
+                  </button>
+                  <button
+                    disabled={!active?.mask}
+                    onClick={() => { pushHistory(); removeLayerMask(active.id); }}
+                  >
+                    Remover máscara
+                  </button>
+                </div>
+                {active?.mask && (
+                  <p style={{ fontSize: 11, opacity: 0.7, marginTop: 6, lineHeight: 1.4 }}>
+                    Máscara ativa: use a ferramenta <b>Pincel máscara (K)</b> para apagar áreas.
+                  </p>
+                )}
               </section>
             )}
 
@@ -1895,11 +2516,83 @@ export const TextureWorkbench = forwardRef<
             )}
 
             <section>
+              <h4>PHOTOSHOP CONNECTOR</h4>
+              <div className="v81-layer-lock" style={{ marginBottom: 8 }}>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontWeight: 600,
+                    color: psConnected ? "#4ade80" : "#f87171",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: 999,
+                      background: psConnected ? "#4ade80" : "#f87171",
+                      boxShadow: psConnected ? "0 0 8px #4ade80" : "none",
+                      display: "inline-block",
+                    }}
+                  />
+                  Status: {psConnected ? "Arquivo conectado" : "Desconectado"}
+                </span>
+              </div>
+              <button
+                onClick={psToggleConnection}
+                style={{ marginBottom: 8, width: "100%" }}
+              >
+                {psConnected ? "Desconectar" : "Conectar"}
+              </button>
+              <button
+                onClick={psSendToPhotoshop}
+                disabled={!baseCanvas && layers.length === 0}
+                style={{ marginBottom: 8, width: "100%" }}
+              >
+                <ArrowDown size={13} /> Enviar para Photoshop
+              </button>
+              <div className="v80-layer-actions atlas-layer-actions-extended" style={{ marginBottom: 8 }}>
+                <button onClick={() => psUpdateFromPhotoshop("replace")}>
+                  <ArrowUp size={13} /> Substituir base
+                </button>
+                <button onClick={() => psUpdateFromPhotoshop("layer")}>
+                  <ImagePlus size={13} /> Nova camada
+                </button>
+              </div>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+                <input
+                  type="checkbox"
+                  checked={psAutoSync}
+                  onChange={(e) => setPsAutoSync(e.target.checked)}
+                  disabled={!psConnected}
+                />
+                <span style={{ opacity: psConnected ? 1 : 0.5 }}>
+                  Auto Sync {psAutoSync ? "ON" : "OFF"}
+                </span>
+              </label>
+              <p style={{ fontSize: 11, opacity: 0.65, marginTop: 8, lineHeight: 1.4 }}>
+                Conecte um PNG, abra-o no Photoshop e salve no mesmo arquivo. Auto Sync importa as alterações salvas; Enviar atualiza o PNG. O status indica acesso ao arquivo compartilhado.
+              </p>
+            </section>
+
+            <section>
               <h4>ATALHOS</h4>
-              <p>B=Pintar · E=Borracha · G=Fill · I=Conta-gotas · V=Mover · M=Seleção · X=Recorte · Shift+X=Máscara · Ctrl/Cmd+D=Duplicar · Del=Excluir · Ctrl/Cmd+Z/Y=Undo/Redo · setas=ajuste fino.</p>
-              <p>Também dá para colar imagem com <b>Ctrl/Cmd+V</b>.</p>
+              <p>B=Pintar · E=Borracha · K=Pincel máscara · G=Fill · I=Conta-gotas · V=Mover · M=Seleção · C=Crop · X=Recorte · Shift+X=Máscara · Ctrl/Cmd+D=Duplicar · Del=Excluir · Ctrl/Cmd+Z/Y=Undo/Redo · setas=ajuste fino · Shift+handle=proporção.</p>
+              <p>Também dá para colar imagem com <b>Ctrl/Cmd+V</b> (PNG/JPG/WebP).</p>
             </section>
             {notice && <p className="v80-notice">{notice}</p>}
+            <input
+              ref={psFileInputRef}
+              hidden
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={(e) => {
+                psOnFileChosen(e.target.files?.[0]);
+                e.currentTarget.value = "";
+              }}
+            />
           </aside>
         </div>
       </div>

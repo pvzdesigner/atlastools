@@ -1,14 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import JSZip from "jszip";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, ImagePlus, LoaderCircle, Shirt, UploadCloud } from "lucide-react";
 import type { ClothingCatalogItem } from "@/lib/clothing-catalog-data";
+import { decodeTexture } from "@/lib/rage/texture";
+import { validateRsc7Envelope } from "@/lib/rsc7-export-validation";
 import { parseUploads } from "@/lib/rage/client";
 import { downloadBlobWithCredits } from "@/lib/credits/client";
 import { baseName, collectResourceEntries, extOf, type ResourceEntry } from "@/lib/resource/files";
 import type { ParsedAsset, ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { preferredTextureForMeshes, textureKey } from "@/lib/rage/texture-target";
 import { createSingleTextureYtd, rebuildYtd } from "@/lib/rage/resource-rebuild";
+import {
+  clothingUvIslands,
+  bakeClothingPartArtworkToRawUv,
+  bakePackedArtworkToRawUv,
+  bakeSmartClothingArtworkToRawUv,
+  drawClothingPartUvTemplate,
+  drawSmartClothingUvTemplate,
+  drawUvMap,
+  type ClothingUvMode,
+} from "@/lib/rage/uv";
 import { ModelPreview } from "./model-preview";
 import { TextureWorkbench, type TextureWorkbenchHandle } from "./texture-workbench";
 import { ToolShell } from "./tool-shell";
@@ -85,6 +98,11 @@ export function ClothingTextureStudio({ onBack, initialCatalogItem = null }: { o
   const [selectedTextureName, setSelectedTextureName] = useState("");
   const [liveCanvas, setLiveCanvas] = useState<HTMLCanvasElement | null>(null);
   const [liveRevision, setLiveRevision] = useState(0);
+  const [uvMode, setUvMode] = useState<ClothingUvMode>("raw");
+  const committedDocs = useRef(new Map<string, ImageData>());
+  const [baseRevision, setBaseRevision] = useState(0);
+  const [selectedMeshId, setSelectedMeshId] = useState<string | null>(null);
+  const [guideCanvas, setGuideCanvas] = useState<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const canvas = document.createElement("canvas");
@@ -111,10 +129,68 @@ export function ClothingTextureStudio({ onBack, initialCatalogItem = null }: { o
   }, [textures, selectedTextureName, expectedNames, meshes]);
   const targetTextureName = selectedTexture?.name || expectedNames[0] || meshes[0]?.textureName || meshes[0]?.materialName || "atlas_diffuse";
   const editingMeshes = useMemo(() => {
+    if (uvMode === "part" && selectedMeshId) {
+      const selected = meshes.find(mesh => mesh.id === selectedMeshId);
+      if (selected) return [selected];
+    }
     const key = textureKey(targetTextureName);
     const matched = meshes.filter((mesh) => [mesh.textureName, ...(mesh.textureNames || [])].some((name) => textureKey(name) === key));
     return matched.length ? matched : meshes;
-  }, [meshes, targetTextureName]);
+  }, [meshes, targetTextureName, uvMode, selectedMeshId]);
+
+  const editingIslands = useMemo(() => editingMeshes.flatMap(clothingUvIslands), [editingMeshes]);
+  const documentKey = `${activeDrawable?.key}:${selectedTexture?.sourceFileName || "generated"}:${targetTextureName}`;
+  const initialDocument = useMemo(() => committedDocs.current.get(documentKey) || null, [documentKey, baseRevision]);
+  const decodedBase = useMemo(() => {
+    if (!selectedTexture && !initialDocument) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = initialDocument?.width || selectedTexture!.width;
+    canvas.height = initialDocument?.height || selectedTexture!.height;
+    canvas.getContext("2d")?.putImageData(initialDocument || new ImageData(new Uint8ClampedArray(decodeTexture(selectedTexture!)), canvas.width, canvas.height), 0, 0);
+    return canvas;
+  }, [selectedTexture, initialDocument]);
+
+  useEffect(() => {
+    if (!meshes.length) { setGuideCanvas(null); return; }
+    const canvas = document.createElement("canvas");
+    if (uvMode === "raw") {
+      drawUvMap(canvas, editingMeshes, { size: 1024, background: "dark", lineColor: "#ff6b45", grid: true, layout: "raw", wrap: true, flipV: true, showLabels: false });
+    } else if (uvMode === "part") {
+      drawClothingPartUvTemplate(canvas, editingMeshes, { size: 1024, background: "dark", lineColor: "#dce6e8", maxTriangles: 200_000, fill: true });
+    } else if (uvMode === "full") {
+      drawUvMap(canvas, editingIslands, { size: 1024, background: "dark", lineColor: "#ff6b45", layout: "packed", wrap: false, flipV: true, showLabels: true, padding: 0.05 });
+    } else {
+      drawSmartClothingUvTemplate(canvas, editingMeshes, { size: 1024, background: "dark", lineColor: "#dce6e8", maxTriangles: 220_000, fill: true });
+    }
+    setGuideCanvas(canvas);
+  }, [uvMode, editingMeshes, editingIslands, meshes]);
+
+  const handleComposite = useCallback((organizedCanvas: HTMLCanvasElement) => {
+    if (!liveCanvas) return;
+    if (uvMode === "raw") { setLiveRevision((v) => v + 1); return; }
+    const ctx = liveCanvas.getContext("2d");
+    if (!ctx) return;
+    const overlay = document.createElement("canvas");
+    const width = selectedTexture?.width || 512;
+    const height = selectedTexture?.height || 512;
+    overlay.width = width;
+    overlay.height = height;
+    if (uvMode === "part") {
+      bakeClothingPartArtworkToRawUv(overlay, editingMeshes, organizedCanvas, { width, height, artworkWidth: organizedCanvas.width, artworkHeight: organizedCanvas.height, wrap: true, maxTriangles: Number.MAX_SAFE_INTEGER });
+    } else if (uvMode === "full") {
+      bakePackedArtworkToRawUv(overlay, editingIslands, organizedCanvas, { width, height, artworkWidth: organizedCanvas.width, artworkHeight: organizedCanvas.height, wrap: true, artworkWrap: false, flipV: true, showLabels: true, padding: 0.05 });
+    } else {
+      bakeSmartClothingArtworkToRawUv(overlay, editingMeshes, organizedCanvas, { width, height, artworkWidth: organizedCanvas.width, artworkHeight: organizedCanvas.height, wrap: true, maxTriangles: Number.MAX_SAFE_INTEGER });
+    }
+    liveCanvas.width = width;
+    liveCanvas.height = height;
+    const targetW = width;
+    const targetH = height;
+    ctx.clearRect(0, 0, targetW, targetH);
+    if (decodedBase) ctx.drawImage(decodedBase, 0, 0, targetW, targetH);
+    ctx.drawImage(overlay, 0, 0, targetW, targetH);
+    setLiveRevision((v) => v + 1);
+  }, [uvMode, editingMeshes, editingIslands, selectedTexture, liveCanvas, decodedBase]);
 
   useEffect(() => {
     if (!drawableOptions.length) return;
@@ -133,16 +209,19 @@ export function ClothingTextureStudio({ onBack, initialCatalogItem = null }: { o
     setNotice("Lendo YDD, UV e referências de textura…");
     try {
       const resourceEntries = await collectResourceEntries(files);
-      if (!resourceEntries.some((entry) => extOf(entry.path) === "ydd")) throw new Error("YDD não encontrado. Envie a peça .ydd ou um ZIP contendo ela.");
+      if (!resourceEntries.some((entry) => ["ydd", "obj"].includes(extOf(entry.path)))) throw new Error("Envie a peça YDD/OBJ ou um ZIP contendo ela.");
       const parsed = await parseUploads(files);
       const drawables = parsed.assets.flatMap((asset) => asset.drawables);
       if (!drawables.some((drawable) => drawable.meshes.length)) throw new Error("O YDD foi aberto, mas nenhuma malha editável foi encontrada.");
+      committedDocs.current.clear();
+      setSelectedMeshId(null);
+      setBaseRevision(value => value + 1);
       setEntries(resourceEntries);
       setAssets(parsed.assets);
       setDrawableKey("");
       setSelectedTextureName("");
       const textureCount = parsed.assets.reduce((sum, asset) => sum + asset.textures.length, 0);
-      setNotice(textureCount ? "YDD + YTD carregados. Importe o PNG, ajuste a camada e gere o YTD." : "YDD carregado sem YTD. Importe o PNG e o ATLAS criará um YTD de uma textura usando o nome esperado pela peça.");
+      setNotice(`${textureCount ? "Modelo + YTD carregados." : "Modelo carregado sem YTD."} Edite a textura nas camadas. ${parsed.assets.flatMap(asset => asset.warnings).slice(0, 2).join(" ")}`);
     } catch (error) {
       setAssets([]);
       setEntries([]);
@@ -153,7 +232,7 @@ export function ClothingTextureStudio({ onBack, initialCatalogItem = null }: { o
   };
 
   useEffect(() => {
-    if (!initialCatalogItem || initialCatalogItem.kind !== "YDD") return;
+    if (!initialCatalogItem) return;
     let cancelled = false;
     setLoading(true);
     setNotice(`Abrindo ${initialCatalogItem.title} diretamente do catálogo…`);
@@ -176,9 +255,64 @@ export function ClothingTextureStudio({ onBack, initialCatalogItem = null }: { o
     setNotice(`${file.name} adicionado como camada. Ajuste posição/escala sobre o UV e gere o YTD.`);
   };
 
-  const exportYtd = async () => {
+  const renderTextureDocument = () => {
+      const width = selectedTexture?.width || 512;
+      const height = selectedTexture?.height || 512;
+      const organizedData = workbenchRef.current!.exportImageData(1024, 1024);
+      let textureDocument: ImageData;
+      if (uvMode === "raw") {
+        textureDocument = workbenchRef.current!.exportImageData(width, height);
+      } else {
+        const organized = document.createElement("canvas");
+        organized.width = organizedData.width;
+        organized.height = organizedData.height;
+        organized.getContext("2d")?.putImageData(organizedData, 0, 0);
+        const baked = document.createElement("canvas");
+        baked.width = width;
+        baked.height = height;
+        if (uvMode === "part") {
+          bakeClothingPartArtworkToRawUv(baked, editingMeshes, organized, { width, height, artworkWidth: organized.width, artworkHeight: organized.height, wrap: true, maxTriangles: Number.MAX_SAFE_INTEGER });
+        } else if (uvMode === "full") {
+          bakePackedArtworkToRawUv(baked, editingIslands, organized, { width, height, artworkWidth: organized.width, artworkHeight: organized.height, wrap: true, artworkWrap: false, flipV: true, showLabels: true, padding: 0.05 });
+        } else {
+          bakeSmartClothingArtworkToRawUv(baked, editingMeshes, organized, { width, height, artworkWidth: organized.width, artworkHeight: organized.height, wrap: true, maxTriangles: Number.MAX_SAFE_INTEGER });
+        }
+        const ctx = baked.getContext("2d", { willReadFrequently: true });
+        if (!ctx) throw new Error("Não foi possível gerar a textura final.");
+        if (decodedBase) {
+          ctx.globalCompositeOperation = "destination-over";
+          ctx.drawImage(decodedBase, 0, 0, width, height);
+          ctx.globalCompositeOperation = "source-over";
+        }
+        textureDocument = ctx.getImageData(0, 0, width, height);
+      }
+      return textureDocument;
+  };
+  const commitCurrent = () => {
+    if (workbenchRef.current?.isDirty()) committedDocs.current.set(documentKey, renderTextureDocument());
+  };
+  const changeUvMode = (next: ClothingUvMode) => {
+    if (next === uvMode) return;
+    commitCurrent();
+    setBaseRevision(value => value + 1);
+    setUvMode(next);
+    setNotice("UV alterado com a textura preservada. Salve camadas antes de trocar para manter a edição individual deste layout.");
+  };
+  const exportPng = async () => {
+    if (!workbenchRef.current) return;
+    try {
+      const data = renderTextureDocument();
+      const canvas = document.createElement("canvas"); canvas.width = data.width; canvas.height = data.height;
+      canvas.getContext("2d")?.putImageData(data, 0, 0);
+      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("PNG indisponível.")), "image/png"));
+      await downloadBlobWithCredits(blob, `${safeName(targetTextureName)}.png`, "clothing");
+      setNotice("PNG exportado na UV original, com a mesma composição do preview.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Falha ao exportar PNG."); }
+  };
+
+  const exportYtd = async (includeModel = false) => {
     if (!meshes.length || !workbenchRef.current) return;
-    if (!workbenchRef.current.isDirty()) {
+    if (!workbenchRef.current.isDirty() && !committedDocs.current.has(documentKey)) {
       setNotice("Importe um PNG antes de gerar o YTD.");
       return;
     }
@@ -186,40 +320,63 @@ export function ClothingTextureStudio({ onBack, initialCatalogItem = null }: { o
       setNotice("Gerando YTD RSC7 compatível com a peça…");
       const yddFileName = activeDrawable?.assetFileName || entries.find((entry) => extOf(entry.path) === "ydd")?.path || "atlas_clothing.ydd";
       const existingYtd = matchingYtd(entries, selectedTexture, yddFileName);
-      const width = selectedTexture?.width || 512;
-      const height = selectedTexture?.height || 512;
-      const document = workbenchRef.current.exportImageData(width, height);
+      const textureDocument = renderTextureDocument();
       let bytes: Uint8Array;
       let outputName: string;
       if (existingYtd && selectedTexture) {
-        bytes = rebuildYtd(existingYtd.bytes, [{ name: selectedTexture.name, rgba: document.data, width: document.width, height: document.height }]);
+        bytes = rebuildYtd(existingYtd.bytes, [{ name: selectedTexture.name, rgba: textureDocument.data, width: textureDocument.width, height: textureDocument.height }]);
         outputName = baseName(existingYtd.path);
       } else {
         const response = await fetch("/tattoo-template.ytd", { cache: "force-cache" });
         if (!response.ok) throw new Error("Template YTD interno não foi encontrado.");
         const template = new Uint8Array(await response.arrayBuffer());
-        bytes = createSingleTextureYtd(template, targetTextureName, document.data, document.width, document.height);
+        bytes = createSingleTextureYtd(template, targetTextureName, textureDocument.data, textureDocument.width, textureDocument.height);
         outputName = generatedYtdName(yddFileName, targetTextureName);
         if (!/\.ytd$/i.test(outputName)) outputName = `${safeName(outputName)}.ytd`;
       }
+      validateRsc7Envelope(bytes, outputName);
       const blobBytes = new Uint8Array(bytes.byteLength); blobBytes.set(bytes);
-      await downloadBlobWithCredits(new Blob([blobBytes.buffer], { type: "application/octet-stream" }), outputName, "clothing");
-      setNotice(`YTD pronto: ${outputName} · textura ${targetTextureName}.`);
+      if (includeModel) {
+        const model = entries.find(entry => baseName(entry.path) === baseName(yddFileName));
+        if (!model) throw new Error("Arquivo original do modelo não encontrado para empacotar.");
+        if (extOf(model.path) === "ydd") validateRsc7Envelope(model.bytes, model.path);
+        const zip = new JSZip();
+        zip.file(baseName(model.path), model.bytes);
+        zip.file(outputName, blobBytes);
+        await downloadBlobWithCredits(await zip.generateAsync({ type: "blob" }), `${safeName(baseName(yddFileName))}-textured.zip`, "clothing");
+        setNotice("ZIP exportado com o modelo original intacto e a nova YTD.");
+      } else {
+        await downloadBlobWithCredits(new Blob([blobBytes.buffer], { type: "application/octet-stream" }), outputName, "clothing");
+        setNotice(`YTD pronto: ${outputName} · textura ${targetTextureName}.`);
+      }
     } catch (error) {
       setNotice(error instanceof Error ? `Falha ao gerar YTD: ${error.message}` : "Falha ao gerar YTD.");
     }
   };
 
   const aside = <div className="v80-side-stack v87-clothing-side">
-    <section><h3>1 · PEÇA</h3><button className="tool-primary" onClick={() => inputRef.current?.click()}><UploadCloud size={14}/> Abrir YDD {textures.length ? "+ YTD" : ""}</button>{drawableOptions.length > 1 && <label>Drawable<select value={activeDrawable?.key || ""} onChange={(event) => setDrawableKey(event.target.value)}>{drawableOptions.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}<div className="v86-part-chip"><b>{activeDrawable?.label || "Nenhuma peça"}</b><small>{meshes.length} malha(s) LOD0</small></div></section>
-    <section><h3>2 · TEXTURA</h3><div className="v87-texture-target"><span>Texture name do YDD</span><b>{targetTextureName}</b><small>{selectedTexture ? `YTD existente · ${selectedTexture.width}×${selectedTexture.height}` : "YTD será criado automaticamente · 512×512 BC3"}</small></div>{textures.length > 1 && <label>Texture sheet<select value={selectedTexture?.name || selectedTextureName} onChange={(event) => setSelectedTextureName(event.target.value)}>{textures.map((texture) => <option key={`${texture.sourceFileName}-${texture.name}`} value={texture.name}>{texture.name} · {texture.width}×{texture.height}</option>)}</select></label>}<button disabled={!meshes.length} onClick={() => pngRef.current?.click()}><ImagePlus size={14}/> Adicionar PNG</button><small>Sem pincel. O PNG vira uma camada e pode ser movido, escalado, rotacionado e ter opacidade ajustada.</small></section>
-    <section><h3>3 · GERAR</h3><button className="tool-primary" disabled={!meshes.length} onClick={() => void exportYtd()}><Download size={14}/> Gerar YTD</button><small>Se você enviou um YTD, o ATLAS substitui a diffuse correta. Se enviou só YDD, cria um novo YTD usando o nome de textura referenciado pelo modelo.</small></section>
+    <section><h3>1 · PEÇA</h3><button className="tool-primary" onClick={() => inputRef.current?.click()}><UploadCloud size={14}/> Abrir YDD/OBJ {textures.length ? "+ YTD" : ""}</button>{drawableOptions.length > 1 && <label>Drawable<select value={activeDrawable?.key || ""} onChange={(event) => { commitCurrent(); setSelectedMeshId(null); setDrawableKey(event.target.value); }}>{drawableOptions.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}<div className="v86-part-chip"><b>{activeDrawable?.label || "Nenhuma peça"}</b><small>{meshes.length} malha(s) LOD0</small></div></section>
+    <section><h3>2 · UV MODE</h3><div className="v821-segmented" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+      <button className={uvMode === "raw" ? "active" : ""} disabled={!meshes.length} onClick={() => changeUvMode("raw")}>Raw</button>
+      <button className={uvMode === "part" ? "active" : ""} disabled={!meshes.length} onClick={() => changeUvMode("part")}>Peça</button>
+      <button className={uvMode === "full" ? "active" : ""} disabled={!meshes.length} onClick={() => changeUvMode("full")}>Completo</button>
+      <button className={uvMode === "smart" ? "active" : ""} disabled={!meshes.length} onClick={() => changeUvMode("smart")}>Auto</button>
+    </div><small>{uvMode === "raw" ? "UV original do YDD (padrão)." : uvMode === "part" ? "Ilhas UV da peça selecionada." : uvMode === "full" ? "Todas as ilhas UV organizadas em grade." : "Classificado em frente/costas/mangas/gola."}</small></section>
+    <section><h3>3 · TEXTURA</h3><div className="v87-texture-target"><span>Texture name do YDD</span><b>{targetTextureName}</b><small>{selectedTexture ? `YTD existente · ${selectedTexture.width}×${selectedTexture.height}` : "YTD será criado automaticamente · 512×512 BC3"}</small></div>{textures.length > 1 && <label>Texture sheet<select value={selectedTexture?.name || selectedTextureName} onChange={(event) => { commitCurrent(); setSelectedMeshId(null); setSelectedTextureName(event.target.value); }}>{textures.map((texture) => <option key={`${texture.sourceFileName}-${texture.name}`} value={texture.name}>{texture.name} · {texture.width}×{texture.height}</option>)}</select></label>}<button disabled={!meshes.length} onClick={() => pngRef.current?.click()}><ImagePlus size={14}/> Adicionar imagem</button><small>Pinte, apague, crie texto e formas ou importe PNG/JPG/WebP. Edite as camadas e acompanhe o preview 3D.</small></section>
+    <section><h3>4 · GERAR</h3><button disabled={!meshes.length} onClick={() => void exportPng()}>Exportar PNG (UV original)</button><button className="tool-primary" disabled={!meshes.length} onClick={() => void exportYtd()}><Download size={14}/> Gerar YTD</button><button disabled={!meshes.length} onClick={() => void exportYtd(true)}>Modelo original + YTD (ZIP)</button><small>Se você enviou um YTD, o ATLAS substitui a diffuse correta. Modos não-raw (Peça/Full/Smart) usam bake para converter de volta à UV original.</small></section>
     <section className="v87-status"><p>{notice}</p></section>
   </div>;
 
   return <ToolShell title="CLOTHING TEXTURES" badge="LIVE" onBack={onBack} aside={aside}>
-    <input ref={inputRef} hidden type="file" multiple accept=".zip,.oiv,.rpf,.ydd,.ytd" onChange={(event) => { if (event.target.files) void load(Array.from(event.target.files)); event.currentTarget.value = ""; }}/>
-    <input ref={pngRef} hidden type="file" accept="image/png" onChange={(event) => { importPng(event.target.files?.[0]); event.currentTarget.value = ""; }}/>
-    {!meshes.length ? <button className="tool-drop-large" onClick={() => inputRef.current?.click()}>{loading ? <LoaderCircle className="spin" size={28}/> : <Shirt size={28}/>}<strong>{loading ? "Abrindo roupa…" : "YDD + PNG → YTD"}</strong><span>YDD obrigatório · YTD opcional · PNG vira a textura</span><b>{notice}</b></button> : <div className="v87-clothing-main"><div className="v87-clothing-preview"><header><span><Shirt size={14}/> PREVIEW 3D DO YDD</span><b>{activeDrawable?.label}</b></header><ModelPreview meshes={meshes} textures={textures} framing="default" liveTextureCanvas={liveCanvas} liveTextureName={targetTextureName} liveTextureRevision={liveRevision} selectionTint={false}/><span>{targetTextureName}</span></div><div className="v87-clothing-layer-editor"><TextureWorkbench key={`${activeDrawable?.key || "drawable"}:${targetTextureName}`} ref={workbenchRef} baseTexture={selectedTexture} meshes={editingMeshes} width={selectedTexture?.width || 512} height={selectedTexture?.height || 512} title="Camada PNG sobre o UV" liveCanvas={liveCanvas} transparentBase={!selectedTexture} layersOnly/></div></div>}
+    <input ref={inputRef} hidden type="file" multiple accept=".zip,.oiv,.rpf,.ydd,.ytd,.obj" onChange={(event) => { if (event.target.files) void load(Array.from(event.target.files)); event.currentTarget.value = ""; }}/>
+    <input ref={pngRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { importPng(event.target.files?.[0]); event.currentTarget.value = ""; }}/>
+    {!meshes.length ? <button className="tool-drop-large" onClick={() => inputRef.current?.click()}>{loading ? <LoaderCircle className="spin" size={28}/> : <Shirt size={28}/>}<strong>{loading ? "Abrindo roupa…" : "YDD + PNG → YTD"}</strong><span>YDD ou OBJ · YTD opcional · PNG/JPG/WebP como camada</span><b>{notice}</b></button> : <div className="v87-clothing-main"><div className="v87-clothing-preview"><header><span><Shirt size={14}/> PREVIEW 3D DO YDD</span><b>{activeDrawable?.label}</b></header><ModelPreview meshes={meshes} textures={textures} framing="default" selectedIds={selectedMeshId ? new Set([selectedMeshId]) : undefined} onPick={(id) => {
+      if (id === selectedMeshId && uvMode === "part") return;
+      commitCurrent();
+      const picked = meshes.find(mesh => mesh.id === id);
+      const texture = picked ? preferredTextureForMeshes([picked], textures, "clothing") : undefined;
+      if (texture) setSelectedTextureName(texture.name);
+      setBaseRevision(value => value + 1); setSelectedMeshId(id); setUvMode("part");
+    }} liveTextureCanvas={liveCanvas} liveTextureName={targetTextureName} liveTextureRevision={liveRevision} selectionTint={false}/><span>{targetTextureName}</span></div><div className="v87-clothing-layer-editor">{uvMode === "raw" ? <TextureWorkbench key={`raw:${activeDrawable?.key || "drawable"}:${targetTextureName}`} ref={workbenchRef} baseTexture={selectedTexture} initialDocument={initialDocument} meshes={editingMeshes} width={selectedTexture?.width || 512} height={selectedTexture?.height || 512} title="Camada PNG · UV Raw" liveCanvas={liveCanvas} transparentBase={!selectedTexture} onComposite={handleComposite}/> : <TextureWorkbench key={`${uvMode}:${activeDrawable?.key || "drawable"}:${targetTextureName}:${selectedMeshId || "all"}`} ref={workbenchRef} meshes={[]} title={`UV organizado · ${uvMode === "part" ? "Peça" : uvMode === "full" ? "Full Packed" : "Smart"}`} guideCanvas={guideCanvas} transparentBase onComposite={handleComposite} compositeThrottleMs={120}/>}</div></div>}
   </ToolShell>;
 }

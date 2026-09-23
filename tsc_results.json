@@ -1,0 +1,123 @@
+{
+  "exitCode": 2,
+  "errors": [
+    {
+      "type": "error",
+      "file": "components\\atlas-app.tsx",
+      "line": 20,
+      "column": 36,
+      "code": "TS2322",
+      "message": "Type 'number' is not assignable to type 'boolean | undefined'.",
+      "rawLine": "components/atlas-app.tsx(20,36): error TS2322: Type 'number' is not assignable to type 'boolean | undefined'."
+    },
+    {
+      "type": "error",
+      "file": "components\\clothing-texture-studio.tsx",
+      "line": 174,
+      "column": 45,
+      "code": "TS2339",
+      "message": "Property 'rgba' does not exist on type 'ParsedTexture'.",
+      "rawLine": "components/clothing-texture-studio.tsx(174,45): error TS2339: Property 'rgba' does not exist on type 'ParsedTexture'."
+    },
+    {
+      "type": "error",
+      "file": "components\\clothing-texture-studio.tsx",
+      "line": 174,
+      "column": 104,
+      "code": "TS2339",
+      "message": "Property 'rgba' does not exist on type 'ParsedTexture'.",
+      "rawLine": "components/clothing-texture-studio.tsx(174,104): error TS2339: Property 'rgba' does not exist on type 'ParsedTexture'."
+    },
+    {
+      "type": "error",
+      "file": "components\\clothing-texture-studio.tsx",
+      "line": 260,
+      "column": 27,
+      "code": "TS2454",
+      "message": "Variable 'document' is used before being assigned.",
+      "rawLine": "components/clothing-texture-studio.tsx(260,27): error TS2454: Variable 'document' is used before being assigned."
+    },
+    {
+      "type": "error",
+      "file": "components\\clothing-texture-studio.tsx",
+      "line": 260,
+      "column": 36,
+      "code": "TS2339",
+      "message": "Property 'createElement' does not exist on type 'ImageData'.",
+      "rawLine": "components/clothing-texture-studio.tsx(260,36): error TS2339: Property 'createElement' does not exist on type 'ImageData'."
+    },
+    {
+      "type": "error",
+      "file": "components\\clothing-texture-studio.tsx",
+      "line": 264,
+      "column": 23,
+      "code": "TS2454",
+      "message": "Variable 'document' is used before being assigned.",
+      "rawLine": "components/clothing-texture-studio.tsx(264,23): error TS2454: Variable 'document' is used before being assigned."
+    },
+    {
+      "type": "error",
+      "file": "components\\clothing-texture-studio.tsx",
+      "line": 264,
+      "column": 32,
+      "code": "TS2339",
+      "message": "Property 'createElement' does not exist on type 'ImageData'.",
+      "rawLine": "components/clothing-texture-studio.tsx(264,32): error TS2339: Property 'createElement' does not exist on type 'ImageData'."
+    },
+    {
+      "type": "error",
+      "file": "lib\\clerk.ts",
+      "line": 2,
+      "column": 9,
+      "code": "TS2322",
+      "message": "Type 'number' is not assignable to type 'string'.",
+      "rawLine": "lib/clerk.ts(2,9): error TS2322: Type 'number' is not assignable to type 'string'."
+    },
+    {
+      "type": "error",
+      "file": "lib\\clerk.ts",
+      "line": 3,
+      "column": 3,
+      "code": "TS2322",
+      "message": "Type 'boolean' is not assignable to type 'number'.",
+      "rawLine": "lib/clerk.ts(3,3): error TS2322: Type 'boolean' is not assignable to type 'number'."
+    },
+    {
+      "type": "error",
+      "file": "lib\\rage\\uv.ts",
+      "line": 1085,
+      "column": 31,
+      "code": "TS18048",
+      "message": "'mesh.normals' is possibly 'undefined'.",
+      "rawLine": "lib/rage/uv.ts(1085,31): error TS18048: 'mesh.normals' is possibly 'undefined'."
+    },
+    {
+      "type": "error",
+      "file": "lib\\rage\\uv.ts",
+      "line": 1086,
+      "column": 16,
+      "code": "TS18048",
+      "message": "'mesh.normals' is possibly 'undefined'.",
+      "rawLine": "lib/rage/uv.ts(1086,16): error TS18048: 'mesh.normals' is possibly 'undefined'."
+    },
+    {
+      "type": "error",
+      "file": "lib\\rage\\uv.ts",
+      "line": 1087,
+      "column": 16,
+      "code": "TS18048",
+      "message": "'mesh.normals' is possibly 'undefined'.",
+      "rawLine": "lib/rage/uv.ts(1087,16): error TS18048: 'mesh.normals' is possibly 'undefined'."
+    },
+    {
+      "type": "error",
+      "file": "lib\\rage\\uv.ts",
+      "line": 1088,
+      "column": 16,
+      "code": "TS18048",
+      "message": "'mesh.normals' is possibly 'undefined'.",
+      "rawLine": "lib/rage/uv.ts(1088,16): error TS18048: 'mesh.normals' is possibly 'undefined'."
+    }
+  ],
+  "rawOutput": "components/atlas-app.tsx(20,36): error TS2322: Type 'number' is not assignable to type 'boolean | undefined'.\r\ncomponents/clothing-texture-studio.tsx(174,45): error TS2339: Property 'rgba' does not exist on type 'ParsedTexture'.\r\ncomponents/clothing-texture-studio.tsx(174,104): error TS2339: Property 'rgba' does not exist on type 'ParsedTexture'.\r\ncomponents/clothing-texture-studio.tsx(260,27): error TS2454: Variable 'document' is used before being assigned.\r\ncomponents/clothing-texture-studio.tsx(260,36): error TS2339: Property 'createElement' does not exist on type 'ImageData'.\r\ncomponents/clothing-texture-studio.tsx(264,23): error TS2454: Variable 'document' is used before being assigned.\r\ncomponents/clothing-texture-studio.tsx(264,32): error TS2339: Property 'createElement' does not exist on type 'ImageData'.\r\nlib/clerk.ts(2,9): error TS2322: Type 'number' is not assignable to type 'string'.\r\nlib/clerk.ts(3,3): error TS2322: Type 'boolean' is not assignable to type 'number'.\r\nlib/rage/uv.ts(1085,31): error TS18048: 'mesh.normals' is possibly 'undefined'.\r\nlib/rage/uv.ts(1086,16): error TS18048: 'mesh.normals' is possibly 'undefined'.\r\nlib/rage/uv.ts(1087,16): error TS18048: 'mesh.normals' is possibly 'undefined'.\r\nlib/rage/uv.ts(1088,16): error TS18048: 'mesh.normals' is possibly 'undefined'.\r\n"
+}

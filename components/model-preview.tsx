@@ -363,12 +363,9 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hit = raycaster.intersectObjects(raycastMeshes.filter((item) => item.visible), false).find((item) => {
-        if (!item.uv) return false;
-        if (!liveKey) return true;
-        return item.object.userData.textureKey === liveKey;
-      });
-      if (!hit?.uv) return null;
+      const hit = raycaster.intersectObjects(raycastMeshes.filter((item) => item.visible), false)[0];
+      // Reject an occluding surface instead of painting through it onto a rear mesh.
+      if (!hit?.uv || (liveKey && hit.object.userData.textureKey !== liveKey)) return null;
       const id = typeof hit.object.userData.meshId === "string" ? hit.object.userData.meshId : undefined;
       return { u: hit.uv.x, v: hit.uv.y, id };
     };

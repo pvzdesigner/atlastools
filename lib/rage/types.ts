@@ -1,4 +1,4 @@
-export type AssetKind = "ytd" | "ydd" | "yft" | "ydr";
+export type AssetKind = "ytd" | "ydd" | "yft" | "ydr" | "obj";
 
 export type ParsedTextureSlot = "diffuse" | "normal" | "specular" | "emissive" | "detail" | "other";
 

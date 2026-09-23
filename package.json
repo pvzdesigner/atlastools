@@ -17,7 +17,8 @@
     "security:audit": "npm run security:scan && npm audit --omit=dev --audit-level=high",
     "prebuild": "npm run security:scan",
     "test:pedtextures": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-ped-textures.ts",
-    "test:developer": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-developer-suite.ts"
+    "test:developer": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-developer-suite.ts",
+    "test:texture-browser": "node scripts/serve-texture-tests.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
