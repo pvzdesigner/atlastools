@@ -29,7 +29,7 @@ const HandlingLab = dynamic(() => import("./handling-lab").then(module => module
 const ClothingStudio = dynamic(() => import("./clothing-studio").then(module => module.ClothingStudio), { ssr: false, loading: ToolLoading });
 const VehicleWorkshop = dynamic(() => import("./vehicle-workshop").then(module => module.VehicleWorkshop), { ssr: false, loading: ToolLoading });
 const TattooCreator = dynamic(() => import("./tattoo-creator").then(module => module.TattooCreator), { ssr: false, loading: ToolLoading });
-const PhotoshopEditorLive = dynamic(() => import("./photoshop-editor-live").then(module => module.PhotoshopEditorLive), { ssr: false, loading: ToolLoading });
+const TextureEditorLive = dynamic(() => import("./texture-editor-live").then(module => module.TextureEditorLive), { ssr: false, loading: ToolLoading });
 
 export type AtlasAccessUser = {
   username: string;
@@ -128,7 +128,7 @@ export function AtlasWorkspace({ accessUser, clerkEnabled = true, initialTool = 
 
   let content;
   if (!tool) content = <ToolsHub user={user} onOpen={openTool} onLogout={logout} onUnlinkLicense={unlinkLicense} creditError={creditError} openingTool={openingTool} clerkEnabled={clerkEnabled}/>;
-  else if (tool === "atlaslink") content = <PhotoshopEditorLive onBack={back}/>;
+  else if (tool === "texturelive") content = <TextureEditorLive onBack={back}/>;
   else if (tool === "xray") content = <ResourceXray onBack={back}/>;
   else if (tool === "vehicle" || tool === "armor") content = <VehicleWorkshop onBack={back}/>;
   else if (tool === "weapons") content = <WeaponStudio onBack={back}/>;

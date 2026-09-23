@@ -18,7 +18,7 @@ type IconName = "box" | "image" | "grid" | "palette" | "rotate" | "zap" | "downl
 type Tool = { id: AtlasToolId; title: string; description: string; status: "LIVE" | "BETA" | "NEW"; icon: IconName; section: Section; tags: string[]; feature?: boolean };
 
 const tools: Tool[] = [
-  { id: "atlaslink", title: "Photoshop Editor Live", description: "Abra OBJ ou YDD, converta YDD para OBJ automaticamente, envie a textura ao Photoshop e veja cada edição no preview 3D do site.", status: "NEW", icon: "sparkles", section: "assets", tags: ["PHOTOSHOP", "OBJ / YDD", "LIVE"] },
+  { id: "texturelive", title: "Texture Editor Live", description: "Abra OBJ ou YDD, converta YDD para OBJ automaticamente, edite com layers no próprio site e veja cada mudança no preview 3D em tempo real.", status: "NEW", icon: "sparkles", section: "assets", tags: ["BROWSER", "OBJ / YDD", "LIVE"] },
   { id: "vehicle", title: "Vehicle Editor", description: "Edite materiais e peças, use UV Real ou UV Organizado, aplique arte/cor, ajuste LODs e exporte YFT/YTD reconstruídos.", status: "LIVE", icon: "car", section: "vehicles", tags: ["PARTS", "LOD", "YFT"] },
   { id: "handlinglab", title: "ATLAS Handling Lab", description: "Edite handling.meta em modo Basic ou Advanced, compare veículos, aplique presets, valide e exporte preservando entradas não alteradas.", status: "LIVE", icon: "car", section: "vehicles", tags: ["HANDLING.META", "PHYSICS", "DIFF"] },
   { id: "vehiclepack", title: "Vehicle Pack Builder", description: "Importe vários veículos, agrupe YFT/YTD/META e revise o carro selecionado antes de gerar um pack FiveM organizado.", status: "LIVE", icon: "car", section: "vehicles", tags: ["ZIP", "YFT", "YTD"] },
@@ -36,7 +36,7 @@ const tools: Tool[] = [
  ];
 
 const toolDescriptionsEn: Partial<Record<AtlasToolId, string>> = {
-  atlaslink: "Open OBJ or YDD, auto-convert YDD to OBJ, send the texture to Photoshop and preview edits live in the 3D workspace.",
+  texturelive: "Open OBJ or YDD, auto-convert YDD to OBJ, edit with layers directly in the browser and preview changes live in the 3D workspace.",
   extractor: "Extract clothing UVs from YDD plus OBJ, PNG and DDS. For vehicles, use Organized UV in Vehicle Editor.",
   clothingstudio: "Catalog, textures, preview, peds and clothing pack creation in one workspace.",
   xray: "Analyze dependencies, orphan files, duplicates and removal risk inside a resource.",
@@ -58,7 +58,7 @@ const toolDescriptionsEn: Partial<Record<AtlasToolId, string>> = {
 };
 
 const toolDescriptionsEs: Partial<Record<AtlasToolId, string>> = {
-  atlaslink: "Abre OBJ o YDD, convierte YDD a OBJ, envía la textura a Photoshop y visualiza los cambios en vivo en 3D.",
+  texturelive: "Abre OBJ o YDD, convierte YDD a OBJ y edita por capas directamente en el navegador con vista 3D en vivo.",
   extractor: "Extrae UV de ropa YDD además de OBJ, PNG y DDS. Para vehículos, usa UV Organizado en Vehicle Editor.",
   clothingstudio: "Catálogo, texturas, preview, peds y creación de packs de ropa en un solo workspace.",
   xray: "Analiza dependencias, archivos huérfanos, duplicados y riesgo de eliminación dentro del resource.",

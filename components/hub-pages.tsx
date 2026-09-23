@@ -101,12 +101,12 @@ export function GuidesPage() {
   </section>;
 }
 
-const toolNames: Record<string,string> = { extractor: "Asset Extractor", vehicle: "Vehicle Editor", armor: "Vehicle Editor", weapons: "Weapon Studio", clothingstudio: "ATLAS Clothing Studio", clothing: "ATLAS Clothing Studio · Texturizar", clothingcatalog: "ATLAS Clothing Studio · Catálogo", tattoo: "Tattoo Creator", addon: "GTA5-Mods → FiveM", rpfconverter: "DLC.RPF Converter", textures: "YTD Explorer", clothingpack: "ATLAS Clothing Studio · Pack Builder", vehiclepack: "Vehicle Pack Builder", pedstudio: "ATLAS Clothing Studio · Ped", doctor: "Resource Doctor", builder: "Resource Builder", xray: "ATLAS X-Ray", mapopt: "ATLAS Optimiser", vehicleopt: "ATLAS Optimiser", optimiser: "ATLAS Optimiser" };
+const toolNames: Record<string,string> = { texturelive: "Texture Editor Live", extractor: "Asset Extractor", vehicle: "Vehicle Editor", armor: "Vehicle Editor", weapons: "Weapon Studio", clothingstudio: "ATLAS Clothing Studio", clothing: "ATLAS Clothing Studio · Texturizar", clothingcatalog: "ATLAS Clothing Studio · Catálogo", tattoo: "Tattoo Creator", addon: "GTA5-Mods → FiveM", rpfconverter: "DLC.RPF Converter", textures: "YTD Explorer", clothingpack: "ATLAS Clothing Studio · Pack Builder", vehiclepack: "Vehicle Pack Builder", pedstudio: "ATLAS Clothing Studio · Ped", doctor: "Resource Doctor", builder: "Resource Builder", xray: "ATLAS X-Ray", mapopt: "ATLAS Optimiser", vehicleopt: "ATLAS Optimiser", optimiser: "ATLAS Optimiser" };
 
 export function PricingPage({ user }: { user: HubUser }) {
   const [duration, setDuration] = useState<"30d"|"90d"|"365d">("30d");
   const tiers = ["basic","pro","titan"] as const;
-  const tools = (Object.keys(ATLAS_TOOL_CREDIT_COSTS) as Array<keyof typeof ATLAS_TOOL_CREDIT_COSTS>).filter((id) => id !== "atlaslink");
+  const tools = (Object.keys(ATLAS_TOOL_CREDIT_COSTS) as Array<keyof typeof ATLAS_TOOL_CREDIT_COSTS>).filter((id) => id !== "texturelive");
   return <section className="v74-page v74-pricing-page v892-system-pricing">
     <header className="v74-page-hero center"><span>ATLAS / PRECIFICAÇÃO</span><h1>Escolha o tamanho do <em>seu fluxo.</em></h1><p>Sua conta FREE começa com 25 créditos e pode abrir todas as ferramentas. BASIC, PRO e TITAN aumentam a reserva de créditos e benefícios para quem quer produzir com mais frequência.</p><div className="v74-duration-tabs">{(["30d","90d","365d"] as const).map(code => <button key={code} onClick={() => setDuration(code)} className={duration === code ? "active" : ""}>{planDurationLabel(code)}</button>)}</div></header>
     <div className="v74-pricing-grid v892-system-plan-grid">{tiers.map(tier => {

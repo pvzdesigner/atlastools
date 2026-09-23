@@ -565,7 +565,7 @@ export function AssetStudio({ accessUser, initialTab = "uv" }: { accessUser: { u
 
       <section className="hero">
         <div className="eyebrow"><span /> ATLAS FIVEM TOOLS · ACESSO POR KEY</div>
-        <h1>Do arquivo do FiveM<br />para o <em>Photoshop.</em></h1>
+        <h1>Do arquivo do FiveM<br />para o <em>editor visual.</em></h1>
         <p>Abra modelos RAGE, visualize o UV real e extraia tudo pronto para editar. Nenhum arquivo sai do seu computador.</p>
         <div className="hero-actions">
           <button className="primary-cta" onClick={() => inputRef.current?.click()}><FolderOpen size={18} /> Selecionar arquivos</button>
@@ -721,7 +721,7 @@ export function AssetStudio({ accessUser, initialTab = "uv" }: { accessUser: { u
             <div className="panel-heading"><span>02 / EXPORTAR</span></div>
             <div className="format-cards">
               <button className="format-card" disabled={uvMeshes.length === 0} onClick={downloadUv}>
-                <span><FileImage size={18} /></span><p><strong>UV em PNG</strong><small>Pronto para Photoshop</small></p><Download size={15} />
+                <span><FileImage size={18} /></span><p><strong>UV em PNG</strong><small>Pronto para editar</small></p><Download size={15} />
               </button>
               <button className="format-card" disabled={meshes.length === 0} onClick={downloadObj}>
                 <span><FileType2 size={18} /></span><p><strong>Modelo OBJ</strong><small>Com coordenadas UV</small></p><Download size={15} />
