@@ -19,7 +19,6 @@ import {
   DEFAULT_RUNTIME_PROPERTIES,
   VEHICLE_FLAGS,
   applyGlassLevel,
-  applyArmorPresetFlags,
   armorLevelFromDamage,
   buildVehicleConfigJson,
   buildVehicleRuntimeLua,
@@ -57,6 +56,7 @@ import {
   collisionMaterialForWindowArmor,
   hitsPerCollisionLayerForWindowArmor,
   fullTyreModelFlags,
+  finiteTyreModelFlags,
   metaGlassLevelForPhysicalMaterials,
   metaGlassLevelForWindowArmor,
   resolvePerTireArmor,
@@ -440,7 +440,13 @@ function addFullTyreModelFlagsToItem(item: Element) {
   node.textContent = fullTyreModelFlags(node.textContent);
 }
 
-function patchHandlingTyreFlagsOnly(source: string, handlingId: string): HandlingPatchResult {
+function removeFullTyreModelFlagsFromItem(item: Element) {
+  const node = item.querySelector("strModelFlags");
+  if (!node) return;
+  node.textContent = finiteTyreModelFlags(node.textContent);
+}
+
+function patchHandlingTyreFlagsOnly(source: string, handlingId: string, mode: "full" | "finite16"): HandlingPatchResult {
   if (!source.trim()) return { xml: source, patched: false, generated: false, source: "original", reason: "missing" };
   try {
     const xml = new DOMParser().parseFromString(source, "application/xml");
@@ -449,7 +455,8 @@ function patchHandlingTyreFlagsOnly(source: string, handlingId: string): Handlin
     const target = items.find((node) => node.querySelector("handlingName")?.textContent?.trim().toLowerCase() === handlingId.toLowerCase())
       || (items.length === 1 ? items[0] : undefined);
     if (!target) return { xml: source, patched: false, generated: false, source: "original", reason: "handling_not_found" };
-    addFullTyreModelFlagsToItem(target);
+    if (mode === "full") addFullTyreModelFlagsToItem(target);
+    else removeFullTyreModelFlagsFromItem(target);
     return { xml: new XMLSerializer().serializeToString(xml), patched: true, generated: false, source: "original" };
   } catch {
     return { xml: source, patched: false, generated: false, source: "original", reason: "invalid_xml" };
@@ -1391,94 +1398,6 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
   };
   const toggleLod = (lod: number) => { recordHistory(); setDisabledLods((current) => { const next = new Set(current); next.has(lod) ? next.delete(lod) : next.add(lod); return next; }); };
   const toggleFlag = (flag: VehicleFlagDef) => { recordHistory(); setArmorEnabled(true); setFlags((current) => { const next = new Set(current); if (next.has(flag.id)) { next.delete(flag.id); return next; } if (flag.exclusive) VEHICLE_FLAGS.filter((f) => f.exclusive === flag.exclusive).forEach((f) => next.delete(f.id)); next.add(flag.id); return next; }); };
-  const changeArmorLevel = (level: ArmorLevel) => {
-    recordHistory();
-    setArmorEnabled(level !== "none");
-    setArmorLevel(level);
-    setDamage({ ...ARMOR_PRESETS[level].damage });
-    setFlags((current) => applyArmorPresetFlags(current, level));
-    setRuntimeProperties((current) => ({
-      ...current,
-      reinforcedFuelTank: level === "full" ? true : level === "none" ? false : current.reinforcedFuelTank,
-    }));
-
-    // The global 16T/FULL buttons are vehicle presets, not body-only presets.
-    // Apply the same level to every physical pane the YFT detector resolved so a
-    // user cannot select FULL and accidentally export 122/16T windows. Individual
-    // panes can still be overridden afterwards with the controls above.
-    if (level === "16t" || level === "full") {
-      const glassLevel: WindowArmorLevel = level === "full" ? "full" : 16;
-      const materialId = collisionMaterialForWindowArmor(glassLevel);
-      const primarySourceFile = baseName(primaryYft?.path || "");
-      const primaryStem = vehicleYftStem(primarySourceFile);
-      const primaryPhysicalGlass = physicalGlassChildren.get(primaryStem) || new Map<string, YftGlassCollisionChildInfo>();
-      setArmorSelection(new Set(armorWindows.map((window) => window.id)));
-      setWindowArmor((current) => {
-        const next = new Map(current);
-        for (const window of armorWindows) {
-          next.set(window.id, {
-            meshId: window.id,
-            previewMeshId: window.previewMeshId,
-            sourceFile: window.target.sourceFile,
-            physicsLod: window.target.physicsLod,
-            childIndex: window.target.childIndex,
-            mappedMeshId: window.target.mappedMeshId,
-            groupIndex: window.target.groupIndex,
-            glassWindowIndex: window.target.glassWindowIndex,
-            slot: window.slot,
-            gtaWindowIndex: window.gtaWindowIndex,
-            nativeWindowIndex: smashWindowIndexForSlot(window.slot),
-            smashWindowIndex: smashWindowIndexForSlot(window.slot),
-            label: window.label,
-            level: glassLevel,
-            visual: armorVisual,
-          });
-        }
-        return next;
-      });
-      setGlassAssignments((current) => {
-        const next = new Map(current);
-        // A full-vehicle preset must cover every collision already validated as
-        // vehicle glass in the primary YFT, including addon panes with generic
-        // names such as misc_f/misc_g that have no canonical eWindowId.
-        for (const [key, assignment] of next) {
-          if (vehicleYftStem(assignment.sourceFile) === primaryStem) next.delete(key);
-        }
-        if (primaryPhysicalGlass.size) {
-          for (const binding of primaryPhysicalGlass.values()) {
-            const key = `${primaryStem}:${binding.physicsLod}:${binding.childIndex}`;
-            const semanticWindow = armorWindows.find((window) => window.target.physicsLod === binding.physicsLod && window.target.childIndex === binding.childIndex && vehicleYftStem(window.target.sourceFile) === primaryStem);
-            const physicalId = semanticWindow?.id || physicalArmorWindowId(primarySourceFile, binding.physicsLod, binding.childIndex);
-            next.set(key, {
-              meshId: physicalId,
-              key,
-              label: semanticWindow?.label || binding.groupName || `Vidro físico ${binding.childIndex + 1}`,
-              sourceFile: primarySourceFile,
-              physicsLod: binding.physicsLod,
-              childIndex: binding.childIndex,
-              groupIndex: binding.groupIndex,
-              glassWindowIndex: binding.glassWindowIndex,
-              mappedMeshId: semanticWindow?.previewMeshId || physicalId,
-              materialId,
-            });
-          }
-        } else {
-          // Safe fallback for unusual YFTs that were linked manually/visually but
-          // whose full physical catalog could not be enumerated.
-          for (const window of armorWindows) {
-            const key = `${vehicleYftStem(window.target.sourceFile)}:${window.target.physicsLod}:${window.target.childIndex}`;
-            next.set(key, { ...window.target, meshId: window.id, key, materialId });
-          }
-        }
-        return next;
-      });
-      setGlassCollisionId(materialId);
-      setNotice(`${ARMOR_PRESETS[level].shortLabel}: carroceria + ${primaryPhysicalGlass.size || armorWindows.length} collision(s) física(s) de vidro configuradas automaticamente.`);
-    } else {
-      setNotice("Blindagem de carroceria desativada. As configurações individuais de vidro foram preservadas.");
-    }
-  };
-
   const toggleTireSelection = (slot: VehicleTireSlot) => {
     setTireSelection((current) => {
       const next = new Set(current);
@@ -1506,18 +1425,23 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
     setNotice(`${level === "none" ? "Configuração original restaurada" : level === "full" ? "FULL aplicado" : `${level} tiros aplicados`} em ${tireSelection.size} pneu(s), cada um com estado próprio.`);
   };
 
-  const setFullTireArmor = (enabled: boolean) => {
+  const setAllTireArmor = (level: "none" | 16 | "full") => {
     recordHistory();
-    setArmorEnabled(true);
-    const level: TireArmorLevel = enabled ? "full" : "none";
+    // Tire presets are deliberately isolated from body/glass armor. Do not flip
+    // armorEnabled here: doing so used to make a tyre-only click flow through
+    // body/meta patching and was the source of the confusing FULL interaction.
     setRuntimeProperties((current) => ({
       ...current,
       tireArmorLevel: level,
-      reinforcedTires: enabled,
+      reinforcedTires: level === "full",
       perTireArmor: { front_left: level, front_right: level, rear_left: level, rear_right: level },
     }));
     setTireSelection(new Set());
-    setNotice(enabled ? "Pneus FULL ativados nos 4 pneus. Anti-furo nativo + proteção contínua e fallback contra scripts que forçam estouro." : "Pneus FULL desativados. Os 4 pneus voltaram ao comportamento original.");
+    setNotice(level === "full"
+      ? "4 pneus FULL ativados. Vidros e carroceria não foram alterados."
+      : level === 16
+        ? "4 pneus 16T ativados. Vidros e carroceria não foram alterados."
+        : "Os 4 pneus voltaram ao comportamento ORIGINAL. Vidros e carroceria foram preservados.");
   };
   const resolveGlassCollisionTarget = useCallback((mesh: ParsedMesh): GlassCollisionTarget | null => {
     const meshSource = mesh.source?.fileName || primaryYft?.path || "";
@@ -2023,6 +1947,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
         : "none";
       const hasConfiguredTireArmor = tireLevels.some((level) => level !== "none");
       const fullTyresEnabled = TIRE_SLOTS.every((slot) => perTireArmor[slot] === "full");
+      const finite16TyresEnabled = TIRE_SLOTS.every((slot) => perTireArmor[slot] === 16);
       const hasWindowArmor = windowArmorEntries.length > 0;
       // Keep vehicles.meta consistent with the actual per-pane YFT materials.
       // 16T needs the global RESISTANT flag + collision 122. FULL on every
@@ -2047,13 +1972,22 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       if (fullTyresEnabled) effectiveFlags.add("FLAG_HAS_STRONG_AXLES");
       const metaEdited = armorEnabled || buildGlassAssignments.size > 0 || fullTyresEnabled;
       const vehiclesMeta = metaEdited ? patchVehiclesMeta(originalVehiclesMeta, name, [...effectiveFlags]) : originalVehiclesMeta;
-      const handlingPatch = armorEnabled
+      let handlingPatch = armorEnabled
         ? patchHandling(originalHandlingMeta, handlingId, damage, fullTyresEnabled)
         : fullTyresEnabled
-          ? patchHandlingTyreFlagsOnly(originalHandlingMeta, handlingId)
-          : { xml: originalHandlingMeta, patched: false, generated: false, source: "original" } satisfies HandlingPatchResult;
+          ? patchHandlingTyreFlagsOnly(originalHandlingMeta, handlingId, "full")
+          : finite16TyresEnabled
+            ? patchHandlingTyreFlagsOnly(originalHandlingMeta, handlingId, "finite16")
+            : { xml: originalHandlingMeta, patched: false, generated: false, source: "original" } satisfies HandlingPatchResult;
+      // If another body/tank edit caused patchHandling() to run, explicitly strip
+      // FULL-only wheel flags again for 16T. This guarantees finite tyres never
+      // inherit NO_WHEEL_BURST from a previous export.
+      if (finite16TyresEnabled && handlingPatch.xml) {
+        const finitePatch = patchHandlingTyreFlagsOnly(handlingPatch.xml, handlingId, "finite16");
+        if (finitePatch.patched) handlingPatch = finitePatch;
+      }
       const handlingMeta = handlingPatch.xml;
-      const handlingTyreFlagsPatched = fullTyresEnabled && handlingPatch.patched;
+      const handlingTyreFlagsPatched = (fullTyresEnabled || finite16TyresEnabled) && handlingPatch.patched;
       const glassLevel = glassLevelFromFlags(effectiveFlags);
       // Per-window collision IDs are authoritative when configured. Do not turn every
       // window globally unbreakable in runtime, otherwise 120/121/122/123 lose meaning.
@@ -2172,7 +2106,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       }
       if (windowRuntimeEnabled) {
         zip.file("armor/config.lua", buildWindowArmorConfigLua(name, windowArmorEntries, tireArmorLevel, perTireArmor));
-        zip.file("armor/client.lua", buildWindowArmorClientLua(name, fullTyresEnabled));
+        zip.file("armor/client.lua", buildWindowArmorClientLua(name, fullTyresEnabled, finite16TyresEnabled));
         zip.file("armor/server.lua", buildWindowArmorServerLua());
       }
 
@@ -2195,7 +2129,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       }
 
       const tireArmorSummary = TIRE_SLOTS.map((slot) => `${slot}=${String(perTireArmor[slot])}`).join(", ");
-      zip.file("ATLAS_VEHICLE_EDITOR.txt", `ATLAS Vehicle Editor\r\nModel: ${name}\r\nEdited texture sheets: ${editedSheets}\r\nWhole part groups marked: ${hiddenKeys.size}\r\nTriangle islands marked: ${islandMarks.size}\r\nMarked island triangles: ${[...islandMarks.values()].reduce((sum, mark) => sum + mark.triangleCount, 0)}\r\nDisabled LODs: ${[...disabledLods].join(", ") || "none"}\r\nTexture cap: ${textureCap || "original"}\r\nRebuilt YFTs: ${rebuiltYfts}\r\nRebuilt YTDs: ${rebuiltYtds}\r\nArmor/meta edits: ${armorEnabled ? "yes" : "no"}\r\nArmor preset: ${armorLevel}\r\nGlass meta level: ${glassLevel}\r\nIndividual window armor: ${windowArmorEntries.length}\r\nGlass collision assignments: ${buildGlassAssignments.size}\r\nGlass YFTs patched: ${glassPatchedYfts}\r\nGlass material records patched: ${glassPatchedMaterials}\r\nGlass material flags patched: ${glassPatchedFlags}\r\nGlass groups validated: ${glassValidatedGroups}\r\nGlass group references visited: ${glassPatchedGroups}\r\nGlass health groups patched: ${glassPatchedHealth}\r\nHandling ID: ${handlingId}\r\nHandling source: ${(armorEnabled || handlingTyreFlagsPatched) ? handlingPatch.source : "unchanged"}\r\nHandling generated: ${(armorEnabled || handlingTyreFlagsPatched) ? (handlingPatch.generated ? "yes" : "no") : "no"}\r\nBody runtime: ${bodyRuntimeEnabled ? "yes" : "no"}\r\nPer-window glass / FULL tyre runtime: ${windowRuntimeEnabled ? "yes (16=122; FULL=123; tyres FULL use hardened frame-level anti-burst enforcement)" : "no"}\r\nTyre armor: ${tireArmorSummary}\r\nHandling NO_WHEEL_BURST: ${handlingTyreFlagsPatched ? "yes (0x02000000 + 0x40000000)" : fullTyresEnabled ? "runtime fallback only" : "no"}\r\n\r\nSmart 1-Click removals are physically removed from rebuilt YFT index buffers. Unknown vehicles.meta flags are preserved.\r\n`);
+      zip.file("ATLAS_VEHICLE_EDITOR.txt", `ATLAS Vehicle Editor\r\nModel: ${name}\r\nEdited texture sheets: ${editedSheets}\r\nWhole part groups marked: ${hiddenKeys.size}\r\nTriangle islands marked: ${islandMarks.size}\r\nMarked island triangles: ${[...islandMarks.values()].reduce((sum, mark) => sum + mark.triangleCount, 0)}\r\nDisabled LODs: ${[...disabledLods].join(", ") || "none"}\r\nTexture cap: ${textureCap || "original"}\r\nRebuilt YFTs: ${rebuiltYfts}\r\nRebuilt YTDs: ${rebuiltYtds}\r\nArmor/meta edits: ${armorEnabled ? "yes" : "no"}\r\nArmor preset: ${armorLevel}\r\nGlass meta level: ${glassLevel}\r\nIndividual window armor: ${windowArmorEntries.length}\r\nGlass collision assignments: ${buildGlassAssignments.size}\r\nGlass YFTs patched: ${glassPatchedYfts}\r\nGlass material records patched: ${glassPatchedMaterials}\r\nGlass material flags patched: ${glassPatchedFlags}\r\nGlass groups validated: ${glassValidatedGroups}\r\nGlass group references visited: ${glassPatchedGroups}\r\nGlass health groups patched: ${glassPatchedHealth}\r\nHandling ID: ${handlingId}\r\nHandling source: ${(armorEnabled || handlingTyreFlagsPatched) ? handlingPatch.source : "unchanged"}\r\nHandling generated: ${(armorEnabled || handlingTyreFlagsPatched) ? (handlingPatch.generated ? "yes" : "no") : "no"}\r\nBody runtime: ${bodyRuntimeEnabled ? "yes" : "no"}\r\nPer-window glass / FULL tyre runtime: ${windowRuntimeEnabled ? "yes (16=122; FULL=123; tyres FULL use hardened frame-level anti-burst enforcement)" : "no"}\r\nTyre armor: ${tireArmorSummary}\r\nHandling tyre flags: ${fullTyresEnabled ? (handlingTyreFlagsPatched ? "FULL bits applied (0x02000000 + 0x40000000)" : "FULL runtime fallback only") : finite16TyresEnabled ? (handlingTyreFlagsPatched ? "FULL-only bits removed for finite 16T" : "16T runtime finite") : "original"}\r\n\r\nSmart 1-Click removals are physically removed from rebuilt YFT index buffers. Unknown vehicles.meta flags are preserved.\r\n`);
       await downloadBlobWithCredits(await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 7 } }), `${safeName(name)}_atlas_vehicle_editor.zip`, "vehicle");
       const handlingNotice = armorEnabled
         ? handlingPatch.source === "original"
@@ -2296,13 +2230,14 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       {windowArmorEntries.length > 0 && <div className="v823-armor-status">{windowArmorEntries.map((entry) => <button key={entry.meshId} onClick={() => toggleArmorWindow(entry.meshId)}><span><Shield size={11}/><b>{entry.label}</b></span><em>{windowArmorLabel(entry.level)}</em></button>)}</div>}
       <small className="v821-help">Blindagem simplificada e física: <b>16T = ID 122</b> e <b>FULL = ID 123</b>. O cliente não escolhe Collision ID nem flags; o ATLAS aplica o material correto automaticamente no YFT.</small>
 
-      <details className="v821-details"><summary>Preset do veículo inteiro / pneus</summary>
-        <small className="v821-help">16T e FULL abaixo aplicam a carroceria e <b>todas as collisions físicas validadas como vidro no YFT principal</b>, inclusive vidros extras sem nome padrão. Depois você ainda pode alterar os vidros reconhecidos individualmente acima.</small>
-        <div className="v821-armor-presets">{(["none", "16t", "full"] as ArmorLevel[]).map((level) => <button key={level} className={armorLevel === level ? "active" : ""} onClick={() => changeArmorLevel(level)}><b>{ARMOR_PRESETS[level].shortLabel}</b><small>{level === "none" ? "Carroceria original" : level === "full" ? "Corpo + vidros 123" : "Corpo + vidros 122"}</small></button>)}</div>
-        <div className="v821-field-label">PNEUS</div>
-        <div className="v821-property-grid"><label className={TIRE_SLOTS.every((slot) => perTireArmor[slot] === "full") ? "active" : ""}><input type="checkbox" checked={TIRE_SLOTS.every((slot) => perTireArmor[slot] === "full")} onChange={(event) => setFullTireArmor(event.target.checked)}/><span><b>Pneus FULL</b><small>4 pneus · anti-furo contínuo · compatível com scripts de dano</small></span></label></div>
-        <div className="v821-property-grid"><label className={runtimeProperties.reinforcedFuelTank ? "active" : ""}><input type="checkbox" checked={runtimeProperties.reinforcedFuelTank} onChange={(event) => { recordHistory(); setArmorEnabled(true); setRuntimeProperties((current) => ({ ...current, reinforcedFuelTank: event.target.checked })); }}/><span><b>Tanque reforçado</b><small>Runtime</small></span></label></div>
-        <div className="v821-armor-summary"><span>Collision <b>{damage.collision.toFixed(2)}x</b></span><span>Weapon <b>{damage.weapon.toFixed(2)}x</b></span><span>Deformation <b>{damage.deformation.toFixed(2)}x</b></span><span>Engine <b>{damage.engine.toFixed(2)}x</b></span></div>
+      <details className="v821-details"><summary>Pneus / tanque</summary>
+        <small className="v821-help">Esses presets afetam <b>somente os pneus</b>. Eles não alteram vidro, collision de vidro, carroceria ou o preset selecionado acima.</small>
+        <div className="v821-armor-presets">
+          <button className={TIRE_SLOTS.every((slot) => perTireArmor[slot] === "none") ? "active" : ""} onClick={() => setAllTireArmor("none")}><b>ORIGINAL</b><small>4 pneus sem blindagem</small></button>
+          <button className={TIRE_SLOTS.every((slot) => perTireArmor[slot] === 16) ? "active" : ""} onClick={() => setAllTireArmor(16)}><b>4 PNEUS 16T</b><small>16 impactos protegidos por pneu</small></button>
+          <button className={TIRE_SLOTS.every((slot) => perTireArmor[slot] === "full") ? "active" : ""} onClick={() => setAllTireArmor("full")}><b>4 PNEUS FULL</b><small>Anti-furo contínuo</small></button>
+        </div>
+        <div className="v821-property-grid"><label className={runtimeProperties.reinforcedFuelTank ? "active" : ""}><input type="checkbox" checked={runtimeProperties.reinforcedFuelTank} onChange={(event) => { recordHistory(); setArmorEnabled(true); setRuntimeProperties((current) => ({ ...current, reinforcedFuelTank: event.target.checked })); }}/><span><b>Tanque reforçado</b><small>Independente dos pneus e vidros</small></span></label></div>
       </details>
       <details className="v821-details"><summary>Automação da blindagem</summary><div className="v822-glass-box"><small className="v821-help">IDs e flags são aplicados automaticamente no BUILD. 16T usa 122 e FULL usa 123. Não existe mais camada 32T/64T nem runtime de regeneração de vidro.</small>{glassAssignments.size > 0 && <div className="v822-glass-list">{[...glassAssignments.values()].map((assignment) => { const armor = windowArmor.get(assignment.meshId); return <div key={assignment.key}><span><b>{assignment.label}</b><small>COL child {assignment.childIndex + 1} · automático</small></span><em>{armor?.level === "full" ? "123 · FULL" : "122 · 16T"}</em></div>; })}</div>}</div></details>
     </section>}

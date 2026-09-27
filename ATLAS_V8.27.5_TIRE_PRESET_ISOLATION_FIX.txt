@@ -1,0 +1,33 @@
+ATLAS FiveM Tools v8.27.5 - Tire Preset Isolation Fix
+
+Requested UI change
+- Removed the global "16T corpo + vidro" preset.
+- Removed the global "FULL corpo + vidro" preset.
+- The quick vehicle section now contains only:
+  * ORIGINAL (4 tyres without ATLAS tyre armor)
+  * 4 PNEUS 16T
+  * 4 PNEUS FULL
+  * Tanque reforçado
+
+Conflict fix
+- Tyre presets no longer call/set the global body armor state.
+- Selecting 4 PNEUS 16T or 4 PNEUS FULL does not change window armor, glass collision IDs or body damage multipliers.
+- 16T and FULL tyre modes are mutually exclusive because they share one explicit 4-tyre state.
+
+4 PNEUS 16T
+- Restored finite 16-hit tyre mode in the exported armor/config.lua.
+- A server-side per-vehicle/per-tyre counter absorbs 16 tyre weapon impacts; the following hit is allowed through normally.
+- 16T explicitly removes FULL-only NO_WHEEL_BURST / NO_WHEEL_BREAK handling bits when present from an earlier ATLAS FULL export.
+- Client runtime explicitly keeps tyres puncturable in 16T mode so it cannot accidentally behave as FULL.
+
+4 PNEUS FULL
+- Keeps native anti-burst runtime and FULL-only handling flags.
+- Does not alter glass/body armor.
+
+Validation performed
+- TypeScript/TSX syntax transpile: PASS.
+- Security scan: PASS.
+- Runtime helper test: 4 finite rows exported at 16 hits: PASS.
+- FULL handling flags 440010 -> 42440010: PASS.
+- 16T strip 42440010 -> 440010: PASS.
+- UI static checks confirm the removed body+glass presets are absent: PASS.

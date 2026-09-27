@@ -230,18 +230,19 @@ function testVehicleAnalysisAndWindowArmor() {
 
   const fullTires: PerTireArmor = { front_left: "full", front_right: "full", rear_left: "full", rear_right: "full" };
   const json = serializeWindowArmor("testcar", [lfWindow, rfWindow, fullRear], "full", fullTires);
-  check(json.includes('"version": 13') && json.includes('"strategy": "proven_16t_122_or_full_123"'), "JSON não usa o schema simplificado v13.");
+  check(json.includes('"version": 14') && json.includes('"strategy": "proven_16t_122_or_full_123"'), "JSON não usa o schema simplificado v14.");
   check(json.includes('"selectedPreset": 16') && json.includes('"collisionMaterial": 122') && json.includes('"selectedPreset": "full"') && json.includes('"collisionMaterial": 123'), "JSON não preservou 16T=122 / FULL=123.");
 
   const windowConfig = buildWindowArmorConfigLua("testcar", [lfWindow, fullRear], "full", fullTires);
-  check(windowConfig.includes('version = 13') && windowConfig.includes('selectedPreset = "16"') && windowConfig.includes('collision = 122'), "config.lua perdeu o preset 16T.");
+  check(windowConfig.includes('version = 14') && windowConfig.includes('selectedPreset = "16"') && windowConfig.includes('collision = 122'), "config.lua perdeu o preset 16T.");
   check(windowConfig.includes('selectedPreset = "full"') && windowConfig.includes('collision = 123'), "config.lua perdeu o FULL 123.");
   check(windowConfig.includes('[0] = { mode = "full", hits = nil') && windowConfig.includes('[5] = { mode = "full", hits = nil'), "Pneus FULL não foram exportados nos quatro índices GTA.");
 
-  // Legacy finite tyre values are no longer public/supported: they normalize to ORIGINAL.
+  // Public tyre presets are ORIGINAL / 16T / FULL. Legacy 32T/64T are
+  // downgraded to the supported finite 16T mode, never promoted to FULL.
   const legacyTires: PerTireArmor = { front_left: 16, front_right: 32, rear_left: 64, rear_right: "full" };
   const legacyTireConfig = buildWindowArmorConfigLua("testcar", [lfWindow], "none", legacyTires);
-  check(legacyTireConfig.includes('[0] = { mode = "none", hits = nil') && legacyTireConfig.includes('[5] = { mode = "full", hits = nil'), "Pneu legado finito não foi normalizado para ORIGINAL/FULL.");
+  check(legacyTireConfig.includes('[0] = { mode = "finite", hits = 16') && legacyTireConfig.includes('[1] = { mode = "finite", hits = 16') && legacyTireConfig.includes('[4] = { mode = "finite", hits = 16') && legacyTireConfig.includes('[5] = { mode = "full", hits = nil'), "Pneus 16T/legados não foram normalizados para 16T/FULL corretamente.");
 
   check(fullTyreModelFlags("440010") === "42440010", "strModelFlags não recebeu NO_WHEEL_BURST + NO_WHEEL_BREAK preservando os bits originais.");
 
@@ -252,7 +253,8 @@ function testVehicleAnalysisAndWindowArmor() {
   check(armorClient.includes('local MODEL_HASH = joaat("testcar")') && armorClient.includes("local FULL_TYRES_ENABLED = true"), "Runtime de pneus não ficou preso diretamente ao modelo exportado/estado FULL.");
 
   const armorServer = buildWindowArmorServerLua();
-  check(armorServer.includes("AddEventHandler('weaponDamageEvent'") && armorServer.includes("data.tyreIndex") && armorServer.includes("CancelEvent()"), "Server perdeu a segunda barreira preventiva dos pneus FULL.");
+  check(armorServer.includes("AddEventHandler('weaponDamageEvent'") && armorServer.includes("data.tyreIndex") && armorServer.includes("CancelEvent()"), "Server perdeu a barreira preventiva dos pneus.");
+  check(armorServer.includes("mode == 'finite'") && armorServer.includes("remaining - 1") && armorServer.includes("tonumber(def and def.hits) or 16"), "Server perdeu o contador independente de pneus 16T.");
   check(!armorServer.includes("SetVehicleTyreFixed") && !armorServer.includes("SetVehicleTyreBurst"), "Server não pode reparar/forçar burst de pneu.");
 
   let remaining16: number | null = 16;
@@ -263,7 +265,7 @@ function testVehicleAnalysisAndWindowArmor() {
   let fullState = simulateWindowArmorImpact("full");
   for (let hit = 2; hit <= 128; hit += 1) fullState = simulateWindowArmorImpact("full", fullState.remaining);
   check(fullState.absorbed && !fullState.broken && fullState.remaining === null, "FULL deixou de ser infinito no modelo de referência.");
-  check(!simulateTireArmorImpact("none").absorbed && simulateTireArmorImpact("full").absorbed, "Semântica ORIGINAL/FULL dos pneus divergente.");
+  check(!simulateTireArmorImpact("none").absorbed && simulateTireArmorImpact(16).absorbed && simulateTireArmorImpact("full").absorbed, "Semântica ORIGINAL/16T/FULL dos pneus divergente.");
 
   // Independent panes must never share counters.
   let lfGlass = 16;
@@ -294,8 +296,10 @@ function testVehicleAnalysisAndWindowArmor() {
   check(metaGlassLevelForPhysicalMaterials([123, 123, 123, 123, 123, 123, 123, 123]) === "bulletproof", "Oito collisions 123 precisam ativar bulletproof global.");
   check(metaGlassLevelForPhysicalMaterials([123, 123, undefined, 123]) === "none", "FULL físico parcial não pode ativar bulletproof global.");
   check(metaGlassLevelForPhysicalMaterials([123, 122, 123]) === "resistant", "Mistura com collision 122 precisa manter resistant.");
-  check(workshopSource.includes("metaGlassLevelForWindowArmor(windowArmorEntries") && workshopSource.includes("for (const binding of primaryPhysicalGlass.values())") && workshopSource.includes("metaGlassLevelForPhysicalMaterials(primaryPhysicalMaterialIds)"), "Preset global FULL/16T não está sincronizando todas as collisions físicas de vidro nem garantindo a flag FULL global.");
-  check(workshopSource.includes('(["none", 16, "full"]') && workshopSource.includes('(["none", "16t", "full"]') && workshopSource.includes("Pneus FULL") && !workshopSource.includes("32 TIROS") && !workshopSource.includes("64 TIROS"), "UI não foi reduzida para ORIGINAL/16T/FULL + pneu FULL.");
+  check(workshopSource.includes("metaGlassLevelForWindowArmor(windowArmorEntries") && workshopSource.includes("metaGlassLevelForPhysicalMaterials(primaryPhysicalMaterialIds)"), "Export perdeu a resolução automática de flags de vidro por estado físico.");
+  check(workshopSource.includes('(["none", 16, "full"]') && workshopSource.includes("4 PNEUS 16T") && workshopSource.includes("4 PNEUS FULL") && workshopSource.includes("Tanque reforçado") && workshopSource.includes("setAllTireArmor"), "UI não expõe ORIGINAL/4 PNEUS 16T/4 PNEUS FULL/Tanque reforçado.");
+  check(!workshopSource.includes("Corpo + vidros 122") && !workshopSource.includes("Corpo + vidros 123") && !workshopSource.includes("Preset do veículo inteiro / pneus"), "UI ainda contém presets globais 16T/FULL de corpo + vidro.");
+  check(workshopSource.includes("Tire presets are deliberately isolated from body/glass armor") && !workshopSource.includes("setArmorEnabled(true);\n    const level: TireArmorLevel = enabled ? \"full\" : \"none\";"), "Preset de pneus ainda aciona estado global de blindagem/carroceria.");
   check(!workshopSource.includes("Collision YFT avançada") && !workshopSource.includes("Flags avançadas"), "Cliente ainda precisa manipular IDs/flags técnicos manualmente.");
   check(previewSource.includes("}, [cameraCommand]);") && !previewSource.includes("[cameraCommand, selectedIds]"), "Seleção ainda reaplica o último comando de câmera.");
   check((workshopSource.match(/cameraMemory=\{cameraMemoryRef\}/g) || []).length === 2, "Memória da câmera não é compartilhada entre as duas áreas do editor.");
