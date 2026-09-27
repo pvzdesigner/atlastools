@@ -1,0 +1,35 @@
+ATLAS FiveM Tools v8.27.5 — Vehicle / Texture Replacer Fix
+
+1. VEHICLE EDITOR / BLINDAGEM
+- Corrigida a seleção do YFT principal: o ATLAS não usa mais o primeiro YFT do ZIP.
+- Prioridade atual: modelName de vehicles.meta -> par base/_hi -> YTD correspondente -> heurística segura.
+- Peças de tuning (hood, spoiler, skirt, bumper, armor etc.) recebem penalidade no fallback.
+- O preview 3D fica preso ao par YFT principal e não pode ser substituído por uma peça de tuning mais pesada.
+- O Vehicle Editor agora abre em Estrutura e a aba antiga de pintura/texture editor foi removida da navegação.
+
+Caso reproduzido: pd_chavosv6
+- vehicles.meta: modelName pd_chavosv6
+- YFT principal resolvido: stream/pd_chavosv6.yft
+- 6 vidros semânticos físicos validados: 4 laterais + para-brisa dianteiro + traseiro.
+- Teste de patch em memória: 6 materiais, 6 grupos e 6 damageHealth alterados; o YFT reconstruído manteve os 6 bindings.
+
+2. TEXTURE REPLACER
+- Nova ferramenta separada para Carro / Roupa / Ped.
+- Fluxo direto estilo OpenIV: carregar YFT/YDD + YTD (ou ZIP), escolher textura, importar PNG/JPG/WEBP/BMP/DDS e gerar o YTD.
+- Sem pincel, layers, pintura ou funções de Photoshop.
+- Preserva nome interno, resolução do slot, formato/compressão, mipmaps e outras texturas do YTD.
+- O YTD gerado é reaberto pelo parser do ATLAS antes do download; se falhar, o export é bloqueado.
+- Preview limitado internamente para evitar alocação desnecessária em texturas 4K/8K; o arquivo exportado usa os dados completos.
+
+Teste real no pd_chavosv6.ytd:
+- reconstrução/reabertura validada em textura DXT5 512x512, mantendo nome, formato e resolução.
+
+3. CLOTHING STUDIO
+- Removidas da interface as abas Texturizar, Meus arquivos e Ped/Preview.
+- Clothing Studio agora fica focado em Catálogo, Pack Builder e Export.
+- Rotas antigas de Clothing Textures / Ped Editor / Ped Textures redirecionam para Texture Replacer.
+
+4. COMPATIBILIDADE / VALIDAÇÃO
+- Adicionado teste de regressão para impedir que YFT de tuning seja escolhido como veículo principal.
+- Adicionado custo do Texture Replacer ao sistema de créditos.
+- Security scan do projeto: sem secrets commitados detectados.

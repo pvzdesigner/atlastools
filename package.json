@@ -1,0 +1,46 @@
+{
+  "name": "atlas-fivem-tools",
+  "version": "8.27.5",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "discord:register": "tsx scripts/register-discord-commands.ts",
+    "start": "next start",
+    "lint": "tsc --noEmit",
+    "test": "npm run security:scan && npm run test:auth && npm run test:core && npm run test:developer",
+    "test:auth": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-auth.ts",
+    "test:core": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-core.ts",
+    "test:parser": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-parser.ts",
+    "test:ped": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-ped-studio.ts",
+    "security:scan": "node scripts/security-scan.mjs",
+    "security:audit": "npm run security:scan && npm audit --omit=dev --audit-level=high",
+    "prebuild": "npm run security:scan",
+    "test:pedtextures": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-ped-textures.ts",
+    "test:developer": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-developer-suite.ts"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.1.0",
+    "fflate": "^0.8.2",
+    "jose": "^6.2.10",
+    "jszip": "^3.10.1",
+    "lucide-react": "^0.468.0",
+    "next": "16.3.2",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "three": "^0.180.0",
+    "tweetnacl": "^1.0.3",
+    "@clerk/nextjs": "7.8.0",
+    "ogl": "^1.0.11",
+    "gsap": "^3.13.0",
+    "motion": "^12.23.12"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "@types/three": "^0.180.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

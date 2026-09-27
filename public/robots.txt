@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /sign-in/
+
+Sitemap: https://atlastools.vercel.app/sitemap.xml

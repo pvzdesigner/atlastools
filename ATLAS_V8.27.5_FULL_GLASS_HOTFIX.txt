@@ -1,0 +1,31 @@
+ATLAS Vehicle Editor - FULL Glass Hotfix
+Date: 2026-09-27
+
+Problem confirmed on pd_chavosv6:
+1. The global FULL body preset did not synchronize the window armor state.
+2. Export forced FLAG_HAS_BULLET_RESISTANT_GLASS whenever window armor existed, even when the complete car was FULL.
+3. pd_chavosv6 contains 8 validated physical glass collision children. Only the canonical/visual panes were exposed in the individual window list, leaving two physical glass groups (misc_f / misc_g) outside a global all-window pass.
+
+Fixes:
+- Global 16T/FULL presets now apply to every validated physical glass collision in the primary YFT.
+- FULL global writes collision material 123 to every validated physical glass child.
+- 16T global writes collision material 122 to every validated physical glass child.
+- When every physical glass child is 123, vehicles.meta receives FLAG_HAS_BULLETPROOF_GLASS.
+- When a finite 122 pane exists, vehicles.meta receives FLAG_HAS_BULLET_RESISTANT_GLASS instead.
+- Partial/mixed FULL never enables the global bulletproof flag, preventing untouched panes from becoming indestructible.
+- Individual pane overrides remain available after a global preset.
+- Unusual vehicles whose full physical catalog cannot be enumerated retain the older safe window-mapping fallback.
+
+pd_chavosv6 binary validation:
+- 8 validated physical glass children found.
+- FULL patch validated all 8 groups.
+- FULL changed all 8 material records to 123 on first application.
+- Reopened patched YFT still exposed all 8 valid glass groups.
+- Reapplying FULL produced 0 material/health/flag changes (idempotent final state).
+
+General validation:
+- 116 TypeScript/TSX files parsed: 0 syntax errors.
+- Security scan: passed.
+
+Important:
+The full Next.js production build was not run because dependencies are not bundled in the supplied ZIP and network dependency installation is unavailable in this environment.
