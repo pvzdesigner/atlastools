@@ -24,6 +24,7 @@ const ResourceDoctor = dynamic(() => import("./resource-doctor").then(module => 
 const ResourceOptimizer = dynamic(() => import("./resource-optimizer").then(module => module.ResourceOptimizer), { ssr: false, loading: ToolLoading });
 const ResourceXray = dynamic(() => import("./resource-xray").then(module => module.ResourceXray), { ssr: false, loading: ToolLoading });
 const TextureExplorer = dynamic(() => import("./texture-explorer").then(module => module.TextureExplorer), { ssr: false, loading: ToolLoading });
+const TextureReplacer = dynamic(() => import("./texture-replacer").then(module => module.TextureReplacer), { ssr: false, loading: ToolLoading });
 const WeaponStudio = dynamic(() => import("./weapon-studio").then(module => module.WeaponStudio), { ssr: false, loading: ToolLoading });
 const HandlingLab = dynamic(() => import("./handling-lab").then(module => module.HandlingLab), { ssr: false, loading: ToolLoading });
 const ClothingStudio = dynamic(() => import("./clothing-studio").then(module => module.ClothingStudio), { ssr: false, loading: ToolLoading });
@@ -136,12 +137,13 @@ export function AtlasWorkspace({ accessUser, clerkEnabled = true, initialTool = 
   else if (tool === "builder") content = <ResourceBuilder onBack={back}/>;
   else if (tool === "rpfconverter") content = <RpfConverter onBack={back}/>;
   else if (tool === "textures") content = <TextureExplorer onBack={back}/>;
+  else if (tool === "textureeditor" || tool === "clothing" || tool === "pedstudio") content = <TextureReplacer onBack={back}/>;
   else if (tool === "vehiclepack") content = <VehiclePackBuilder onBack={back}/>;
   else if (tool === "mapopt") content = <ResourceOptimizer mode="map" onBack={back}/>;
   else if (tool === "vehicleopt") content = <ResourceOptimizer mode="vehicle" onBack={back}/>;
   else if (tool === "optimiser") content = <ResourceOptimizer mode="general" onBack={back}/>;
   else if (tool === "tattoo") content = <TattooRoute onBack={back}/>;
-  else if (tool === "clothingstudio" || tool === "clothing" || tool === "clothingcatalog" || tool === "clothingpack" || tool === "pedstudio") content = <ClothingStudio initialModule={LEGACY_CLOTHING_TOOL_MODULE[tool] || clothingModule} onBack={back}/>;
+  else if (tool === "clothingstudio" || tool === "clothingcatalog" || tool === "clothingpack") content = <ClothingStudio initialModule={LEGACY_CLOTHING_TOOL_MODULE[tool] || clothingModule} onBack={back}/>;
   else content = <StudioRoute user={user} tab="uv" onBack={back}/>;
 
   const showCreditDock = Boolean(tool && tool !== "vehicle" && tool !== "armor");

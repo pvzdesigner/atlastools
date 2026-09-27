@@ -1,5 +1,5 @@
 import { permanentRedirect } from "next/navigation";
 
-export default function LegacyClothingTexturesPage() {
-  permanentRedirect("/clothing-studio?module=texture");
+export default function LegacyTextureEditorPage() {
+  permanentRedirect("/texture-replacer");
 }

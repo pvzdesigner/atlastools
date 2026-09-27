@@ -18,12 +18,13 @@ type IconName = "box" | "image" | "grid" | "palette" | "rotate" | "zap" | "downl
 type Tool = { id: AtlasToolId; title: string; description: string; status: "LIVE" | "BETA" | "NEW"; icon: IconName; section: Section; tags: string[]; feature?: boolean };
 
 const tools: Tool[] = [
-  { id: "vehicle", title: "Vehicle Editor", description: "Edite materiais e peças, use UV Real ou UV Organizado, aplique arte/cor, ajuste LODs e exporte YFT/YTD reconstruídos.", status: "LIVE", icon: "car", section: "vehicles", tags: ["PARTS", "LOD", "YFT"] },
+  { id: "vehicle", title: "Vehicle Editor", description: "Inspecione o veículo ao vivo, remova peças, configure blindagem, ajuste LODs e exporte o resource sem misturar edição de textura.", status: "LIVE", icon: "car", section: "vehicles", tags: ["PARTS", "ARMOR", "YFT"] },
   { id: "handlinglab", title: "ATLAS Handling Lab", description: "Edite handling.meta em modo Basic ou Advanced, compare veículos, aplique presets, valide e exporte preservando entradas não alteradas.", status: "LIVE", icon: "car", section: "vehicles", tags: ["HANDLING.META", "PHYSICS", "DIFF"] },
   { id: "vehiclepack", title: "Vehicle Pack Builder", description: "Importe vários veículos, agrupe YFT/YTD/META e revise o carro selecionado antes de gerar um pack FiveM organizado.", status: "LIVE", icon: "car", section: "vehicles", tags: ["ZIP", "YFT", "YTD"] },
-  { id: "clothingstudio", title: "ATLAS Clothing Studio", description: "Catálogo, texturas, preview, Peds e criação de packs em um único workspace.", status: "LIVE", icon: "shirt", section: "character", tags: ["CATALOG", "YDD", "YTD"] },
+  { id: "clothingstudio", title: "ATLAS Clothing Studio", description: "Catálogo e criação de packs de roupas em um workspace mais limpo, sem editor de Ped ou pintura de textura.", status: "LIVE", icon: "shirt", section: "character", tags: ["CATALOG", "YDD", "PACK"] },
   { id: "tattoo", title: "Tattoo Creator", description: "Crie tattoos nos corpos masculino/feminino e gere o pack FiveM. PRO+ exporta sem gastar créditos.", status: "BETA", icon: "layers", section: "character", tags: ["PED", "YTD"] },
   { id: "weapons", title: "Weapon Studio", description: "Arsenal local, preview 3D, UV, camadas de textura e exportação Replace Vanilla em um único fluxo.", status: "LIVE", icon: "zap", section: "assets", tags: ["WEAPONS", "PNG", "UV"] },
+  { id: "textureeditor", title: "Texture Replacer", description: "Troque uma textura existente de YTD como no OpenIV. Funciona com carro, roupa e Ped, sem pincéis ou layers.", status: "NEW", icon: "image", section: "assets", tags: ["YFT/YDD", "YTD", "REPLACE"] },
   { id: "extractor", title: "Asset Extractor", description: "Inspecione YDD/YDR/YFT/YTD e extraia OBJ, UV, PNG ou DDS sem alterar o asset original.", status: "LIVE", icon: "box", section: "assets", tags: ["YDD", "YDR", "OBJ"] },
   { id: "xray", title: "ATLAS X-Ray", description: "Analise dependências, arquivos órfãos, duplicados e risco de remoção dentro do resource.", status: "LIVE", icon: "doctor", section: "utilities", tags: ["DEPENDENCIES", "SCAN", "SAFE DELETE"] },
   { id: "addon", title: "GTA5-Mods → FiveM", description: "Cole o link, extraia formatos compatíveis e gere o addon FiveM organizado automaticamente.", status: "LIVE", icon: "download", section: "utilities", tags: ["ADD-ON", "RESOURCE"] },
@@ -36,9 +37,10 @@ const tools: Tool[] = [
 
 const toolDescriptionsEn: Partial<Record<AtlasToolId, string>> = {
   extractor: "Extract clothing UVs from YDD plus OBJ, PNG and DDS. For vehicles, use Organized UV in Vehicle Editor.",
-  clothingstudio: "Catalog, textures, preview, peds and clothing pack creation in one workspace.",
+  clothingstudio: "Clothing catalog and pack creation in a cleaner workspace, without ped or texture-paint editors.",
   xray: "Analyze dependencies, orphan files, duplicates and removal risk inside a resource.",
-  vehicle: "Edit materials and parts, use Real or Organized UV, apply artwork/color, tune LODs and export rebuilt YFT/YTD.",
+  vehicle: "Inspect the live vehicle, remove parts, configure armor, tune LODs and export without mixing in texture editing.",
+  textureeditor: "Replace an existing YTD texture like OpenIV for vehicles, clothing or peds, with no paint tools or layers.",
   weapons: "Local weapon catalog with 3D preview, automatic UV and direct PNG skin import.",
   clothing: "Open YDD, import a PNG layer and rebuild the YTD with the texture name expected by the clothing item.",
   clothingcatalog: "Catalog of YDD and OBJ clothing with 3D preview and free individual downloads.",
@@ -57,9 +59,10 @@ const toolDescriptionsEn: Partial<Record<AtlasToolId, string>> = {
 
 const toolDescriptionsEs: Partial<Record<AtlasToolId, string>> = {
   extractor: "Extrae UV de ropa YDD además de OBJ, PNG y DDS. Para vehículos, usa UV Organizado en Vehicle Editor.",
-  clothingstudio: "Catálogo, texturas, preview, peds y creación de packs de ropa en un solo workspace.",
+  clothingstudio: "Catálogo y creación de packs de ropa en un workspace más limpio, sin editor de Ped ni pintura de texturas.",
   xray: "Analiza dependencias, archivos huérfanos, duplicados y riesgo de eliminación dentro del resource.",
-  vehicle: "Edita materiales y piezas, usa UV Real u Organizado, aplica arte/color, ajusta LODs y exporta YFT/YTD reconstruidos.",
+  vehicle: "Inspecciona el vehículo en vivo, elimina piezas, configura blindaje, ajusta LODs y exporta sin mezclar edición de texturas.",
+  textureeditor: "Reemplaza una textura existente del YTD como en OpenIV para vehículos, ropa o peds, sin pinceles ni capas.",
   weapons: "Catálogo local de armas con preview 3D, UV automático e importación directa de skins PNG.",
   clothing: "Abre YDD, importa un PNG como layer y reconstruye el YTD con el nombre de textura esperado.",
   clothingcatalog: "Catálogo de ropa YDD/OBJ con preview 3D y descarga individual gratuita.",

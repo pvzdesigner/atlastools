@@ -4,19 +4,17 @@ const MODULES = new Set<ClothingStudioModule>(["catalog", "texture", "files", "p
 
 export function normalizeClothingStudioModule(value?: string | null): ClothingStudioModule {
   const normalized = String(value || "").trim().toLowerCase();
+  if (["clothing", "clothing-textures", "clothing-texture", "texture", "files"].includes(normalized)) return "catalog";
+  if (["pedstudio", "ped-editor", "ped-textures", "ped-texture", "ped"].includes(normalized)) return "catalog";
   if (MODULES.has(normalized as ClothingStudioModule)) return normalized as ClothingStudioModule;
-  if (["clothing", "clothing-textures", "clothing-texture"].includes(normalized)) return "texture";
   if (["clothingcatalog", "clothing-catalog"].includes(normalized)) return "catalog";
-  if (["pedstudio", "ped-editor", "ped-textures", "ped-texture"].includes(normalized)) return "ped";
   if (["clothingpack", "clothing-pack", "clothing-pack-builder"].includes(normalized)) return "pack";
   return "catalog";
 }
 
 export const LEGACY_CLOTHING_TOOL_MODULE: Readonly<Record<string, ClothingStudioModule>> = {
-  clothing: "texture",
   clothingcatalog: "catalog",
   clothingpack: "pack",
-  pedstudio: "ped",
 };
 
 export function migrateClothingProject(kind: string, payload: unknown) {

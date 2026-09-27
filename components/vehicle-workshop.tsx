@@ -30,6 +30,7 @@ import {
   type VehicleFlagDef,
 } from "@/lib/vehicle/config";
 import { analyzeVehicleMeshes, normalizeVehicleWheels } from "@/lib/vehicle/classifier";
+import { choosePrimaryVehicleYft, primaryVehicleModelName } from "@/lib/vehicle/primary-resource";
 import { VehicleHistoryManager } from "@/lib/vehicle/history";
 import {
   TIRE_SLOT_LABELS,
@@ -124,7 +125,7 @@ const PART_TYPE_LABELS: Record<VehiclePartType, string> = {
   auto: "Automático", body: "Carroceria", glass: "Vidro", wheel: "Roda", door: "Porta", hood: "Capô", boot: "Porta-malas", interior: "Interior", collision: "Collision", other: "Outro",
 };
 function textEntry(entries: ResourceEntry[], name: string) { const entry = entries.find((item) => baseName(item.path).toLowerCase() === name.toLowerCase()); return entry ? new TextDecoder().decode(entry.bytes) : ""; }
-function modelName(entries: ResourceEntry[], assets: ParsedAsset[]) { const yft = entries.find((entry) => extOf(entry.path) === "yft" && !/_hi\.yft$/i.test(entry.path)); return yft ? baseName(yft.path).replace(/\.yft$/i, "") : assets.find((a) => a.kind === "yft")?.fileName.replace(/\.yft$/i, "") || "atlas_vehicle"; }
+function modelName(entries: ResourceEntry[], assets: ParsedAsset[]) { return primaryVehicleModelName(entries, assets.find((a) => a.kind === "yft")?.fileName.replace(/\.yft$/i, "") || "atlas_vehicle"); }
 function vehicleMeshId(mesh: ParsedMesh, assetFile: string) { return `${baseName(assetFile).toLowerCase()}::${mesh.id}`; }
 function makeVehicleAssetsUnique(assets: ParsedAsset[]): ParsedAsset[] {
   return assets.map((asset) => ({
@@ -641,7 +642,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
   const [assets, setAssets] = useState<ParsedAsset[]>([]);
   const [entries, setEntries] = useState<ResourceEntry[]>([]);
   const [sourceFiles, setSourceFiles] = useState<File[]>([]);
-  const [tab, setTab] = useState<WorkshopTab>("visual");
+  const [tab, setTab] = useState<WorkshopTab>("inspect");
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("Abra um YFT + YTD ou ZIP do veículo.");
   const [hidden, setHidden] = useState<Set<string>>(new Set());
@@ -715,7 +716,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
   }, []);
 
   const allMeshes = useMemo(() => assets.flatMap((a) => a.drawables.flatMap((d) => d.meshes)), [assets]);
-  const primaryYft = useMemo(() => entries.find((entry) => extOf(entry.path) === "yft" && !/_hi\.yft$/i.test(entry.path)) || entries.find((entry) => extOf(entry.path) === "yft"), [entries]);
+  const primaryYft = useMemo(() => choosePrimaryVehicleYft(entries), [entries]);
   const physicalGlassCatalog = useMemo(() => {
     const byStem = new Map<string, { sourceFile: string; all: YftGlassCollisionChildInfo[]; valid: Map<string, YftGlassCollisionChildInfo> }>();
     for (const entry of entries) {
@@ -733,7 +734,14 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
   }, [entries]);
   const physicalGlassChildren = useMemo(() => new Map([...physicalGlassCatalog].map(([stem, catalog]) => [stem, catalog.valid] as const)), [physicalGlassCatalog]);
   const previewYftFile = useMemo(() => {
-    const candidates = assets.filter((asset) => asset.kind === "yft").map((asset) => {
+    const primaryStem = vehicleYftStem(primaryYft?.path);
+    const allYfts = assets.filter((asset) => asset.kind === "yft");
+    // Once the base resource is known, only its normal/_hi pair may become the
+    // preview root. Tuning YFTs are still parsed for parts, but can no longer
+    // replace the whole car just because a spoiler/hood has a dense mesh.
+    const primaryPair = primaryStem ? allYfts.filter((asset) => vehicleYftStem(asset.fileName) === primaryStem) : [];
+    const pool = primaryPair.length ? primaryPair : allYfts;
+    const candidates = pool.map((asset) => {
       const lod0 = asset.drawables.flatMap((drawable) => drawable.meshes).filter((mesh) => mesh.lod === 0 && !physicsChildInfo(mesh));
       const triangles = lod0.reduce((sum, mesh) => sum + Math.floor(mesh.indices.length / 3), 0);
       const wheelHints = lod0.filter(isWheelLikeMesh).length;
@@ -1101,7 +1109,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       const parsedTextures = normalizedAssets.flatMap((a) => a.textures);
       if (!all.length) throw new Error("Nenhuma malha de veículo foi encontrada. Envie YFT desbloqueado ou ZIP do addon.");
       textureDocsRef.current.clear(); smartBaseDocsRef.current.clear(); smartBasePreviewRef.current = {}; smartArtworkRef.current = null; setSmartLiveCanvases({});
-      const baseYftEntry = resEntries.find((entry) => extOf(entry.path) === "yft" && !/_hi\.yft$/i.test(entry.path)) || resEntries.find((entry) => extOf(entry.path) === "yft");
+      const baseYftEntry = choosePrimaryVehicleYft(resEntries);
       const allLod0 = all.filter((m) => m.lod === 0);
       const primaryLod0 = baseYftEntry ? allLod0.filter((mesh) => sameResource(mesh.source?.fileName, baseName(baseYftEntry.path))) : [];
       const lod0 = primaryLod0.length ? primaryLod0 : allLod0;
@@ -1127,7 +1135,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       historyRef.current.clear();
       cameraMemoryRef.current = null;
       setHistoryRevision((value) => value + 1);
-      setAssets(normalizedAssets); setEntries(resEntries); setSourceFiles(incoming); setHidden(new Set()); setIslandMarks(new Map()); setGlassTarget(null); setGlassCollisionId(123); setSelectedPart(defaultPart?.id || null); setSelectedParts(new Set(defaultPart ? [defaultPart.id] : [])); setDisabledLods(new Set()); setTextureCap(0); setRights(false); setTab("visual"); setUvMode("part"); setIsolatePart(false); setIsolateArmorSelection(false); setArmorSelection(new Set()); setManualGlassBindings(new Map()); setManualGlassMode(false); setManualGlassChildKey(""); setTireSelection(new Set());
+      setAssets(normalizedAssets); setEntries(resEntries); setSourceFiles(incoming); setHidden(new Set()); setIslandMarks(new Map()); setGlassTarget(null); setGlassCollisionId(123); setSelectedPart(defaultPart?.id || null); setSelectedParts(new Set(defaultPart ? [defaultPart.id] : [])); setDisabledLods(new Set()); setTextureCap(0); setRights(false); setTab("inspect"); setUvMode("part"); setIsolatePart(false); setIsolateArmorSelection(false); setArmorSelection(new Set()); setManualGlassBindings(new Map()); setManualGlassMode(false); setManualGlassChildKey(""); setTireSelection(new Set());
       setManualClassifications(new Map(Object.entries(restoredProject?.manualClassifications || {}).filter(([id]) => validMeshIds.has(id))));
       setHidden(new Set((restoredProject?.removals?.hidden || []).filter((id) => validMeshIds.has(id))));
       setIslandMarks(new Map((restoredProject?.removals?.islands || []).filter((mark) => validMeshIds.has(mark.meshId)).map((mark) => [mark.key, mark] as const)));
@@ -2223,7 +2231,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
     <input ref={projectInputRef} hidden type="file" accept=".json,.atlas-vehicle.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importProjectFile(file); event.currentTarget.value = ""; }}/>
     {!meshes.length ? <button className="tool-drop-large" onClick={() => inputRef.current?.click()}>{loading ? <LoaderCircle className="spin" size={28}/> : <CarFront size={28}/>}<strong>{loading ? "Lendo veículo…" : "Carregue um veículo"}</strong><span>ZIP addon ou YFT + YTD + metas</span><b>{notice}</b></button> : <div className="v821-workspace">
       <header className="v821-tabs">
-        <nav><button className={tab === "visual" ? "active" : ""} onClick={() => switchTab("visual")}><Layers3 size={14}/> Editor</button><button className={tab === "inspect" ? "active" : ""} onClick={() => switchTab("inspect")}><Boxes size={14}/> Estrutura</button><button className={tab === "parts" ? "active" : ""} onClick={() => switchTab("parts")}><Trash2 size={14}/> Remover</button><button className={tab === "armor" ? "active" : ""} onClick={() => switchTab("armor")}><Shield size={14}/> Blindagem</button><button className={tab === "optimise" ? "active" : ""} onClick={() => switchTab("optimise")}><SlidersHorizontal size={14}/> Otimizar</button><button className={tab === "export" ? "active" : ""} onClick={() => switchTab("export")}><Archive size={14}/> Exportar</button></nav>
+        <nav><button className={tab === "inspect" ? "active" : ""} onClick={() => switchTab("inspect")}><Boxes size={14}/> Estrutura</button><button className={tab === "parts" ? "active" : ""} onClick={() => switchTab("parts")}><Trash2 size={14}/> Remover</button><button className={tab === "armor" ? "active" : ""} onClick={() => switchTab("armor")}><Shield size={14}/> Blindagem</button><button className={tab === "optimise" ? "active" : ""} onClick={() => switchTab("optimise")}><SlidersHorizontal size={14}/> Otimizar</button><button className={tab === "export" ? "active" : ""} onClick={() => switchTab("export")}><Archive size={14}/> Exportar</button></nav>
         <div className="v821-tabs-right"><span>{name}</span></div>
       </header>
       <div className="v823-viewport-toolbar"><div className="v823-view-modes">{(["solid", "textured", "wireframe", "xray"] as const).map((mode) => <button key={mode} className={previewMode === mode ? "active" : ""} onClick={() => setPreviewMode(mode)}>{mode === "textured" ? "Textura" : mode === "wireframe" ? "Wireframe" : mode === "xray" ? "X-Ray" : "Sólido"}</button>)}</div><div className="v823-camera-actions"><button onClick={() => issueCameraCommand("focus")} title="F"><Focus size={12}/></button><button onClick={() => issueCameraCommand("front")}>Frente</button><button onClick={() => issueCameraCommand("rear")}>Trás</button><button onClick={() => issueCameraCommand("left")}>Esq.</button><button onClick={() => issueCameraCommand("right")}>Dir.</button><button onClick={() => issueCameraCommand("top")}>Topo</button><button onClick={() => issueCameraCommand("reset")}><RotateCcw size={12}/></button></div><div className="v823-display-actions"><label><input type="checkbox" checked={showGrid} onChange={(event) => setShowGrid(event.target.checked)}/> Grid</label><label><input type="checkbox" checked={showBoundingBoxes} onChange={(event) => setShowBoundingBoxes(event.target.checked)}/> Bounds</label><label><input type="checkbox" checked={showPivots} onChange={(event) => setShowPivots(event.target.checked)}/> Pivôs</label><select value={viewportQuality} onChange={(event) => setViewportQuality(event.target.value as ViewportQuality)}><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High</option></select><select value={maxFps} onChange={(event) => setMaxFps(Number(event.target.value) as 30 | 60 | 0)}><option value={30}>30 FPS</option><option value={60}>60 FPS</option><option value={0}>Livre</option></select></div></div>

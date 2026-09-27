@@ -18,6 +18,7 @@ import { meshHasUsableUv, vehicleUvMessiness, wrapUvCoordinate } from "../lib/ra
 import { classifyResourcePath, collectResourceEntries, makeFxmanifest, safeResourceName } from "../lib/resource/files";
 import { hasHumanishClient, isSameOriginRequest, jsonBodySizeAllowed } from "../lib/security/request";
 import { analyzeVehicleMeshes, boundsForMesh, normalizeVehicleWheels } from "../lib/vehicle/classifier";
+import { choosePrimaryVehicleYft, primaryVehicleModelName } from "../lib/vehicle/primary-resource";
 import { buildVehicleRuntimeLua, DEFAULT_RUNTIME_PROPERTIES } from "../lib/vehicle/config";
 import { WINDOW_INDEX_BY_SLOT, type PerTireArmor, type WindowArmorEntry } from "../lib/vehicle/editor-types";
 import { VehicleHistoryManager } from "../lib/vehicle/history";
@@ -48,18 +49,30 @@ function testPlans() {
   check(creditsForPlan("basic", "30d") === 240, "Créditos BASIC 30d divergentes.");
   check(priceForPlan("titan", "365d") === 249.9, "Preço TITAN anual divergente.");
   check(creditCostForTool("vehicle", "free") === 15, "Custo do Vehicle Editor divergente.");
+  check(creditCostForTool("textureeditor", "free") === 10, "Custo do Texture Replacer divergente.");
   check(creditCostForTool("tattoo", "pro") === 0, "Tattoo deveria ser ilimitado no PRO.");
   check(canUseTool("free", "vehicle") && canUseTool("free", "xray"), "FREE deveria conseguir testar todos os módulos.");
 }
 
 function testProductRestructure() {
-  check(normalizeClothingStudioModule("clothing-textures") === "texture", "Alias de Clothing Textures não migrou para Texturizar.");
-  check(normalizeClothingStudioModule("ped-editor") === "ped", "Alias de Ped Editor não migrou para Ped / Preview.");
+  check(normalizeClothingStudioModule("clothing-textures") === "catalog", "Alias antigo de Clothing Textures não foi retirado do editor de roupa.");
+  check(normalizeClothingStudioModule("texture") === "catalog" && normalizeClothingStudioModule("ped") === "catalog", "Módulos antigos de textura/Ped ainda aparecem no Clothing Studio.");
+  check(normalizeClothingStudioModule("ped-editor") === "catalog", "Alias antigo de Ped Editor não foi retirado do Clothing Studio.");
   check(normalizeClothingStudioModule("clothing-pack-builder") === "pack", "Alias do Pack Builder não migrou para Pack Builder.");
   const migrated = migrateClothingProject("pedstudio", { projectName: "Legacy ped" });
   check(migrated.kind === "clothing-studio", "Projeto legado não foi consolidado em clothing-studio.");
-  check((migrated.payload as Record<string, unknown>).module === "ped", "Projeto legado perdeu o módulo de origem.");
+  check((migrated.payload as Record<string, unknown>).module === "catalog", "Projeto legado de Ped não caiu no módulo seguro do Clothing Studio.");
   check((migrated.payload as Record<string, unknown>).schemaVersion === 2, "Projeto migrado não recebeu o schema atual.");
+
+  const vehicleEntries = [
+    { path: "stream/chavosv6_hood6.yft", bytes: new Uint8Array(300_000) },
+    { path: "stream/chavosv6_wing1.yft", bytes: new Uint8Array(500_000) },
+    { path: "stream/pd_chavosv6.yft", bytes: new Uint8Array(1_200_000) },
+    { path: "stream/pd_chavosv6_hi.yft", bytes: new Uint8Array(2_000_000) },
+    { path: "data/vehicles.meta", bytes: new TextEncoder().encode("<CVehicleModelInfo__InitDataList><InitDatas><Item><modelName>pd_chavosv6</modelName><handlingId>pd_chavosv6</handlingId></Item></InitDatas></CVehicleModelInfo__InitDataList>") },
+  ];
+  check(choosePrimaryVehicleYft(vehicleEntries)?.path === "stream/pd_chavosv6.yft", "Vehicle Editor ainda escolhe peça de tuning como YFT principal.");
+  check(primaryVehicleModelName(vehicleEntries) === "pd_chavosv6", "Vehicle Editor não respeitou modelName do vehicles.meta.");
 
   const template = new Uint8Array(readFileSync(path.join(root, "public", "tattoo-template.ytd")));
   const envelope = validateRsc7Envelope(template, "tattoo-template.ytd");
