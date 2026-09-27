@@ -23,6 +23,7 @@ type StoredCameraState = {
   quaternion: THREE.Quaternion;
   target: THREE.Vector3;
   zoom: number;
+  aspect?: number;
   lastCommandId: number;
 };
 
@@ -31,6 +32,7 @@ export type ModelPreviewCameraMemory = {
   quaternion: [number, number, number, number];
   target: [number, number, number];
   zoom: number;
+  aspect?: number;
   lastCommandId: number;
 };
 
@@ -68,6 +70,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       quaternion: ctx.camera.quaternion.clone(),
       target: ctx.controls.target.clone(),
       zoom: ctx.camera.zoom,
+      aspect: ctx.camera.aspect,
       lastCommandId: lastCameraCommandIdRef.current,
     };
     if (cameraMemory) cameraMemory.current = {
@@ -75,6 +78,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       quaternion: ctx.camera.quaternion.toArray() as [number, number, number, number],
       target: ctx.controls.target.toArray() as [number, number, number],
       zoom: ctx.camera.zoom,
+      aspect: ctx.camera.aspect,
       lastCommandId: lastCameraCommandIdRef.current,
     };
   });
@@ -87,10 +91,13 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       quaternion: new THREE.Quaternion().fromArray(external.quaternion),
       target: new THREE.Vector3().fromArray(external.target),
       zoom: external.zoom,
+      aspect: external.aspect,
       lastCommandId: external.lastCommandId,
     } : cameraStateRef.current;
     if (!ctx || !saved) return false;
     ctx.camera.position.copy(saved.position);
+    const fitRatio = Math.max(1, 1 / ctx.camera.aspect) / Math.max(1, 1 / (saved.aspect || ctx.camera.aspect));
+    ctx.camera.position.sub(saved.target).multiplyScalar(fitRatio).add(saved.target);
     ctx.camera.quaternion.copy(saved.quaternion);
     ctx.camera.zoom = saved.zoom;
     ctx.camera.updateProjectionMatrix();
@@ -397,6 +404,14 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       const { width, height } = container.getBoundingClientRect();
       if (!width || !height) return;
       renderer.setSize(width, height, false);
+      // Preserve framing when opening the UV pane narrows the viewport.
+      // Only compensate for the changed horizontal field of view, so user zoom
+      // and orbit stay intact and repeated ResizeObserver callbacks do not drift.
+      const previousFit = Math.max(1, 1 / camera.aspect);
+      const nextFit = Math.max(1, height / width);
+      const ratio = nextFit / previousFit;
+      camera.position.sub(controls.target).multiplyScalar(ratio).add(controls.target);
+      initialPosition.multiplyScalar(ratio);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
     };

@@ -1034,8 +1034,8 @@ export const TextureWorkbench = forwardRef<
     useEffect(() => {
       const target = displayRef.current;
       if (!target) return;
-      target.width = canvasWidth;
-      target.height = canvasHeight;
+      if (target.width !== canvasWidth) target.width = canvasWidth;
+      if (target.height !== canvasHeight) target.height = canvasHeight;
       const ctx = target.getContext("2d");
       if (!ctx) return;
 
@@ -1741,6 +1741,7 @@ export const TextureWorkbench = forwardRef<
 
     useEffect(() => {
       const onPaste = (event: ClipboardEvent) => {
+        if (!displayRef.current?.getClientRects().length) return;
         const item = Array.from(event.clipboardData?.items || []).find((entry) => entry.type.startsWith("image/"));
         const file = item?.getAsFile();
         if (file) {
@@ -1749,6 +1750,7 @@ export const TextureWorkbench = forwardRef<
         }
       };
       const onKeyDown = (event: KeyboardEvent) => {
+        if (!displayRef.current?.getClientRects().length) return;
         const target = event.target as HTMLElement | null;
         const tag = target?.tagName || "";
         if (target?.isContentEditable || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -2099,9 +2101,9 @@ export const TextureWorkbench = forwardRef<
     const canEditLayer = Boolean(active && !active.locked);
 
     return (
-      <div className="v80-texture-lab">
+      <div className="v80-texture-lab atlas-workbench">
         <input ref={projectFileRef} hidden type="file" accept=".zip" onChange={(event) => { void openLayerProject(event.target.files?.[0]); event.currentTarget.value = ""; }}/>
-        <div className="v80-layer-actions">
+        <div className="v80-layer-actions atlas-document-actions">
           <button onClick={() => void saveLayerProject()}>Salvar camadas</button>
           <button onClick={() => projectFileRef.current?.click()}>Abrir camadas</button>
         </div>
@@ -2492,8 +2494,8 @@ export const TextureWorkbench = forwardRef<
             )}
 
             {!layersOnly && (
-              <section>
-                <h4>PATCH 3D</h4>
+              <details className="atlas-inspector-details">
+                <summary>PATCH 3D</summary>
                 <p>Converte a camada ativa em relevo de normal map, útil para patch bordado/borracha.</p>
                 <label>
                   Profundidade
@@ -2512,11 +2514,11 @@ export const TextureWorkbench = forwardRef<
                 >
                   <Sparkles size={13} /> Gerar normal map
                 </button>
-              </section>
+              </details>
             )}
 
-            <section>
-              <h4>PHOTOSHOP CONNECTOR</h4>
+            <details className="atlas-inspector-details">
+              <summary>PHOTOSHOP CONNECTOR</summary>
               <div className="v81-layer-lock" style={{ marginBottom: 8 }}>
                 <span
                   style={{
@@ -2575,13 +2577,13 @@ export const TextureWorkbench = forwardRef<
               <p style={{ fontSize: 11, opacity: 0.65, marginTop: 8, lineHeight: 1.4 }}>
                 Conecte um PNG, abra-o no Photoshop e salve no mesmo arquivo. Auto Sync importa as alterações salvas; Enviar atualiza o PNG. O status indica acesso ao arquivo compartilhado.
               </p>
-            </section>
+            </details>
 
-            <section>
-              <h4>ATALHOS</h4>
+            <details className="atlas-inspector-details">
+              <summary>ATALHOS</summary>
               <p>B=Pintar · E=Borracha · K=Pincel máscara · G=Fill · I=Conta-gotas · V=Mover · M=Seleção · C=Crop · X=Recorte · Shift+X=Máscara · Ctrl/Cmd+D=Duplicar · Del=Excluir · Ctrl/Cmd+Z/Y=Undo/Redo · setas=ajuste fino · Shift+handle=proporção.</p>
               <p>Também dá para colar imagem com <b>Ctrl/Cmd+V</b> (PNG/JPG/WebP).</p>
-            </section>
+            </details>
             {notice && <p className="v80-notice">{notice}</p>}
             <input
               ref={psFileInputRef}
@@ -2601,3 +2603,4 @@ export const TextureWorkbench = forwardRef<
 );
 
 TextureWorkbench.displayName = "TextureWorkbench";
+

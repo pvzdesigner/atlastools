@@ -1,3 +1,49 @@
+# Revisão de interface, UV e edição — 27/09/2026
+
+Esta revisão responde aos problemas reproduzidos após a entrega anterior. O projeto foi editado diretamente. A validação anterior de componentes isolados não cobria os conflitos de CSS nem o fluxo real do veículo; esta revisão adiciona um ambiente de integração com os componentes reais, os estilos completos e os workers de parsing.
+
+## Correções desta revisão
+
+- Workspace com altura limitada à janela, canvas ajustado ao espaço disponível e rolagem independente dos controles. Eliminadas as larguras mínimas que cortavam o UV e empurravam o editor para baixo.
+- Layout compacto mantém preview e UV dentro da mesma janela. Controles laterais podem ser abertos por botão em telas pequenas. Corrigida também a altura do editor embutido no Clothing Studio.
+- Barra de documentos separada da barra de ferramentas; ferramentas auxiliares (Patch 3D, Photoshop e atalhos) recolhíveis. Cores explícitas para os botões e campos laterais.
+- Retirados os efeitos de vidro e blur do ToolShell de edição, reduzindo trabalho visual desnecessário.
+- Veículos abrem em modo texturizado e o botão de edição reativa esse modo. A seleção não tinge a pintura enquanto o editor está aberto.
+- Seleção inicial reconciliada com as malhas realmente exibidas do YFT de alta definição; antes, apontava para IDs do YFT base ausentes no preview.
+- Corrigido o erro de importação que acessava event.currentTarget depois de uma operação assíncrona.
+- Fechar e reabrir o painel UV preserva as camadas da sessão. O editor oculto não intercepta atalhos nem colagens.
+- Seletor de textura YTD e opção Pintar no 3D expostos no modo YTD.
+- UV Peça do veículo organiza ilhas originais, evitando sobrepor frente/verso com uma única projeção ortográfica. Modos Peça/Auto sem rótulos usam empacotamento proporcional: grandes painéis recebem mais espaço que pequenas costuras.
+- Guias transparentes deixam a arte visível. As coordenadas UV originais permanecem intactas; a composição volta para elas no bake.
+- Preview UV do veículo processado em Web Worker com OffscreenCanvas, fila limitada à atualização mais recente e descarte de bitmaps/worker ao trocar o contexto. A exportação usa as mesmas funções de bake.
+- Canvas de edição não redefine desnecessariamente sua resolução em cada atualização.
+- Câmera compensa o estreitamento do viewport ao abrir o editor, preservando zoom/orbit. Roupas YDD usam a orientação Z-up adequada; OBJ mantém orientação própria.
+
+- Corrigida a escolha de material do Camaro: `12camarozl1_sign_1` (livery de 16×16) tem prioridade sobre `paint_flake` (mapa SpecSampler). Referências comprovadas como normal/specular/detail são excluídas dos candidatos de cor de veículos. Nomes `nrml`, `specmap`, `glos`, `lcao` e `flake` recebem penalização apropriada.
+- Placeholders pequenos de livery são editados em 1024 pixels, mantendo proporção. A reconstrução YTD usa as dimensões do documento editado, evitando reduzi-lo novamente a 16×16.
+- Adicionado seletor dos canais UV existentes no arquivo. No Camaro, UV 1 mostra as laterais, teto e painéis já organizados. O seletor muda a leitura usada no preview/bake; não reescreve os canais do modelo. O canal correto depende do shader e deve ser conferido no asset.
+
+## Verificação executada
+
+- npm run lint: passou (o script do projeto executa TypeScript).
+- npm test: passou; 686 checks do núcleo, 73 YDD e 23 OBJ validados; autenticação, varredura de segredos e Handling Lab também passaram.
+- npm run build: passou na revisão final.
+- Testes de navegador do TextureWorkbench: 24 checks passaram, incluindo máscaras, flip, crop, undo/redo, salvar/reabrir e igualdade pixel a pixel entre bake do worker e bake de exportação em fixture controlada.
+- Integração real: Camaro 12camarozl1.yft + 12camarozl1_hi.yft + 12camarozl1.ytd, pacote de 23,4 MB. Importação, seleção inicial, abertura do UV, camada de cor visível no carro e preservação ao fechar/reabrir verificadas. Sem erros no console da execução final. A última verificação selecionou a livery correta, confirmou edição em 1024×1024, troca para UV 1 e ativação de Pintar no 3D.
+- Integração real de roupa: ydd-020-mp-f-freemode-01-mp-f-arsenoui-thickbody-jbib-007-u-1.ydd do catálogo local. Orientação, modos Auto/Peça e forma visível no preview verificadas. Sem erros no console.
+- Em 1280×720, documento medido em 1280×720, com canvas e painéis contidos na tela. Layout do veículo também observado em 1000×720 durante a revisão. Não se afirma homologação de todos os tamanhos/dispositivos.
+- scripts/serve-editor-ui.mjs permite repetir a integração local na porta 3019 (/?clothing para roupas); não cria rota de bypass na aplicação. scripts/serve-texture-tests.mjs serve os testes na porta 3018.
+
+## Referências e limites
+
+Referências consultadas: [Sollumz — shaders de veículos](https://docs.sollumz.org/2.4/documentation/fragments.yft/vehicle-shaders), [Zoov](https://zoov.dev/) e [FiveForge — livery templates](https://five-forge.com/guides/fivem-livery-template). A organização do fluxo de seleção, edição e preview foi usada como referência. Não foi copiado código nem validado o editor autenticado desses serviços.
+
+Esta entrega não equivale a afirmar que toda a aplicação ou todo asset FiveM está livre de defeitos. As verificações visuais focaram os editores de roupa/veículo e o shell compartilhado. Exportação dentro do jogo, Photoshop instalado, rotas autenticadas e demais módulos precisam de homologação no ambiente do usuário. O teste do bake compara a matemática/pixels em fixture; não substitui carregar cada resource exportado no FiveM.
+
+UVs originais que compartilham os mesmos texels continuam compartilhadas na exportação; organizar visualmente não cria espaço exclusivo na textura original. Remover essa limitação exige outro canal UV/material e alteração do modelo. A revisão preserva a UV original, conforme solicitado. O modo Carroceria/Auto Smart do veículo ainda usa projeções por vista, que não eliminam todas as sobreposições geométricas. A preview pode ter latência de bake em modelos grandes; o processamento foi retirado da interface, mas não há promessa de 60 FPS em qualquer hardware. A troca de modos ainda consolida a arte na textura; use Salvar camadas para guardar o documento editável.
+
+---
+
 # ATLAS_IMPLEMENTATION_REPORT
 
 Data: 2026-09-23

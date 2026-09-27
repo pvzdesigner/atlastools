@@ -154,13 +154,13 @@ export function ClothingTextureStudio({ onBack, initialCatalogItem = null }: { o
     if (!meshes.length) { setGuideCanvas(null); return; }
     const canvas = document.createElement("canvas");
     if (uvMode === "raw") {
-      drawUvMap(canvas, editingMeshes, { size: 1024, background: "dark", lineColor: "#ff6b45", grid: true, layout: "raw", wrap: true, flipV: true, showLabels: false });
+      drawUvMap(canvas, editingMeshes, { size: 1024, background: "transparent", lineColor: "#ff6b45", grid: true, layout: "raw", wrap: true, flipV: true, showLabels: false });
     } else if (uvMode === "part") {
-      drawClothingPartUvTemplate(canvas, editingMeshes, { size: 1024, background: "dark", lineColor: "#dce6e8", maxTriangles: 200_000, fill: true });
+      drawClothingPartUvTemplate(canvas, editingMeshes, { size: 1024, background: "transparent", lineColor: "#dce6e8", maxTriangles: 200_000, fill: true });
     } else if (uvMode === "full") {
-      drawUvMap(canvas, editingIslands, { size: 1024, background: "dark", lineColor: "#ff6b45", layout: "packed", wrap: false, flipV: true, showLabels: true, padding: 0.05 });
+      drawUvMap(canvas, editingIslands, { size: 1024, background: "transparent", lineColor: "#ff6b45", layout: "packed", wrap: false, flipV: true, showLabels: true, padding: 0.05 });
     } else {
-      drawSmartClothingUvTemplate(canvas, editingMeshes, { size: 1024, background: "dark", lineColor: "#dce6e8", maxTriangles: 220_000, fill: true });
+      drawSmartClothingUvTemplate(canvas, editingMeshes, { size: 1024, background: "transparent", lineColor: "#dce6e8", maxTriangles: 220_000, fill: true });
     }
     setGuideCanvas(canvas);
   }, [uvMode, editingMeshes, editingIslands, meshes]);
@@ -370,7 +370,7 @@ export function ClothingTextureStudio({ onBack, initialCatalogItem = null }: { o
   return <ToolShell title="CLOTHING TEXTURES" badge="LIVE" onBack={onBack} aside={aside}>
     <input ref={inputRef} hidden type="file" multiple accept=".zip,.oiv,.rpf,.ydd,.ytd,.obj" onChange={(event) => { if (event.target.files) void load(Array.from(event.target.files)); event.currentTarget.value = ""; }}/>
     <input ref={pngRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { importPng(event.target.files?.[0]); event.currentTarget.value = ""; }}/>
-    {!meshes.length ? <button className="tool-drop-large" onClick={() => inputRef.current?.click()}>{loading ? <LoaderCircle className="spin" size={28}/> : <Shirt size={28}/>}<strong>{loading ? "Abrindo roupa…" : "YDD + PNG → YTD"}</strong><span>YDD ou OBJ · YTD opcional · PNG/JPG/WebP como camada</span><b>{notice}</b></button> : <div className="v87-clothing-main"><div className="v87-clothing-preview"><header><span><Shirt size={14}/> PREVIEW 3D DO YDD</span><b>{activeDrawable?.label}</b></header><ModelPreview meshes={meshes} textures={textures} framing="default" selectedIds={selectedMeshId ? new Set([selectedMeshId]) : undefined} onPick={(id) => {
+    {!meshes.length ? <button className="tool-drop-large" onClick={() => inputRef.current?.click()}>{loading ? <LoaderCircle className="spin" size={28}/> : <Shirt size={28}/>}<strong>{loading ? "Abrindo roupa…" : "YDD + PNG → YTD"}</strong><span>YDD ou OBJ · YTD opcional · PNG/JPG/WebP como camada</span><b>{notice}</b></button> : <div className="v87-clothing-main"><div className="v87-clothing-preview"><header><span><Shirt size={14}/> PREVIEW 3D DO YDD</span><b>{activeDrawable?.label}</b></header><ModelPreview meshes={meshes} textures={textures} framing={/\.obj$/i.test(activeDrawable?.assetFileName || "") ? "default" : "ped"} selectedIds={selectedMeshId ? new Set([selectedMeshId]) : undefined} onPick={(id) => {
       if (id === selectedMeshId && uvMode === "part") return;
       commitCurrent();
       const picked = meshes.find(mesh => mesh.id === id);

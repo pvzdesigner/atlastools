@@ -12,7 +12,7 @@ import { parseRageAsset } from "../lib/rage/parser";
 import { buildObj } from "../lib/rage/export";
 import { rebuildYtd } from "../lib/rage/resource-rebuild";
 import { createDds, decodeTexture } from "../lib/rage/texture";
-import { preferredTextureForMeshes } from "../lib/rage/texture-target";
+import { preferredTextureForMeshes, resolveMeshTexture } from "../lib/rage/texture-target";
 import { validateRsc7Envelope } from "../lib/rsc7-export-validation";
 import type { ParsedMesh, ParsedTexture } from "../lib/rage/types";
 import { meshHasUsableUv, vehicleUvMessiness, wrapUvCoordinate } from "../lib/rage/uv";
@@ -136,6 +136,9 @@ function testUvAndTextureSelection() {
     indices: new Uint32Array([0, 1, 2]),
   };
   const texture = (name: string, size: number): ParsedTexture => ({ name, width: size, height: size, stride: size, format: 0x35545844, formatName: "DXT5", mipLevels: 1, data: new Uint8Array(16) });
+  const liveryMesh = { ...mesh, textureName: "car_sign_1", materialName: "car_sign_1", textureNames: ["car_sign_1", "paint_flake", "car_nrml"], textureReferences: [{name:"paint_flake", slot:"specular" as const}, {name:"car_nrml",slot:"normal" as const}] };
+  check(resolveMeshTexture(liveryMesh, [texture("car_sign_1",16), texture("paint_flake",256),texture("car_nrml",2048)], "vehicle")?.name === "car_sign_1", "Livery 16px perdeu prioridade para mapa auxiliar.");
+  check(resolveMeshTexture({...mesh,textureName:"car_nrml",textureNames:["car_nrml"],textureReferences:[{name:"car_nrml",slot:"normal"}]},[texture("car_nrml",2048)],"vehicle") === undefined, "Normal map foi usado como textura de cor.");
   check(meshHasUsableUv(mesh), "UV triangular válida foi rejeitada.");
   check(wrapUvCoordinate(-0.25) === 0.75 && wrapUvCoordinate(1.25) === 0.25, "Wrap UV está incorreto.");
   check(Number.isFinite(vehicleUvMessiness([mesh])), "Métrica de bagunça UV retornou valor inválido.");

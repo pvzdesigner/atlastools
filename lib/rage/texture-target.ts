@@ -6,12 +6,16 @@ export function textureKey(value?: string) {
   return (value || "").toLowerCase().replace(/\.(dds|png)$/i, "");
 }
 
+export function isVehicleLiveryTexture(name: string) {
+  return /(?:^|[_\-.])(?:sign_?\d+|livery|wrap|decal)(?:[_\-.]|$)/i.test(textureKey(name));
+}
+
 function nameScore(name: string, domain: TextureDomain) {
   const lower = textureKey(name);
   let score = 0;
 
   // These are almost never the editable colour/albedo sheet.
-  if (/(^|[_\-.])(normal|norm|nrm|spec|specular|rough|roughness|metal|metallic|ao|ambient|detail|noise|env|cube|bump|height)([_\-.]|$)/i.test(lower)) score -= 140;
+  if (/(^|[_\-.])(normal|norm|nrm|nrml|spec|specular|specmap|glos|gloss|rough|roughness|metal|metallic|ao|lcao|ambient|detail|noise|env|cube|bump|height|flake)([_\-.]|$)/i.test(lower)) score -= 240;
   if (/(^|[_\-.])(n|nm|s|sp|r|m)([_\-.]|$)/i.test(lower)) score -= 36;
 
   if (/(^|[_\-.])(d|diff|diffuse|albedo|color|colour)([_\-.]|$)/i.test(lower)) score += 34;
@@ -46,6 +50,9 @@ export function textureTargetScore(texture: ParsedTexture, domain: TextureDomain
   else if (minSide < 128) score -= 34;
   else if (minSide >= 512) score += 18;
   if (pixels >= 1024 * 1024) score += 20;
+  // Livery placeholders are often 16x16. Size must not make a specular map
+  // outrank the actual paintable sheet referenced by the vehicle material.
+  if ((domain === "vehicle" || domain === "livery") && isVehicleLiveryTexture(texture.name)) score += 260;
   return score;
 }
 
@@ -65,7 +72,9 @@ export function meshTextureCandidates(mesh: ParsedMesh, textures: ParsedTexture[
     const texture = available.get(key);
     if (texture) output.push(texture);
   }
-  return output.sort((a, b) => textureTargetScore(b, domain) - textureTargetScore(a, domain));
+  const auxiliary = new Set((mesh.textureReferences || []).filter(ref => ["normal", "specular", "detail"].includes(ref.slot || "")).map(ref => textureKey(ref.name)));
+  const candidates = domain === "vehicle" || domain === "livery" ? output.filter(texture => !auxiliary.has(textureKey(texture.name))) : output;
+  return candidates.sort((a, b) => textureTargetScore(b, domain) - textureTargetScore(a, domain));
 }
 
 export function resolveMeshTexture(mesh: ParsedMesh, textures: ParsedTexture[], domain: TextureDomain) {

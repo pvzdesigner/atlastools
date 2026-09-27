@@ -446,6 +446,31 @@ type PackedPlacement = PackedMesh & {
 
 function packedPlacements(meshes: ParsedMesh[], size: number, padding = 0.05, showLabels = true, wrap = true): PackedPlacement[] {
   const packed = makePackedMeshes(meshes.filter(meshHasUsableUv), wrap).sort((a, b) => (b.width * b.height) - (a.width * a.height));
+  if (!showLabels && packed.length) {
+    // A shared scale preserves relative island area. An equal-cell grid made
+    // tiny seams as large as the front/back panels and wasted most of the sheet.
+    const sorted = [...packed].sort((a, b) => b.height - a.height || b.width - a.width);
+    const gap = Math.max(1, Math.min(size * 0.008, size / Math.sqrt(sorted.length) * padding));
+    const fit = (scale: number): PackedPlacement[] | null => {
+      const placements: PackedPlacement[] = [];
+      let x = gap, y = gap, shelfHeight = 0;
+      for (const item of sorted) {
+        const width = item.width * scale, height = item.height * scale;
+        if (x + width + gap > size) { x = gap; y += shelfHeight + gap; shelfHeight = 0; }
+        if (width + 2 * gap > size || y + height + gap > size) return null;
+        placements.push({ ...item, sourceX: x, sourceY: y, sourceWidth: width, sourceHeight: height });
+        x += width + gap; shelfHeight = Math.max(shelfHeight, height);
+      }
+      return placements;
+    };
+    let low = 0, high = size / sorted.reduce((max, item) => Math.max(max, item.width, item.height), 0);
+    for (let iteration = 0; iteration < 24; iteration++) {
+      const scale = (low + high) / 2;
+      if (fit(scale)) low = scale; else high = scale;
+    }
+    const result = fit(low);
+    if (result && low > 0) return result;
+  }
   const count = Math.max(1, packed.length);
   const cols = Math.max(1, Math.ceil(Math.sqrt(count)));
   const rows = Math.max(1, Math.ceil(count / cols));
@@ -740,44 +765,16 @@ type VehiclePartProjectedTriangle = {
   template: [UvPoint, UvPoint, UvPoint];
 };
 
-function build_projectedVehiclePartTriangles(meshes: ParsedMesh[], size: number, maxTriangles = 260_000) {
-  const valid = meshes.filter((mesh) => mesh.positions.length >= 9 && mesh.indices.length >= 3 && meshHasUsableUv(mesh));
-  const axes = vehicleAxes(valid);
-  // For one isolated vehicle part, the two largest spatial axes produce a
-  // readable orthographic template: doors become side views, roofs/hoods top
-  // views, bumpers front/rear views. This intentionally ignores the source UV
-  // chaos and only uses the raw UV again when artwork is baked back.
-  const xAxis = axes.length;
-  const yAxis = axes.width;
-  const margin = 0.055;
-  const totalTriangles = valid.reduce((sum, mesh) => sum + Math.floor(mesh.indices.length / 3), 0);
-  const step = Math.max(1, Math.ceil(totalTriangles / Math.max(1, maxTriangles)));
-  const output: VehiclePartProjectedTriangle[] = [];
-  let triangleIndex = 0;
-  for (const mesh of valid) {
-    for (let i = 0; i + 2 < mesh.indices.length; i += 3, triangleIndex += 1) {
-      if (triangleIndex % step !== 0) continue;
-      const tri: [number, number, number] = [mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]];
-      if (tri.some((vertex) => vertex * 3 + 2 >= mesh.positions.length || vertex * 2 + 1 >= mesh.uvs.length)) continue;
-      const template = tri.map((vertex) => {
-        const position = positionAt(mesh, vertex);
-        const nx = normalizeAxis(position[xAxis], xAxis, axes);
-        const ny = normalizeAxis(position[yAxis], yAxis, axes);
-        return [
-          (margin + clamp01(nx) * (1 - margin * 2)) * size,
-          (margin + (1 - clamp01(ny)) * (1 - margin * 2)) * size,
-        ] as UvPoint;
-      }) as [UvPoint, UvPoint, UvPoint];
-      output.push({ mesh, vertexIndices: tri, template });
-    }
-  }
-  return output;
+function build_projectedVehiclePartTriangles(meshes: ParsedMesh[], size: number, maxTriangles = 260_000): VehiclePartProjectedTriangle[] {
+  // Pack actual UV islands. Orthographic projection collapsed back/front and
+  // curved surfaces onto each other, so the guide could not be painted reliably.
+  return projectedClothingPartTriangles(meshes, size, maxTriangles);
 }
 
+
 /**
- * Creates a clean, full-canvas UV-like template for the currently selected
- * vehicle part from its 3D geometry. Unlike raw UV packing, this remains useful
- * even when the GTA UV islands are scattered or overlap heavily.
+ * Creates a non-overlapping editing sheet from the selected part UV islands.
+ * The shared placement is used again during bake; original UVs stay intact.
  */
 export function drawVehiclePartUvTemplate(canvas: HTMLCanvasElement, meshes: ParsedMesh[], options: VehicleSmartUvOptions) {
   const { size, lineColor = "#e9ecef", background = "transparent", maxTriangles = 260_000, fill = true } = options;
@@ -813,7 +810,7 @@ export function drawVehiclePartUvTemplate(canvas: HTMLCanvasElement, meshes: Par
   context.stroke();
 }
 
-/** Reprojects a selected-part geometry template back into its exact GTA UV. */
+/** Reprojects the selected-part island sheet back into its exact GTA UV. */
 export function bakeVehiclePartArtworkToRawUv(
   canvas: HTMLCanvasElement,
   meshes: ParsedMesh[],
@@ -1509,3 +1506,4 @@ function projectedClothingPartTriangles(meshes: ParsedMesh[], size: number, maxT
   }
   return layout;
 }
+

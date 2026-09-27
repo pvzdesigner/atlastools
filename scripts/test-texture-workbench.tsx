@@ -1,7 +1,7 @@
 import React, { createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { TextureWorkbench, type TextureWorkbenchHandle, type TextureWorkbenchArchive } from "../components/texture-workbench";
-import { bakeSmartClothingArtworkToRawUv, bakeClothingPartArtworkToRawUv, clothingUvIslands, classifyClothingPart, drawUvMask, bakePackedArtworkToRawUv } from "../lib/rage/uv";
+import { bakeVehiclePartArtworkToRawUv, bakeSmartClothingArtworkToRawUv, bakeClothingPartArtworkToRawUv, clothingUvIslands, classifyClothingPart, drawUvMask, bakePackedArtworkToRawUv } from "../lib/rage/uv";
 import type { ParsedMesh } from "../lib/rage/types";
 
 const results = document.createElement("pre"); results.id = "test-results"; document.body.prepend(results);
@@ -31,6 +31,22 @@ async function run() {
     check(pixels[(27*64+7)*4] > 200 && pixels[(8*64+43)*4] > 200, `${name}: both islands bake to original UV in rectangular texture`);
     check(pixels[(16*64+32)*4+3] === 0, `${name}: untouched region remains transparent`);
   }
+  const vehicleBake = canvas(64,32);
+  bakeVehiclePartArtworkToRawUv(vehicleBake,[mesh],art,{width:64,height:32,artworkWidth:128,artworkHeight:128});
+  check(vehicleBake.getContext("2d")!.getImageData(7,27,1,1).data[0]>200, "Vehicle packed part bakes to original UV");
+  const worker = new Worker(new URL("../workers/vehicle-uv-bake.worker.ts", import.meta.url), {type:"module"});
+  worker.postMessage({configuration:{mode:"part",meshes:[mesh],groups:[{key:"test",ids:[mesh.id],width:64,height:32}]}});
+  const workerResult = new Promise<ImageBitmap>((resolve,reject)=>{
+    const timer = setTimeout(()=>reject(new Error("UV worker timed out")),10000);
+    worker.onmessage = event => {clearTimeout(timer); event.data.error ? reject(new Error(event.data.error)) : resolve(event.data.results[0].bitmap);};
+    worker.onerror = event => {clearTimeout(timer);reject(new Error(event.message));};
+  });
+  const artworkBitmap = await createImageBitmap(art); worker.postMessage({artwork:artworkBitmap},[artworkBitmap]);
+  const resultBitmap = await workerResult, workerCanvas=canvas(64,32);
+  workerCanvas.getContext("2d")!.drawImage(resultBitmap,0,0); resultBitmap.close(); worker.terminate();
+  const workerPixels=workerCanvas.getContext("2d")!.getImageData(0,0,64,32).data;
+  const expectedPixels=vehicleBake.getContext("2d")!.getImageData(0,0,64,32).data;
+  check(workerPixels.every((value,index)=>value===expectedPixels[index]), "Background vehicle bake matches export pixels exactly");
   check(original.every((value,index)=>value===mesh.uvs[index]), "Bake preserves original UV buffer");
   const fullTile = {...mesh, positions: mesh.positions.slice(0,9), uvs:new Float32Array([0,0,1,0,0,1]),indices:new Uint32Array([0,1,2])};
   const fullMask=canvas(32,32); drawUvMask(fullMask,[fullTile],{size:32,wrap:true});

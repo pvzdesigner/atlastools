@@ -3253,3 +3253,83 @@ body{background:#070910}
 .v81-rotation-presets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 .v81-rotation-presets button{justify-content:center}
 @media(max-width:900px){.atlas-align-grid,.v81-rotation-presets{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Editor layout: one bounded workspace, independently scrolling controls. */
+.tool-page.v892-tool-page{height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden;font-family:var(--font-geist-sans,Arial,sans-serif)}
+.tool-page.v892-tool-page>.tool-page-header{height:54px;min-height:54px;flex:none;gap:10px;overflow:hidden}
+.tool-page.v892-tool-page>.tool-page-grid{flex:1;min-height:0;height:auto;display:grid;grid-template-rows:minmax(0,1fr);overflow:hidden}
+.tool-page.v892-tool-page>.tool-page-grid.with-aside{grid-template-columns:minmax(0,1fr) 280px}
+.tool-page.v892-tool-page .tool-page-main{height:100%;min-height:0;min-width:0;overflow:hidden}
+.tool-page.v892-tool-page .tool-page-aside{height:100%;max-height:none;min-height:0;min-width:0;overflow:auto;padding:10px;box-sizing:border-box}
+.v892-tool-aside-scroll{min-width:0;max-height:none}
+.v892-tool-aside .gradual-blur{display:none}
+.tool-page :is(button,input,select,textarea){font-family:inherit;box-sizing:border-box;max-width:100%}
+.tool-page :is(button,label,section,header,nav){min-width:0}
+.tool-page .v821-workspace{height:100%;min-height:0;overflow:hidden}
+.v821-tabs,.v823-viewport-toolbar{flex:none;min-height:38px;height:auto;overflow-x:auto;scrollbar-width:thin}
+.v821-tabs nav,.v823-viewport-toolbar>div{flex-shrink:0}
+.v821-tabs-right{max-width:160px;overflow:hidden}
+.tool-page .v821-visual.editing{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);grid-template-rows:minmax(0,1fr)}
+.tool-page .v821-texture-editor{min-height:0;height:100%;min-width:0;overflow:hidden}
+.v821-texture-editor[hidden]{display:none}
+.v821-preview-note{max-width:calc(100% - 24px);pointer-events:none;overflow-wrap:anywhere}
+.tool-page .v87-clothing-main{height:100%;min-height:0;grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr);grid-template-rows:minmax(0,1fr);padding:6px;gap:6px}
+.v87-clothing-preview,.v87-clothing-layer-editor{min-width:0;min-height:0;overflow:hidden}
+.v80-texture-lab.atlas-workbench{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;border-radius:6px;overflow:hidden;container-type:inline-size}
+.atlas-workbench>.atlas-document-actions{flex:none;display:flex;gap:6px;padding:6px 10px;border-bottom:1px solid #26303b;background:#111820}
+.atlas-workbench>.atlas-document-actions button{font-size:11px;padding:5px 8px}
+.v80-texture-lab.atlas-workbench>header{height:auto;flex:none;display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:8px;overflow:hidden}
+.v80-texture-lab.atlas-workbench>header>div:first-child{font-size:11px;min-width:0;overflow:hidden;white-space:nowrap}
+.v80-texture-lab.atlas-workbench>header strong{overflow:hidden;text-overflow:ellipsis}
+.v80-texture-lab.atlas-workbench>header .v81-workbench-tools{max-width:100%;width:100%;justify-content:flex-start;overflow-x:auto;flex-shrink:0;scrollbar-width:thin}
+.atlas-workbench .v80-texture-grid{flex:1;height:auto;min-height:0;grid-template-columns:minmax(0,1fr) 190px;grid-template-rows:minmax(0,1fr);overflow:hidden}
+.atlas-workbench .v80-texture-grid>.v80-canvas-panel{min-height:0;min-width:0;padding:10px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.atlas-workbench .v80-canvas-panel canvas{display:block;width:auto;height:auto;max-width:100%;max-height:100%;aspect-ratio:auto;object-fit:contain;flex-shrink:1}
+.atlas-workbench .v80-texture-grid>aside{min-height:0;min-width:0;overflow:auto;border-left:1px solid #26303b;border-top:0;padding:8px;background:#10161d;font-size:11px;scrollbar-width:thin}
+.atlas-workbench aside label{flex-wrap:wrap;gap:5px}
+.atlas-workbench aside input[type=range]{min-width:0;width:100%;flex:1 1 70px}
+.atlas-workbench aside p{font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.atlas-workbench .v80-layer-actions{display:flex;flex-wrap:wrap;gap:4px}
+.atlas-workbench .v80-canvas-hint{max-width:90%;font-size:11px;pointer-events:none}
+@media(max-width:1100px){
+ .tool-page.v892-tool-page>.tool-page-grid.with-aside{grid-template-columns:minmax(0,1fr) 240px}
+ .tool-page .v821-visual.editing,.tool-page .v87-clothing-main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(120px,.38fr) minmax(0,.62fr)}
+ .tool-page .v821-texture-editor{border-left:0;border-top:1px solid #26303b}
+ .v821-summary{padding:8px}
+}
+@media(max-width:640px){
+ .tool-page.v892-tool-page>.tool-page-grid.with-aside{grid-template-columns:minmax(0,1fr) 170px}
+ .tool-page.v892-tool-page .tool-page-aside{padding:5px}
+ .tool-page-header .tool-badge,.tool-page-header .v892-tool-status-glass{display:none}
+ .atlas-workbench .v80-texture-grid{grid-template-columns:minmax(0,1fr) 125px}
+ .v821-kpis{grid-template-columns:1fr}
+ .v821-segmented{display:flex;flex-wrap:wrap}
+ .tool-page .v821-visual.editing,.tool-page .v87-clothing-main{grid-template-rows:minmax(90px,.3fr) minmax(0,.7fr)}
+}
+.atlas-inspector-details{border-bottom:1px solid #26303b;padding:12px 0}
+.atlas-inspector-details summary{cursor:pointer;font-size:11px;font-weight:600;letter-spacing:.04em;color:#aab7c5;padding:4px 0}
+.atlas-inspector-details[open] summary{margin-bottom:10px}
+.tool-page .v821-tabs button,.tool-page .v823-viewport-toolbar button{font-size:11px}
+.tool-page .v821-section-head h3{font-size:12px}
+.atlas-controls-toggle{display:none}
+@media(max-width:1100px){.tool-page .v821-segmented{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:4px}.tool-page .v821-segmented button{white-space:normal;min-height:32px}}
+@media(max-width:700px){
+ .atlas-controls-toggle{display:inline-flex;margin-left:auto;white-space:nowrap}
+ .tool-page.v892-tool-page>.tool-page-grid.with-aside{grid-template-columns:minmax(0,1fr);position:relative}
+ .tool-page.v892-tool-page .tool-page-aside{display:none}
+ .tool-page.v892-tool-page.atlas-controls-open .tool-page-aside{display:block;position:absolute;right:0;top:0;bottom:0;width:min(300px,90%);z-index:20;background:#10161d;border-left:1px solid #354151;box-shadow:-12px 0 24px #0006}
+ .atlas-workbench .v80-texture-grid{grid-template-columns:minmax(0,1fr) 155px}
+ .tool-page .v821-kpis{grid-template-columns:repeat(3,1fr)}
+}
+/* Shared sidebar controls need explicit colors, including native buttons. */
+.tool-page-aside button:not(.tool-primary){background:#161e28;color:#e4ebf3;border:1px solid #344150;border-radius:7px;padding:8px 10px;line-height:1.35}
+.tool-page-aside button:disabled{opacity:.45;cursor:not-allowed}
+.tool-page-aside button.active{background:#382820;border-color:#cc7756;color:#ffb493}
+.tool-page-aside :is(select,input[type=text],input[type=number]){background:#10161d;color:#e4ebf3;border:1px solid #344150;border-radius:6px;padding:7px;max-width:100%}
+.tool-page .v821-segmented{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:4px}
+.tool-page .v821-segmented button{white-space:normal;min-height:32px}
+.clothing-studio-module>.tool-page.v892-tool-page{height:100%;min-height:0}
+@media(max-width:700px){
+ .clothing-studio-module>.tool-page.v892-tool-page>.tool-page-header{display:flex;height:40px;min-height:40px;justify-content:flex-end}
+ .clothing-studio-module .tool-page-header>:not(.atlas-controls-toggle){display:none}
+}
