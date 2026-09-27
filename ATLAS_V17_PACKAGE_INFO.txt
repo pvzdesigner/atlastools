@@ -1,6 +1,0 @@
-ATLAS V17 COMPLETE
-Generated from the full current source tree.
-Files: 369
-Photoshop integration: removed
-Desktop executable: removed
-Current editor: browser-native Texture Editor Live

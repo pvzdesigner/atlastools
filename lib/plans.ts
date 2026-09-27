@@ -31,9 +31,6 @@ export const ATLAS_PUBLIC_PLANS = {
  * um arquivo final é exportado/baixado.
  */
 export const ATLAS_TOOL_CREDIT_COSTS = {
-  // Editor live não consome crédito para editar; cobrança continua apenas no export quando aplicável.
-  texturelive: 0,
-
   // Ferramentas básicas: 10 cr por export.
   extractor: 10,
   clothingstudio: 10,
@@ -65,7 +62,6 @@ export type AtlasCreditToolId = keyof typeof ATLAS_TOOL_CREDIT_COSTS;
 
 /** Todos os módulos podem ser abertos no FREE. O plano aumenta saldo e benefícios; os créditos continuam sendo consumidos por exportação. */
 export const ATLAS_TOOL_MIN_PLAN: Record<AtlasCreditToolId, Exclude<AtlasPlanTier, "legacy">> = {
-  texturelive: "free",
   extractor: "free",
   clothingstudio: "free",
   clothing: "free",

@@ -1,6 +1,5 @@
 /// <reference lib="webworker" />
 
-import { parseObjAsset } from "../lib/rage/obj";
 import { parseRageAsset } from "../lib/rage/parser";
 import type { ParsedAsset } from "../lib/rage/types";
 
@@ -32,7 +31,7 @@ function transferablesFor(asset: ParsedAsset) {
 scope.addEventListener("message", (event: MessageEvent<ParseRequest>) => {
   try {
     const { fileName, buffer } = event.data;
-    const asset = /\.obj$/i.test(fileName) ? parseObjAsset(fileName, new Uint8Array(buffer)) : parseRageAsset(fileName, new Uint8Array(buffer));
+    const asset = parseRageAsset(fileName, new Uint8Array(buffer));
     const response: ParseResponse = { ok: true, asset };
     scope.postMessage(response, transferablesFor(asset));
   } catch (error) {

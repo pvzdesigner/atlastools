@@ -10,13 +10,6 @@ export type VehiclePartType =
   | "boot"
   | "interior"
   | "collision"
-  | "roof"
-  | "bumper"
-  | "tire"
-  | "light"
-  | "plate"
-  | "badge"
-  | "extra"
   | "other";
 
 export type VehicleWindowSlot =

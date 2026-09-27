@@ -1,6 +1,6 @@
 {
   "name": "atlas-fivem-tools",
-  "version": "17.0.0",
+  "version": "8.27.5",
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
@@ -17,8 +17,7 @@
     "security:audit": "npm run security:scan && npm audit --omit=dev --audit-level=high",
     "prebuild": "npm run security:scan",
     "test:pedtextures": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-ped-textures.ts",
-    "test:developer": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-developer-suite.ts",
-    "test:texture-browser": "node scripts/serve-texture-tests.mjs"
+    "test:developer": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-developer-suite.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",

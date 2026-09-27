@@ -5,7 +5,7 @@ import { downloadBlobWithCredits } from "@/lib/credits/client";
 import { baseName, collectResourceEntries } from "@/lib/resource/files";
 import type { ParsedAsset } from "./types";
 
-const ACCEPTED = new Set(["ytd", "ydd", "yft", "ydr", "obj"]);
+const ACCEPTED = new Set(["ytd", "ydd", "yft", "ydr"]);
 
 export function extensionOf(name: string) {
   return name.split(".").pop()?.toLowerCase() || "";

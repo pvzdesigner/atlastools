@@ -8,7 +8,7 @@ import { LanguageSwitcher, useAtlasLanguage, type AtlasLanguage } from "./langua
 import { usePerformanceMode } from "./use-performance-mode";
 import { ClerkAccountButton } from "./clerk-auth-controls";
 import { AccountLicenseMenu, GuidesPage, PricingPage, ReviewsPage, type HubPage, type HubUser } from "./hub-pages";
-import { BorderGlow, GlassSurface, GooeyNav, SpotlightCard } from "./react-bits/compat";
+import { BorderGlow, GlassSurface, GooeyNav, ShapeBlur, SpotlightCard, TargetCursor } from "./react-bits/compat";
 
 const discordUrl = "https://discord.gg/BefrBmvtv6";
 
@@ -18,7 +18,6 @@ type IconName = "box" | "image" | "grid" | "palette" | "rotate" | "zap" | "downl
 type Tool = { id: AtlasToolId; title: string; description: string; status: "LIVE" | "BETA" | "NEW"; icon: IconName; section: Section; tags: string[]; feature?: boolean };
 
 const tools: Tool[] = [
-  { id: "texturelive", title: "Texture Editor Live", description: "Abra OBJ ou YDD, converta YDD para OBJ automaticamente, edite com layers no próprio site e veja cada mudança no preview 3D em tempo real.", status: "NEW", icon: "sparkles", section: "assets", tags: ["BROWSER", "OBJ / YDD", "LIVE"] },
   { id: "vehicle", title: "Vehicle Editor", description: "Edite materiais e peças, use UV Real ou UV Organizado, aplique arte/cor, ajuste LODs e exporte YFT/YTD reconstruídos.", status: "LIVE", icon: "car", section: "vehicles", tags: ["PARTS", "LOD", "YFT"] },
   { id: "handlinglab", title: "ATLAS Handling Lab", description: "Edite handling.meta em modo Basic ou Advanced, compare veículos, aplique presets, valide e exporte preservando entradas não alteradas.", status: "LIVE", icon: "car", section: "vehicles", tags: ["HANDLING.META", "PHYSICS", "DIFF"] },
   { id: "vehiclepack", title: "Vehicle Pack Builder", description: "Importe vários veículos, agrupe YFT/YTD/META e revise o carro selecionado antes de gerar um pack FiveM organizado.", status: "LIVE", icon: "car", section: "vehicles", tags: ["ZIP", "YFT", "YTD"] },
@@ -36,7 +35,6 @@ const tools: Tool[] = [
  ];
 
 const toolDescriptionsEn: Partial<Record<AtlasToolId, string>> = {
-  texturelive: "Open OBJ or YDD, auto-convert YDD to OBJ, edit with layers directly in the browser and preview changes live in the 3D workspace.",
   extractor: "Extract clothing UVs from YDD plus OBJ, PNG and DDS. For vehicles, use Organized UV in Vehicle Editor.",
   clothingstudio: "Catalog, textures, preview, peds and clothing pack creation in one workspace.",
   xray: "Analyze dependencies, orphan files, duplicates and removal risk inside a resource.",
@@ -58,7 +56,6 @@ const toolDescriptionsEn: Partial<Record<AtlasToolId, string>> = {
 };
 
 const toolDescriptionsEs: Partial<Record<AtlasToolId, string>> = {
-  texturelive: "Abre OBJ o YDD, convierte YDD a OBJ y edita por capas directamente en el navegador con vista 3D en vivo.",
   extractor: "Extrae UV de ropa YDD además de OBJ, PNG y DDS. Para vehículos, usa UV Organizado en Vehicle Editor.",
   clothingstudio: "Catálogo, texturas, preview, peds y creación de packs de ropa en un solo workspace.",
   xray: "Analiza dependencias, archivos huérfanos, duplicados y riesgo de eliminación dentro del resource.",
@@ -109,7 +106,7 @@ function ToolCard({ tool, planTier, onOpen, opening }: { tool: Tool; planTier: s
   const unlocked = canUseTool(planTier, tool.id);
   const unlimited = isUnlimitedTool(planTier, tool.id);
   const cost = creditCostForTool(tool.id, planTier);
-  return <SpotlightCard className="v892-tool-spotlight" spotlightColor="rgba(116, 121, 255, 0.16)">
+  return <SpotlightCard className="v892-tool-spotlight" spotlightColor="rgba(255, 104, 70, 0.16)">
     <button className={`v7-tool-card ${tool.feature ? "v74-ai-feature-card" : ""} ${unlocked ? "" : "locked"}`} onClick={() => onOpen(tool.id)} disabled={opening}>
       {tool.feature && <div className="v74-ai-card-orbit" aria-hidden><i/><i/><i/></div>}
       <div className="v7-tool-card-top"><span className="v7-tool-icon"><ToolIcon name={tool.icon}/></span><div className="v7-card-badges">{!unlocked ? <b className="v7-plan-lock"><LockKeyhole size={11}/>{minimumPlanLabel(tool.id).replace("ATLAS ", "")}+</b> : <b className="v7-credit-cost"><Coins size={11}/>{unlimited ? t("included") : cost === 0 ? t("free") : `${cost} cr/export`}</b>}<b className={`v7-status ${tool.status.toLowerCase()}`}>{tool.status}</b></div></div>
@@ -168,7 +165,7 @@ function ReferralCard() {
     try { await navigator.clipboard.writeText(link); setCopied(true); window.setTimeout(() => setCopied(false), 1800); }
     catch { setError("Não foi possível copiar automaticamente. Selecione o link manualmente."); }
   };
-  return <SpotlightCard className="v8102-referral-card" spotlightColor="rgba(116, 121, 255, 0.18)">
+  return <SpotlightCard className="v8102-referral-card" spotlightColor="rgba(255, 104, 70, 0.18)">
     <div className="v8102-referral-inner">
       <div className="v8102-referral-copy"><span><Gift size={14}/> CONVIDE E GANHE</span><h3>+10 créditos por novo usuário</h3><p>Compartilhe seu link. Quando uma conta nova entrar pela primeira vez, os 10 créditos caem na sua carteira de convites. Auto-convite e contas já ativadas não geram recompensa.</p></div>
       <div className="v8102-referral-stats"><div><Users size={15}/><strong>{summary?.invites ?? "—"}</strong><small>convites válidos</small></div><div><Coins size={15}/><strong>{summary?.earnedCredits ?? "—"}</strong><small>cr ganhos</small></div><div><Zap size={15}/><strong>{summary?.balance ?? "—"}</strong><small>cr disponíveis</small></div></div>
@@ -182,6 +179,7 @@ function ReferralCard() {
 
 function ToolsDashboard({ user, onOpen, creditError, openingTool }: { user: HubUser; onOpen: (tool: AtlasToolId) => void; creditError: string; openingTool: AtlasToolId | null }) {
   const { t, language, locale } = useAtlasLanguage();
+  const performance = usePerformanceMode();
   const localizedTools = useMemo(() => tools.map((tool) => localizeTool(tool, language)), [language]);
   const [query, setQuery] = useState("");
   const [section, setSection] = useState<"all" | Section>("all");
@@ -191,8 +189,9 @@ function ToolsDashboard({ user, onOpen, creditError, openingTool }: { user: HubU
   }, [query, section, localizedTools]);
   return <>
     <section className="v7-dashboard v892-dashboard">
+      {!performance.lite && <div className="v892-hub-shape" aria-hidden><ShapeBlur variation={0} pixelRatioProp={performance.pixelRatio} shapeSize={0.42} roundness={0.58} borderSize={0.035} circleSize={0.42} circleEdge={1}/></div>}
       <div className="v7-hero-copy"><span className="v7-eyebrow"><i/> {t("workspace")}</span><h1>{t("workspaceTitle")}</h1><p>{t("workspaceText")}</p><div className="v7-hero-chips"><span>{user.planLabel}</span><span>{creditText(user.creditsBalance, locale)}</span><span>EXPORT CREDITS</span></div>{creditError && <div className="v7-credit-error">{creditError}</div>}</div>
-      <BorderGlow className="v892-command-glow" edgeSensitivity={34} glowColor="116 121 255" backgroundColor="#0d1119" borderRadius={14} glowRadius={26} glowIntensity={0.72} coneSpread={22} colors={["#7479ff", "#9b67eb", "#c89bff"]}>
+      <BorderGlow className="v892-command-glow" edgeSensitivity={34} glowColor="11 100 64" backgroundColor="#0e1114" borderRadius={18} glowRadius={26} glowIntensity={0.72} coneSpread={22} colors={["#ff6846", "#ff8e72", "#ffd6cc"]}>
         <div className="v7-command-card"><div className="v7-command-head"><span>{t("toolFinder")}</span><b>⌘ K</b></div><div className="v7-search"><Search size={17}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder={t("searchTool")}/></div><div className="v7-command-stats"><div><strong>FOCO</strong><small>workflows integrados</small></div><div><strong>{creditText(user.creditsBalance, locale)}</strong><small>{t("totalBalance")}</small></div><div><strong>{user.packCreditsBalance.toLocaleString(locale)}</strong><small>{t("packCredits")}</small></div></div></div>
       </BorderGlow>
     </section>
@@ -218,6 +217,7 @@ export function ToolsHub({ user, onOpen, onLogout, onUnlinkLicense, creditError 
   const { t, locale } = useAtlasLanguage();
   const performance = usePerformanceMode();
   return <main className="v7-hub v74-hub v892-hub">
+    {!performance.lite && <TargetCursor targetSelector=".v892-hub button, .v892-hub a, .v892-hub summary" spinDuration={2} hideDefaultCursor={true} parallaxOn={true} cursorColor="#ff7656" cursorColorOnTarget="#ffd7cc"/>}
     <div className="v7-ambient v7-ambient-a"/><div className="v7-ambient v7-ambient-b"/><div className="v74-grid-glow"/>
     <header className="v7-topbar v74-topbar v892-topbar">
       <BrandMark/>{performance.lite ? <PageNav page={page} setPage={setPage}/> : <ReactPageNav page={page} setPage={setPage}/>}<div className="v892-mobile-page-nav"><PageNav page={page} setPage={setPage}/></div>

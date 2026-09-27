@@ -91,13 +91,6 @@ function scoreWheel(mesh: ParsedMesh, bounds: MeshBounds, vehicle: MeshBounds) {
 
 function semanticType(mesh: ParsedMesh, glassScore: number, wheelScore: number): { type: Exclude<VehiclePartType, "auto">; confidence: number; evidence: string[] } {
   const value = semanticText(mesh);
-  const detailRules: Array<[Exclude<VehiclePartType, "auto">, RegExp]> = [
-    ["tire", /(tyre|tire|pneu)/], ["plate", /(license|licence|number.?plate|placa)/],
-    ["badge", /(badge|emblem|logo)/], ["light", /(headlight|taillight|headlamp|tail.?lamp|farol)/],
-    ["roof", /(roof|teto)/], ["bumper", /(bumper|para.?choque)/], ["extra", /(?:^|[^a-z])extra[_ -]?\d*/],
-  ];
-  const detail = detailRules.find(([, pattern]) => pattern.test(value));
-  if (detail) return { type: detail[0], confidence: 88, evidence: ["nome/material específico da peça"] };
   if (glassScore >= 46) return { type: "glass", confidence: Math.min(100, glassScore), evidence: [] };
   if (wheelScore >= 48) return { type: "wheel", confidence: Math.min(100, wheelScore), evidence: [] };
   if (/(collision|bound|physics\d+_child)/.test(value)) return { type: "collision", confidence: 92, evidence: ["drawable física/collision"] };
@@ -120,8 +113,8 @@ function windowSlot(mesh: ParsedMesh, bounds: MeshBounds, vehicle: MeshBounds): 
   if (/(window[_ -]?rr|door[_ -]?pside[_ -]?r|rear[_ -]?right|right[_ -]?rear|passenger.*rear)/.test(value)) return "rear_right";
   if (/(window[_ -]?lm|middle[_ -]?left|mid[_ -]?left|quarter[_ -]?left)/.test(value)) return "middle_left";
   if (/(window[_ -]?rm|middle[_ -]?right|mid[_ -]?right|quarter[_ -]?right)/.test(value)) return "middle_right";
-  if (/(windscreen[_ -]?r|windshield[_ -]?r|rear.*(windscreen|windshield|screen)|backlight)/.test(value) && !/(left|right|_lr|_rr)/.test(value)) return "windshield_rear";
   if (/(windscreen[_ -]?[f]?|windshield[_ -]?[f]?|front.*(windscreen|windshield|screen)|windscreen_f)/.test(value) && !/(left|right|_lf|_rf)/.test(value)) return "windshield_front";
+  if (/(windscreen[_ -]?r|windshield[_ -]?r|rear.*(windscreen|windshield|screen)|backlight)/.test(value) && !/(left|right|_lr|_rr)/.test(value)) return "windshield_rear";
   const left = /(_l\b|left|_lf|_lr|window_l|door_l)/.test(value) || (!/(_r\b|right|_rf|_rr|window_r|door_r)/.test(value) && bounds.center[0] < vehicle.center[0]);
   const front = /(_f\b|front|_lf|_rf)/.test(value) || (!/(_r\b|rear|back|_lr|_rr)/.test(value) && bounds.center[1] >= vehicle.center[1]);
   const middle = /(middle|mid|quarter|extra)/.test(value);
@@ -275,7 +268,7 @@ export function analyzeVehicleMeshes(meshes: ParsedMesh[], manual: ReadonlyMap<s
       const slot = windowSlot(mesh, bounds, vehicleBounds);
       windows.push({ meshId: mesh.id, label: WINDOW_SLOT_LABELS[slot], slot, gtaWindowIndex: WINDOW_INDEX_BY_SLOT[slot], confidence: Math.max(confidence, glass.score), bounds });
     }
-    if (effectiveType === "wheel" || effectiveType === "tire") {
+    if (effectiveType === "wheel") {
       const slot = wheelSlot(bounds, vehicleBounds);
       const dimensions = [...bounds.size].sort((a, b) => a - b);
       wheels.push({ meshId: mesh.id, label: mesh.name || `Roda ${slot}`, slot, confidence: Math.max(confidence, wheel.score), radius: dimensions[2] / 2, width: dimensions[0], bounds });
