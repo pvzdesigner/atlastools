@@ -1,0 +1,13 @@
+ATLAS FiveM Tools — Landing Refresh
+
+Escopo desta atualização:
+- landing page somente; ferramentas internas e lógica do Vehicle Editor não foram alteradas;
+- removido o texto WebGL/Warp do hero, que podia sobrepor e deformar a tipografia;
+- landing usa Geist/Geist Mono do próprio projeto, com font-synthesis desativado;
+- hero reorganizado e preview visual realista do workspace adicionado;
+- cards antigos/caixas vazias foram substituídos por previews específicos de funções reais;
+- funções destacadas: blindagem de veículos, extrator UV Map, conversor DLC, YDD -> OBJ, catálogo de roupas e troca de texturas;
+- seção de workflow simplificada;
+- cards dos planos deixaram de usar accordion/details e agora ficam estáveis/legíveis;
+- responsividade refeita para desktop, tablet e mobile;
+- identidade preta + laranja do ATLAS preservada.
