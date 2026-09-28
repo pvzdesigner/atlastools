@@ -1,0 +1,40 @@
+ATLAS FiveM Tools v8.28.0 — Texture Studio + Siren Studio + File Library
+
+TEXTURE STUDIO
+- Novo layout inspirado no fluxo de ferramentas profissionais, mantendo identidade ATLAS preto/laranja.
+- Lista lateral de todos os slots/texturas do YTD com miniatura, formato e resolução.
+- Cada slot pode receber uma textura diferente e ser restaurado individualmente.
+- Canvas central mostra textura real + UV real do asset; modos Textura+UV, Textura e UV.
+- Comparação original/alterada antes da exportação.
+- Preview 3D compacto no topo da lateral, com botão para ampliar.
+- Preview suporta YFT, YDD e OBJ. OBJ/MTL + imagens podem ser usados como modelo de referência.
+- Exportação continua reconstruindo o YTD e reabrindo o resultado no parser ATLAS para validação.
+- Estado do editor, arquivos-base, slot selecionado e múltiplas substituições são recuperados após F5 quando couberem no limite local de recuperação.
+
+SIREN STUDIO
+- Editor de carcols.meta com 4 luzes e sequencer de 32 etapas.
+- Cor, direção, múltiplos, grupo, intensidade e escala por luz.
+- Presets Alternado, Duplo, Varredura, Dividido e Fixo.
+- Reprodução visual do sequencer e preview do YFT/YTD do veículo.
+- Importação de carcols.meta/XML existente e exportação de carcols.meta.
+- Configuração do sequencer persiste localmente por até 7 dias.
+
+BIBLIOTECA DE ARQUIVOS
+- Nova Biblioteca de Arquivos baseada em IndexedDB do navegador.
+- Uploads de workflows RAGE e modelos web são salvos automaticamente quando possível.
+- Pesquisa, filtros, reabrir, baixar cópia e excluir.
+- Visual em grid na biblioteca completa e modo compacto dentro dos editores.
+- Mostra estimativa de uso/quota do armazenamento do navegador.
+- Arquivos ficam locais neste navegador; não são sincronizados entre dispositivos/contas.
+- Arquivo individual limitado a 220 MB para evitar lotar silenciosamente a quota local.
+
+RECOVERY / F5
+- Rotas de ferramentas já persistem e voltam para a ferramenta aberta.
+- Texture Studio recupera source files, múltiplas substituições, slot selecionado e preferências de visualização.
+- Siren Studio recupera asset de preview e configuração.
+- Recuperação pesada de arquivos continua com janela de 12 horas e limite de 180 MB por bundle.
+
+VALIDAÇÃO DESTA ENTREGA
+- Transpilação sintática TypeScript/TSX dos 10 arquivos principais alterados: OK.
+- ATLAS security scan: OK, nenhum segredo versionado detectado.
+- Não foi afirmado next build completo: a instalação completa de dependências não estava disponível neste ambiente.

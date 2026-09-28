@@ -2,17 +2,19 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowLeft, Coins, LoaderCircle } from "lucide-react";
+import { ArrowLeft, Coins } from "lucide-react";
 import type { StageTab } from "./asset-studio";
 import { ExperienceIntro } from "./experience-intro";
 import { ToolsHub, type AtlasToolId } from "./tools-hub";
 import { ClerkAccountButton } from "./clerk-auth-controls";
 import { LanguageSwitcher, useAtlasLanguage } from "./language-provider";
 import { LEGACY_CLOTHING_TOOL_MODULE, normalizeClothingStudioModule, type ClothingStudioModule } from "@/lib/clothing-studio";
+import { ATLAS_TOOL_CREDIT_COSTS } from "@/lib/plans";
+import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
 
 function ToolLoading() {
   const { t } = useAtlasLanguage();
-  return <div className="clean-tool-center" role="status" aria-live="polite"><LoaderCircle className="spin" size={24}/><p>{t("loadingEditor")}</p></div>;
+  return <div className="clean-tool-center atlas-thought-loading" role="status" aria-live="polite"><ThoughtLine working label={t("loadingEditor")} steps={["Abrindo módulo", "Restaurando sessão", "Preparando preview"]} fontSize={13} breathPeriod={1.6} breathDepth={0.45} showTimer/></div>;
 }
 
 const AssetStudio = dynamic(() => import("./asset-studio").then(module => module.AssetStudio), { ssr: false, loading: ToolLoading });
@@ -30,6 +32,8 @@ const HandlingLab = dynamic(() => import("./handling-lab").then(module => module
 const ClothingStudio = dynamic(() => import("./clothing-studio").then(module => module.ClothingStudio), { ssr: false, loading: ToolLoading });
 const VehicleWorkshop = dynamic(() => import("./vehicle-workshop").then(module => module.VehicleWorkshop), { ssr: false, loading: ToolLoading });
 const TattooCreator = dynamic(() => import("./tattoo-creator").then(module => module.TattooCreator), { ssr: false, loading: ToolLoading });
+const SirenStudio = dynamic(() => import("./siren-studio").then(module => module.SirenStudio), { ssr: false, loading: ToolLoading });
+const AssetLibraryTool = dynamic(() => import("./uploaded-file-library").then(module => module.AssetLibraryTool), { ssr: false, loading: ToolLoading });
 
 export type AtlasAccessUser = {
   username: string;
@@ -59,6 +63,7 @@ export function AtlasWorkspace({ accessUser, clerkEnabled = true, initialTool = 
   const legacyModule = initialTool ? LEGACY_CLOTHING_TOOL_MODULE[initialTool] : undefined;
   const normalizedInitialTool = legacyModule ? "clothingstudio" : initialTool;
   const [tool, setTool] = useState<AtlasToolId | null>(normalizedInitialTool);
+  const [sessionRestored, setSessionRestored] = useState(Boolean(normalizedInitialTool));
   const [clothingModule] = useState<ClothingStudioModule>(() => normalizeClothingStudioModule(legacyModule || initialClothingModule));
   const [creditsBalance, setCreditsBalance] = useState(accessUser.creditsBalance);
   const [planCreditsBalance, setPlanCreditsBalance] = useState(accessUser.planCreditsBalance);
@@ -70,7 +75,10 @@ export function AtlasWorkspace({ accessUser, clerkEnabled = true, initialTool = 
   const back = () => {
     setTool(null);
     setCreditError("");
-    if (typeof window !== "undefined" && window.location.pathname !== "/") window.history.replaceState(null, "", "/");
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("atlas:workspace-route:v1");
+      window.history.replaceState(null, "", "/");
+    }
   };
   const logout = async () => { try { await fetch("/api/auth/logout", { method: "POST" }); } finally { window.location.reload(); } };
   const unlinkLicense = async () => {
@@ -80,6 +88,44 @@ export function AtlasWorkspace({ accessUser, clerkEnabled = true, initialTool = 
     if (!response.ok) throw new Error(result.error || "Não foi possível sair da licença.");
     window.location.reload();
   };
+
+  useEffect(() => {
+    if (normalizedInitialTool) {
+      setSessionRestored(true);
+      return;
+    }
+    try {
+      const routeTool = new URL(window.location.href).searchParams.get("tool");
+      if (routeTool && Object.prototype.hasOwnProperty.call(ATLAS_TOOL_CREDIT_COSTS, routeTool)) {
+        const restored = routeTool as AtlasToolId;
+        setTool(LEGACY_CLOTHING_TOOL_MODULE[restored] ? "clothingstudio" : restored);
+      } else {
+        const raw = window.localStorage.getItem("atlas:workspace-route:v1");
+        if (raw) {
+          const saved = JSON.parse(raw) as { tool?: string; updatedAt?: number };
+          const fresh = typeof saved.updatedAt === "number" && Date.now() - saved.updatedAt < 12 * 60 * 60 * 1000;
+          if (fresh && saved.tool && Object.prototype.hasOwnProperty.call(ATLAS_TOOL_CREDIT_COSTS, saved.tool)) {
+            const restored = saved.tool as AtlasToolId;
+            setTool(LEGACY_CLOTHING_TOOL_MODULE[restored] ? "clothingstudio" : restored);
+          } else {
+            window.localStorage.removeItem("atlas:workspace-route:v1");
+          }
+        }
+      }
+    } catch {
+      window.localStorage.removeItem("atlas:workspace-route:v1");
+    } finally {
+      setSessionRestored(true);
+    }
+  }, [normalizedInitialTool]);
+
+  useEffect(() => {
+    if (!sessionRestored || !tool) return;
+    window.localStorage.setItem("atlas:workspace-route:v1", JSON.stringify({ tool, updatedAt: Date.now() }));
+    const url = new URL(window.location.href);
+    url.searchParams.set("tool", tool);
+    window.history.replaceState(null, "", `${url.pathname}?${url.searchParams.toString()}${url.hash}`);
+  }, [tool, sessionRestored]);
 
   useEffect(() => {
     if (tool) document.documentElement.dataset.atlasTool = tool;
@@ -127,11 +173,14 @@ export function AtlasWorkspace({ accessUser, clerkEnabled = true, initialTool = 
   };
 
   let content;
-  if (!tool) content = <ToolsHub user={user} onOpen={openTool} onLogout={logout} onUnlinkLicense={unlinkLicense} creditError={creditError} openingTool={openingTool} clerkEnabled={clerkEnabled}/>;
+  if (!sessionRestored) content = <ToolLoading/>;
+  else if (!tool) content = <ToolsHub user={user} onOpen={openTool} onLogout={logout} onUnlinkLicense={unlinkLicense} creditError={creditError} openingTool={openingTool} clerkEnabled={clerkEnabled}/>;
   else if (tool === "xray") content = <ResourceXray onBack={back}/>;
   else if (tool === "vehicle" || tool === "armor") content = <VehicleWorkshop onBack={back}/>;
   else if (tool === "weapons") content = <WeaponStudio onBack={back}/>;
   else if (tool === "handlinglab") content = <HandlingLab onBack={back}/>;
+  else if (tool === "sirens") content = <SirenStudio onBack={back}/>;
+  else if (tool === "files") content = <AssetLibraryTool onBack={back}/>;
   else if (tool === "addon") content = <AddonImporter onBack={back}/>;
   else if (tool === "doctor") content = <ResourceDoctor onBack={back}/>;
   else if (tool === "builder") content = <ResourceBuilder onBack={back}/>;

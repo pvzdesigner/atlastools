@@ -1,0 +1,37 @@
+ATLAS FiveM Tools v8.27.6
+REAL PREVIEWS + REACT BITS + SESSION RECOVERY
+
+LANDING PAGE
+- Hero usa o YFT real public/demo/pd_chavosv6.yft com o YTD real conectado.
+- Card de blindagem também mostra o YFT real em preview 3D.
+- UV Map usa um UV real gerado do OBJ obj-006-blusa-m.obj.
+- YDD -> OBJ usa uma peça real do catálogo.
+- Catálogo mostra thumbnails reais das peças OBJ/YDD existentes no projeto.
+- Nova demonstração de troca de textura usa o OBJ real do catálogo e permite alternar 3 texturas em tempo real.
+- A demo de textura não possui export/download: é apenas demonstração comercial para o lead.
+
+REACT BITS / UI
+- GradualBlur: usado nos previews e superfícies com scroll/viewport.
+- ClickSpark: feedback de clique na landing.
+- CurvedInput: finder de ferramentas na landing.
+- MagicBento: apresentação interativa de recursos.
+- PillNav: navegação principal; adaptado para Next.js/anchors para não adicionar react-router-dom ao App Router.
+- ThoughtLine: carregamento de módulos, YFT, YDD, OBJ, catálogo, Asset Extractor e Texture Replacer.
+- ShapeWaves: background interativo e discreto da landing.
+
+Observação técnica React Bits:
+Os registries oficiais foram usados como referência. GradualBlur/MagicBento já existiam na base. O PillNav foi adaptado ao roteamento Next.js. Os componentes novos foram mantidos locais em components/react-bits para não introduzir um segundo sistema de roteamento ou dependências desnecessárias.
+
+RECUPERAÇÃO APÓS F5 / RELOAD
+- A ferramenta aberta é salva em localStorage e também espelhada em ?tool= na URL.
+- Ao atualizar a página, o workspace restaura a ferramenta em vez de voltar ao hub/home.
+- Vehicle Editor salva os arquivos de origem no IndexedDB e reabre o veículo automaticamente após F5; o autosave existente recupera ajustes do projeto.
+- Texture Replacer salva o asset e a imagem de substituição no IndexedDB e tenta recuperar ambos após F5.
+- Asset Extractor salva o último conjunto de arquivos e restaura YDD/YFT/YDR/YTD/ZIP após F5.
+- Clothing Studio salva o submódulo aberto (catálogo/pack/export).
+- Persistência de arquivos usa limite de 180 MB e expira em 12 horas para evitar encher o armazenamento do navegador.
+
+VALIDAÇÃO
+- Transpilação sintática feita nos arquivos TS/TSX/JSX alterados: OK.
+- npm run security:scan: OK, sem secrets commitados.
+- O build completo não foi executado porque npm ci excedeu o tempo disponível neste ambiente e deixou apenas uma instalação parcial; a pasta node_modules parcial foi removida do ZIP final.

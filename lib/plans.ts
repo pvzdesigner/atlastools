@@ -32,6 +32,8 @@ export const ATLAS_PUBLIC_PLANS = {
  */
 export const ATLAS_TOOL_CREDIT_COSTS = {
   // Ferramentas básicas: 10 cr por export.
+  files: 0,
+  sirens: 10,
   extractor: 10,
   clothingstudio: 10,
   clothing: 10,
@@ -63,6 +65,8 @@ export type AtlasCreditToolId = keyof typeof ATLAS_TOOL_CREDIT_COSTS;
 
 /** Todos os módulos podem ser abertos no FREE. O plano aumenta saldo e benefícios; os créditos continuam sendo consumidos por exportação. */
 export const ATLAS_TOOL_MIN_PLAN: Record<AtlasCreditToolId, Exclude<AtlasPlanTier, "legacy">> = {
+  files: "free",
+  sirens: "free",
   extractor: "free",
   clothingstudio: "free",
   clothing: "free",

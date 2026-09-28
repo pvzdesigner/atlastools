@@ -5,7 +5,7 @@ import NextImage from "next/image";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
-import { Box, ChevronLeft, ChevronRight, Download, Eye, FileBox, LoaderCircle, Palette, Rotate3D, Search, Shirt } from "lucide-react";
+import { Box, ChevronLeft, ChevronRight, Download, Eye, FileBox, Palette, Rotate3D, Search, Shirt } from "lucide-react";
 import { CLOTHING_CATALOG, type ClothingCatalogItem } from "@/lib/clothing-catalog-data";
 import { detectClothingGender } from "@/lib/native-catalog";
 import { parseUploads } from "@/lib/rage/client";
@@ -15,6 +15,7 @@ import { sanitizeClothingMeshForPreview } from "@/lib/rage/preview-geometry";
 import { ModelPreview } from "./model-preview";
 import { ToolShell } from "./tool-shell";
 import { CircularGallery } from "./react-bits/compat";
+import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
 
 const PAGE_SIZE = 18;
 const ORBITRON = "https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap";
@@ -51,8 +52,10 @@ function orientCatalogObj(object: THREE.Object3D, category: string) {
 function ObjPreview({ item }: { item: ClothingCatalogItem }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     const root = rootRef.current; if (!root) return;
+    setLoading(true); setError("");
     let cancelled=false, frame=0, renderer:THREE.WebGLRenderer|null=null, controls:OrbitControls|null=null, object:THREE.Object3D|null=null, observer:ResizeObserver|null=null;
     void (async()=>{
       try {
@@ -67,11 +70,12 @@ function ObjPreview({ item }: { item: ClothingCatalogItem }) {
         const grid=new THREE.GridHelper(span*3,12,0x344047,0x20282e);grid.position.y=-size.y*.52;scene.add(grid);
         const resize=()=>{if(!renderer)return;const r=root.getBoundingClientRect();if(!r.width||!r.height)return;renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();};observer=new ResizeObserver(resize);observer.observe(root);resize();
         const render=()=>{if(!renderer||!controls)return;controls.update();renderer.render(scene,camera);frame=requestAnimationFrame(render);};render();
-      } catch(e){setError(e instanceof Error?e.message:"Falha ao abrir OBJ.");}
+        if(!cancelled)setLoading(false);
+      } catch(e){if(!cancelled){setError(e instanceof Error?e.message:"Falha ao abrir OBJ.");setLoading(false);}}
     })();
     return()=>{cancelled=true;cancelAnimationFrame(frame);observer?.disconnect();controls?.dispose();object?.traverse(node=>{if(node instanceof THREE.Mesh){node.geometry.dispose();const mats=Array.isArray(node.material)?node.material:[node.material];mats.forEach(m=>m.dispose());}});renderer?.dispose();renderer?.domElement.remove();};
   },[item]);
-  return <div className="v8122-live-preview" ref={rootRef}>{error&&<span className="v8122-preview-error">{error}</span>}</div>;
+  return <div className="v8122-live-preview" ref={rootRef}>{loading&&<div className="v8122-preview-state"><ThoughtLine working label="Carregando OBJ…" steps={["Lendo vértices", "Preparando material", "Montando preview"]} fontSize={12} showTimer/></div>}{error&&<span className="v8122-preview-error">{error}</span>}</div>;
 }
 
 type CatalogAssetMetadata = { meshes: number; materials: number; textureReferences: number };
@@ -79,7 +83,7 @@ type CatalogAssetMetadata = { meshes: number; materials: number; textureReferenc
 function YddPreview({ item, onMetadata, onMeshes }: { item: ClothingCatalogItem; onMetadata?: (metadata: CatalogAssetMetadata) => void; onMeshes?: (meshes: ParsedMesh[]) => void }) {
   const [meshes,setMeshes]=useState<ParsedMesh[]>([]);const[loading,setLoading]=useState(true);const[error,setError]=useState("");
   useEffect(()=>{let cancelled=false;setLoading(true);setError("");setMeshes([]);onMeshes?.([]);void(async()=>{try{const response=await fetch(item.assetUrl,{cache:"force-cache"});if(!response.ok)throw new Error("YDD não encontrado.");const file=new File([await response.blob()],item.originalName,{type:"application/octet-stream"});const parsed=await parseUploads([file]);if(cancelled)return;const sourceMeshes=parsed.assets.flatMap(a=>a.drawables.flatMap(d=>d.meshes)).filter(m=>m.lod===0);const next=sourceMeshes.map(sanitizeClothingMeshForPreview).filter(m=>m.indices.length>=3);if(!next.length)throw new Error(parsed.errors[0]||"YDD sem malha LOD0.");setMeshes(next);onMeshes?.(next);const materials=new Set(sourceMeshes.map(mesh=>mesh.materialName).filter(Boolean));const textureReferences=new Set(sourceMeshes.flatMap(mesh=>[mesh.textureName,...(mesh.textureNames||[])].filter((name):name is string=>Boolean(name))));onMetadata?.({meshes:next.length,materials:materials.size,textureReferences:textureReferences.size});}catch(e){if(!cancelled)setError(e instanceof Error?e.message:"Falha ao abrir YDD.");}finally{if(!cancelled)setLoading(false);}})();return()=>{cancelled=true;};},[item,onMetadata,onMeshes]);
-  if(loading)return <div className="v8122-preview-state"><LoaderCircle className="spin" size={20}/><span>Carregando YDD…</span></div>;
+  if(loading)return <div className="v8122-preview-state"><ThoughtLine working label="Carregando YDD…" steps={["Lendo drawable", "Extraindo malhas", "Montando preview"]} fontSize={12} showTimer/></div>;
   if(error)return <div className="v8122-preview-state error"><FileBox size={20}/><span>{error}</span></div>;
   return <div className="v8122-live-preview"><ModelPreview meshes={meshes} textures={[]} framing="ped" neutral showGrid selectionTint={false}/></div>;
 }

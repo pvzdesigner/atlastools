@@ -39,6 +39,8 @@ import { LOD_LABELS } from "@/lib/rage/types";
 import { canvasToBlob, drawUvMap, meshHasUsableUv } from "@/lib/rage/uv";
 import { BrandMark } from "./brand-mark";
 import { LanguageSwitcher, useAtlasLanguage } from "./language-provider";
+import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
+import { clearWorkspaceFiles, loadWorkspaceFiles, saveWorkspaceFiles } from "@/lib/browser/session-files";
 
 export type StageTab = "uv" | "model" | "design" | "texture";
 type FileEntry = { name: string; size: number; kind: string; state: "ready" | "error"; error?: string };
@@ -174,6 +176,7 @@ export function AssetStudio({ accessUser, initialTab = "uv" }: { accessUser: { u
   const { t } = useAtlasLanguage();
   const inputRef = useRef<HTMLInputElement>(null);
   const uvCanvasRef = useRef<HTMLCanvasElement>(null);
+  const recoveryAttemptedRef = useRef(false);
   const [assets, setAssets] = useState<ParsedAsset[]>([]);
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [processing, setProcessing] = useState(false);
@@ -322,6 +325,7 @@ export function AssetStudio({ accessUser, initialTab = "uv" }: { accessUser: { u
 
     setNotice("");
     setProcessing(true);
+    void saveWorkspaceFiles("asset-studio", initial).catch(() => undefined);
 
     const expanded: File[] = [];
     const archiveRows: FileEntry[] = [];
@@ -454,6 +458,16 @@ export function AssetStudio({ accessUser, initialTab = "uv" }: { accessUser: { u
     setProcessing(false);
   }, []);
 
+  useEffect(() => {
+    if (recoveryAttemptedRef.current) return;
+    recoveryAttemptedRef.current = true;
+    void loadWorkspaceFiles("asset-studio").then((restored) => {
+      if (!restored.length) return;
+      setNotice("Restaurando o asset aberto antes do F5…");
+      return addFiles(restored);
+    }).catch(() => undefined);
+  }, [addFiles]);
+
   const clearWorkspace = () => {
     setAssets([]);
     setFiles([]);
@@ -461,6 +475,7 @@ export function AssetStudio({ accessUser, initialTab = "uv" }: { accessUser: { u
     setSelectedTexture("");
     setUvFilter("__auto__");
     setNotice("");
+    void clearWorkspaceFiles("asset-studio").catch(() => undefined);
   };
 
   const logout = async () => {
@@ -617,9 +632,7 @@ export function AssetStudio({ accessUser, initialTab = "uv" }: { accessUser: { u
                 addFiles(event.dataTransfer.files);
               }}
             >
-              {processing ? <LoaderCircle className="spin" size={25} /> : <UploadCloud size={25} />}
-              <strong>{processing ? "Lendo estrutura RAGE…" : "Solte os arquivos aqui"}</strong>
-              <small>.ZIP · .YDD · .YFT · .YDR · .YTD</small>
+              {processing ? <ThoughtLine working label="Lendo asset…" steps={["Identificando YDD/YFT/YDR", "Lendo texturas YTD", "Montando UV e preview"]} fontSize={12} showTimer/> : <><UploadCloud size={25} /><strong>Solte os arquivos aqui</strong><small>.ZIP · .YDD · .YFT · .YDR · .YTD</small></>}
             </button>
             {notice && <div className="inline-notice"><CircleHelp size={14} /> {notice}</div>}
             <div className="file-list">

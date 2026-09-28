@@ -3,6 +3,7 @@
 import { downloadBlobWithCredits } from "@/lib/credits/client";
 
 import { baseName, collectResourceEntries } from "@/lib/resource/files";
+import { saveUploadedFiles } from "@/lib/browser/upload-library";
 import type { ParsedAsset } from "./types";
 
 const ACCEPTED = new Set(["ytd", "ydd", "yft", "ydr"]);
@@ -79,6 +80,7 @@ export async function expandRageUploads(files: File[]) {
 }
 
 export async function parseUploads(files: File[]) {
+  void saveUploadedFiles(files, "workspace").catch(() => undefined);
   const expanded = await expandRageUploads(files);
   const outcomes: Array<{ asset?: ParsedAsset; error?: string }> = new Array(expanded.length);
   let cursor = 0;

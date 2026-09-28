@@ -3,6 +3,7 @@ import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
+import { saveUploadedFiles } from "@/lib/browser/upload-library";
 
 export type BrowserModelKind = "obj" | "fbx" | "glb" | "gltf";
 export type BrowserModelStats = {
@@ -93,6 +94,7 @@ function centerAndGround(object: THREE.Object3D) {
 }
 
 export async function loadBrowserModel(files: File[]): Promise<BrowserLoadedModel> {
+  void saveUploadedFiles(files, "model").catch(() => undefined);
   const primary = files.find((file) => ["glb", "gltf", "fbx", "obj"].includes(fileExt(file.name)));
   if (!primary) throw new Error("Envie OBJ, FBX, GLB ou GLTF. Para OBJ/GLTF, envie também MTL/BIN/texturas quando existirem.");
   const kind = fileExt(primary.name) as BrowserModelKind;

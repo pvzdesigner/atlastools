@@ -14,6 +14,8 @@ import { meshTextureCandidates, preferredTextureForMeshes, textureKey, textureTa
 import { ModelPreview, type ModelPreviewCameraMemory, type ModelPreviewCommand, type ModelPreviewPick, type ViewportQuality } from "./model-preview";
 import { TextureWorkbench, type TextureWorkbenchHandle } from "./texture-workbench";
 import { ToolShell } from "./tool-shell";
+import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
+import { loadWorkspaceFiles, saveWorkspaceFiles } from "@/lib/browser/session-files";
 import {
   ARMOR_PRESETS,
   DEFAULT_RUNTIME_PROPERTIES,
@@ -644,6 +646,7 @@ function sanitizeAtlasGeneratedScriptsFromManifest(manifest: string) {
 }
 export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const recoveryAttemptedRef = useRef(false);
   const cameraMemoryRef = useRef<ModelPreviewCameraMemory | null>(null);
   const artworkRef = useRef<HTMLInputElement>(null);
   const replaceTextureRef = useRef<HTMLInputElement>(null);
@@ -1153,7 +1156,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
       historyRef.current.clear();
       cameraMemoryRef.current = null;
       setHistoryRevision((value) => value + 1);
-      setAssets(normalizedAssets); setEntries(resEntries); setSourceFiles(incoming); setHidden(new Set()); setIslandMarks(new Map()); setGlassTarget(null); setGlassCollisionId(123); setSelectedPart(defaultPart?.id || null); setSelectedParts(new Set(defaultPart ? [defaultPart.id] : [])); setDisabledLods(new Set()); setTextureCap(0); setRights(false); setTab("inspect"); setUvMode("part"); setIsolatePart(false); setIsolateArmorSelection(false); setArmorSelection(new Set()); setManualGlassBindings(new Map()); setManualGlassMode(false); setManualGlassChildKey(""); setTireSelection(new Set());
+      setAssets(normalizedAssets); setEntries(resEntries); setSourceFiles(incoming); void saveWorkspaceFiles("vehicle", incoming).catch(() => undefined); setHidden(new Set()); setIslandMarks(new Map()); setGlassTarget(null); setGlassCollisionId(123); setSelectedPart(defaultPart?.id || null); setSelectedParts(new Set(defaultPart ? [defaultPart.id] : [])); setDisabledLods(new Set()); setTextureCap(0); setRights(false); setTab("inspect"); setUvMode("part"); setIsolatePart(false); setIsolateArmorSelection(false); setArmorSelection(new Set()); setManualGlassBindings(new Map()); setManualGlassMode(false); setManualGlassChildKey(""); setTireSelection(new Set());
       setManualClassifications(new Map(Object.entries(restoredProject?.manualClassifications || {}).filter(([id]) => validMeshIds.has(id))));
       setHidden(new Set((restoredProject?.removals?.hidden || []).filter((id) => validMeshIds.has(id))));
       setIslandMarks(new Map((restoredProject?.removals?.islands || []).filter((mark) => validMeshIds.has(mark.meshId)).map((mark) => [mark.key, mark] as const)));
@@ -1217,6 +1220,16 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
     } catch (error) { setNotice(error instanceof Error ? error.message : "Falha ao abrir veículo."); setAssets([]); setEntries([]); setSourceFiles([]); }
     finally { setLoading(false); }
   }, []);
+
+  useEffect(() => {
+    if (recoveryAttemptedRef.current) return;
+    recoveryAttemptedRef.current = true;
+    void loadWorkspaceFiles("vehicle").then((files) => {
+      if (!files.length) return;
+      setNotice("Restaurando o veículo aberto antes do F5…");
+      return load(files);
+    }).catch(() => undefined);
+  }, [load]);
 
   const selectPart = (id: string, pick?: ModelPreviewPick) => {
     const mesh = meshes.find((item) => item.id === id);
@@ -2288,7 +2301,7 @@ export function VehicleWorkshop({ onBack }: { onBack: () => void }) {
     <input ref={artworkRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) workbenchRef.current?.importImage(file); event.currentTarget.value = ""; }}/>
     <input ref={replaceTextureRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file && uvMode === "raw") workbenchRef.current?.replaceBaseImage(file); event.currentTarget.value = ""; }}/>
     <input ref={projectInputRef} hidden type="file" accept=".json,.atlas-vehicle.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importProjectFile(file); event.currentTarget.value = ""; }}/>
-    {!meshes.length ? <button className="tool-drop-large" onClick={() => inputRef.current?.click()}>{loading ? <LoaderCircle className="spin" size={28}/> : <CarFront size={28}/>}<strong>{loading ? "Lendo veículo…" : "Carregue um veículo"}</strong><span>ZIP addon ou YFT + YTD + metas</span><b>{notice}</b></button> : <div className="v821-workspace">
+    {!meshes.length ? <button className="tool-drop-large" onClick={() => inputRef.current?.click()} disabled={loading}>{loading ? <ThoughtLine working label="Lendo veículo…" steps={["Identificando YFT principal", "Lendo YTD e metas", "Montando preview 3D"]} fontSize={12} showTimer/> : <><CarFront size={28}/><strong>Carregue um veículo</strong><span>ZIP addon ou YFT + YTD + metas</span><b>{notice}</b></>}</button> : <div className="v821-workspace">
       <header className="v821-tabs">
         <nav><button className={tab === "inspect" ? "active" : ""} onClick={() => switchTab("inspect")}><Boxes size={14}/> Estrutura</button><button className={tab === "parts" ? "active" : ""} onClick={() => switchTab("parts")}><Trash2 size={14}/> Remover</button><button className={tab === "armor" ? "active" : ""} onClick={() => switchTab("armor")}><Shield size={14}/> Blindagem</button><button className={tab === "optimise" ? "active" : ""} onClick={() => switchTab("optimise")}><SlidersHorizontal size={14}/> Otimizar</button><button className={tab === "export" ? "active" : ""} onClick={() => switchTab("export")}><Archive size={14}/> Exportar</button></nav>
         <div className="v821-tabs-right"><span>{name}</span></div>

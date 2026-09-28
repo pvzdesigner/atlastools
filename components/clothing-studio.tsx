@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowLeft, Boxes, Download, FileArchive, Image, LoaderCircle, Shirt } from "lucide-react";
+import { ArrowLeft, Boxes, Download, FileArchive, Image, Shirt } from "lucide-react";
 import { normalizeClothingStudioModule, type ClothingStudioModule } from "@/lib/clothing-studio";
 import { BrandMark } from "./brand-mark";
 import { ToolShell } from "./tool-shell";
+import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
 
 function ModuleLoading() {
-  return <div className="clothing-studio-loading" role="status"><LoaderCircle className="spin" size={24}/><span>Carregando módulo…</span></div>;
+  return <div className="clothing-studio-loading atlas-thought-loading" role="status"><ThoughtLine working label="Carregando roupas…" steps={["Abrindo catálogo", "Preparando OBJ/YDD", "Montando preview"]} fontSize={12} showTimer/></div>;
 }
 
 const ClothingCatalog = dynamic(() => import("./clothing-catalog").then((module) => module.ClothingCatalog), { ssr: false, loading: ModuleLoading });
@@ -40,7 +41,20 @@ function ExportOverview({ onBack, onNavigate }: { onBack: () => void; onNavigate
 
 export function ClothingStudio({ initialModule = "catalog", onBack }: { initialModule?: ClothingStudioModule | string; onBack: () => void }) {
   const initial = normalizeClothingStudioModule(initialModule);
-  const [activeModule, setActiveModule] = useState<ClothingStudioModule>(initial === "texture" || initial === "files" || initial === "ped" ? "catalog" : initial);
+  const [activeModule, setActiveModule] = useState<ClothingStudioModule>(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("atlas:clothing-module:v1");
+      if (saved) {
+        const restored = normalizeClothingStudioModule(saved);
+        if (restored !== "texture" && restored !== "files" && restored !== "ped") return restored;
+      }
+    }
+    return initial === "texture" || initial === "files" || initial === "ped" ? "catalog" : initial;
+  });
+
+  useEffect(() => {
+    window.localStorage.setItem("atlas:clothing-module:v1", activeModule);
+  }, [activeModule]);
 
   const navigate = (module: ClothingStudioModule) => {
     const safeModule = module === "texture" || module === "files" || module === "ped" ? "catalog" : module;

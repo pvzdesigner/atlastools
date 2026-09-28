@@ -22,6 +22,13 @@ import { ATLAS_CREDIT_PACKS, ATLAS_PLAN_TIERS, ATLAS_PUBLIC_PLANS, planDurationL
 import { BrandMark } from "./brand-mark";
 import { ClerkAccountButton, ClerkGoogleSignIn } from "./clerk-auth-controls";
 import { LanguageSwitcher, useAtlasLanguage } from "./language-provider";
+import ClickSpark from "./react-bits/ClickSpark/ClickSpark";
+import GradualBlur from "./react-bits/GradualBlur/GradualBlur";
+import MagicBento from "./react-bits/MagicBento/MagicBento";
+import PillNav from "./react-bits/PillNav/PillNav";
+import CurvedInput from "./react-bits/CurvedInput/CurvedInput";
+import ShapeWaves from "./react-bits/ShapeWaves/ShapeWaves";
+import { ClothingCatalogPreview, ObjTextureDemo, RealUvPreview, VehicleRealPreview, YddObjPreview } from "./landing-live-demos";
 
 const discordUrl = "https://discord.gg/BefrBmvtv6";
 const money = (value: number, locale: string) => value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -72,44 +79,25 @@ const featureCards = [
 ] as const;
 
 function FeaturePreview({ id }: { id: (typeof featureCards)[number]["id"] }) {
-  if (id === "armor") {
-    return <div className="atlas-feature-preview armor-preview" aria-hidden>
-      <CarFront size={62} strokeWidth={1.25}/>
-      <div className="armor-glass-row"><span>VIDRO</span><b>READY</b></div>
-      <div className="armor-bars"><i/><i/><i/><i/></div>
-    </div>;
-  }
-  if (id === "uv") {
-    return <div className="atlas-feature-preview uv-preview" aria-hidden>
-      <div className="uv-island one"/><div className="uv-island two"/><div className="uv-island three"/>
-      <span>UV 2048 × 2048</span>
-    </div>;
-  }
-  if (id === "dlc") {
-    return <div className="atlas-feature-preview convert-preview" aria-hidden>
-      <span>DLC</span><ArrowRight size={16}/><span>STREAM</span><ArrowRight size={16}/><b>FIVEM</b>
-    </div>;
-  }
-  if (id === "ydd") {
-    return <div className="atlas-feature-preview ydd-preview" aria-hidden>
-      <div><b>YDD</b><small>drawable</small></div><ArrowRight size={20}/><div><b>OBJ</b><small>editable</small></div>
-    </div>;
-  }
-  if (id === "catalog") {
-    return <div className="atlas-feature-preview catalog-preview" aria-hidden>
-      {Array.from({ length: 6 }).map((_, index) => <span key={index}><Shirt size={19} strokeWidth={1.25}/></span>)}
-    </div>;
-  }
-  return <div className="atlas-feature-preview texture-preview" aria-hidden>
+  if (id === "uv") return <RealUvPreview/>;
+  if (id === "ydd") return <YddObjPreview/>;
+  if (id === "catalog") return <ClothingCatalogPreview/>;
+  if (id === "armor") return <div className="atlas-feature-preview armor-preview real-file-preview" aria-label="Preview 3D do YFT real"><VehicleRealPreview compact/></div>;
+  if (id === "dlc") return <div className="atlas-feature-preview convert-preview" aria-hidden>
+    <span>DLC</span><ArrowRight size={16}/><span>STREAM</span><ArrowRight size={16}/><b>FIVEM</b>
+  </div>;
+  return <div className="atlas-feature-preview texture-preview landing-texture-teaser" aria-hidden>
     <div className="texture-slots"><span className="active"/><span/><span/><span/></div>
-    <div className="texture-image"><i/><b>YTD</b></div>
+    <div className="texture-image"><i/><b>LIVE</b><small>troca instantânea</small></div>
   </div>;
 }
+
 
 export function AccessGate({ unavailable = false, clerkConfigured = true, clerkSignedIn = false, needsKey = false }: { unavailable?: boolean; clerkConfigured?: boolean; clerkSignedIn?: boolean; needsKey?: boolean }) {
   const [accessKey, setAccessKey] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [finderResult, setFinderResult] = useState("Diga o que você precisa fazer e o ATLAS aponta o módulo certo.");
   const { t, locale } = useAtlasLanguage();
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -136,6 +124,19 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
     }
   };
 
+  const findTool = (value: string) => {
+    const term = value.toLowerCase();
+    let result = "Tools Hub — procure pelo módulo no workspace.";
+    let target = "#tools";
+    if (/(blind|vidro|pneu|carro|vehicle)/.test(term)) result = "Vehicle Editor — blindagem, estrutura e preparação do veículo.";
+    else if (/(uv|mapa|unwrap)/.test(term)) result = "UV Map — extração e visualização de UVs.";
+    else if (/(dlc|addon|resource)/.test(term)) result = "Conversor de DLC — organiza o addon para o fluxo FiveM.";
+    else if (/(ydd|obj|roupa|clothing|catálogo|catalogo)/.test(term)) result = "Clothing Studio — catálogo real, YDD, OBJ e conversão.";
+    else if (/(textura|ytd|png|skin)/.test(term)) { result = "Texture Replacer — troca direta de textura com preview ao vivo."; target = "#texture-demo"; }
+    setFinderResult(result);
+    document.querySelector(target)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
   const tiers = (["basic", "pro", "titan"] as const).map((tier) => ({
     ...ATLAS_PLAN_TIERS[tier],
     tier,
@@ -154,16 +155,16 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
     { label: t("navPlans"), href: "#plans" },
   ];
 
-  return <main className="atlas-landing-clean">
+  return <ClickSpark sparkColor="#ff8a6e" sparkSize={9} sparkRadius={18} sparkCount={8} duration={380}>
+  <main className="atlas-landing-clean">
+    <div className="atlas-shape-waves-bg" aria-hidden><ShapeWaves text="ATLAS" fontFamily='Geist, "Geist Sans", system-ui, sans-serif' fontWeight={600} textSize={0.42} shapes="mixed" cellSize={13} dotSize={0.62} color="#727b80" hoverColor="#ff6846" backgroundColor="#080a0b" speed={0.28} scale={1} contrast={0.9} brightness={0.22} flow={0.12} direction={0.25} fade={0.52} interactive splashRadius={45} splashStrength={0.35} glow={0.25} intro introDuration={1.4}/></div>
     <div className="atlas-landing-noise" aria-hidden/>
     <div className="atlas-landing-orb orb-a" aria-hidden/>
     <div className="atlas-landing-orb orb-b" aria-hidden/>
 
     <header className="atlas-clean-header">
       <div className="atlas-clean-brand"><BrandMark/></div>
-      <nav aria-label="Navegação principal">
-        {navItems.map((item) => <a key={item.href} href={item.href}>{item.label}</a>)}
-      </nav>
+      <PillNav items={navItems} activeHref="#product" baseColor="#0d1113" pillColor="#151a1d" pillTextColor="#9ba4a8" hoveredPillTextColor="#ffffff" ease="power2.easeOut"/>
       <div className="atlas-clean-account">
         <LanguageSwitcher compact/>
         {clerkSignedIn ? <ClerkAccountButton enabled={clerkConfigured}/> : <ClerkGoogleSignIn enabled={clerkConfigured && !unavailable} compact/>}
@@ -188,30 +189,10 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
         </div>
       </div>
 
-      <div className="atlas-app-preview" aria-label="Preview da interface ATLAS">
-        <div className="atlas-preview-titlebar">
-          <div><i/><i/><i/></div>
-          <span>ATLAS / WORKSPACE</span>
-          <b>LIVE</b>
-        </div>
-        <div className="atlas-preview-body">
-          <aside>
-            <strong>A</strong>
-            <span className="active"><CarFront size={14}/></span>
-            <span><ScanLine size={14}/></span>
-            <span><Shirt size={14}/></span>
-            <span><Box size={14}/></span>
-          </aside>
-          <section>
-            <header><div><small>VEHICLE EDITOR</small><b>Preview do asset</b></div><span>READY</span></header>
-            <div className="atlas-preview-stage">
-              <div className="atlas-preview-car"><CarFront size={112} strokeWidth={1}/><i className="scan-line"/></div>
-              <div className="atlas-preview-floating left"><small>ARQUIVO</small><b>vehicle.yft</b><span>YTD conectado</span></div>
-              <div className="atlas-preview-floating right"><small>STATUS</small><b>Resource pronto</b><span>preview + export</span></div>
-            </div>
-            <footer><span><i/> Estrutura detectada</span><span>YFT</span><span>YTD</span><span>META</span></footer>
-          </section>
-        </div>
+      <div className="atlas-app-preview atlas-real-hero-preview" aria-label="Preview 3D real de um YFT no ATLAS">
+        <div className="atlas-real-preview-bar"><span><i/><i/><i/></span><b>ATLAS / VEHICLE PREVIEW</b><em>REAL YFT</em></div>
+        <div className="atlas-real-preview-stage"><VehicleRealPreview/></div>
+        <GradualBlur target="parent" position="bottom" height="5rem" strength={1.5} divCount={5} curve="bezier" exponential opacity={0.72}/>
       </div>
     </section>
 
@@ -238,6 +219,21 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
           </article>;
         })}
       </div>
+    </section>
+
+    <section className="atlas-live-texture-section" id="texture-demo">
+      <header><span>PREVIEW INTERATIVO</span><h2>Veja a troca de textura antes de entrar.</h2><p>Esse OBJ vem do catálogo real do ATLAS. Troque a textura no preview; a landing não permite baixar ou exportar.</p></header>
+      <ObjTextureDemo/>
+    </section>
+
+    <section className="atlas-module-finder">
+      <div><span>ATALHO</span><h2>O que você quer fazer?</h2><p>{finderResult}</p></div>
+      <CurvedInput placeholder="Ex.: quero extrair UV de uma roupa" buttonText="Encontrar ferramenta" theme="dark" bend={18} height={62} width={560} onSubmit={findTool}/>
+    </section>
+
+    <section className="atlas-magic-modules">
+      <header><span>WORKSPACE</span><h2>Módulos organizados em um único fluxo.</h2></header>
+      <MagicBento textAutoHide enableStars enableSpotlight enableBorderGlow enableTilt={false} enableMagnetism clickEffect spotlightRadius={280} particleCount={8} glowColor="255, 104, 70"/>
     </section>
 
     <section className="atlas-clean-workflow" id="workflow">
@@ -312,5 +308,6 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
     </section>
 
     <footer className="atlas-clean-footer"><BrandMark/><span>ATLAS FiveM Tools</span><small>FiveM · RAGE · Asset Workflow</small></footer>
-  </main>;
+  </main>
+  </ClickSpark>;
 }
