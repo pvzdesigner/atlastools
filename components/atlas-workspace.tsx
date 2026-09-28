@@ -2,12 +2,11 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowLeft, Coins } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import type { StageTab } from "./asset-studio";
 import { ExperienceIntro } from "./experience-intro";
 import { ToolsHub, type AtlasToolId } from "./tools-hub";
-import { ClerkAccountButton } from "./clerk-auth-controls";
-import { LanguageSwitcher, useAtlasLanguage } from "./language-provider";
+import { useAtlasLanguage } from "./language-provider";
 import { LEGACY_CLOTHING_TOOL_MODULE, normalizeClothingStudioModule, type ClothingStudioModule } from "@/lib/clothing-studio";
 import { ATLAS_TOOL_CREDIT_COSTS } from "@/lib/plans";
 import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
@@ -59,7 +58,7 @@ function TattooRoute({ onBack }: { onBack: () => void }) {
 }
 
 export function AtlasWorkspace({ accessUser, clerkEnabled = true, initialTool = null, initialClothingModule = "catalog" }: { accessUser: AtlasAccessUser; clerkEnabled?: boolean; initialTool?: AtlasToolId | null; initialClothingModule?: ClothingStudioModule | string }) {
-  const { t, locale } = useAtlasLanguage();
+  const { t } = useAtlasLanguage();
   const legacyModule = initialTool ? LEGACY_CLOTHING_TOOL_MODULE[initialTool] : undefined;
   const normalizedInitialTool = legacyModule ? "clothingstudio" : initialTool;
   const [tool, setTool] = useState<AtlasToolId | null>(normalizedInitialTool);
@@ -195,7 +194,7 @@ export function AtlasWorkspace({ accessUser, clerkEnabled = true, initialTool = 
   else if (tool === "clothingstudio" || tool === "clothingcatalog" || tool === "clothingpack") content = <ClothingStudio initialModule={LEGACY_CLOTHING_TOOL_MODULE[tool] || clothingModule} onBack={back}/>;
   else content = <StudioRoute user={user} tab="uv" onBack={back}/>;
 
-  const showCreditDock = Boolean(tool && tool !== "vehicle" && tool !== "armor");
-
-  return <><ExperienceIntro/>{showCreditDock && <div className="atlas-credit-dock"><Coins size={13}/><span>{t("credits")}</span><b>{creditsBalance < 0 ? "∞ cr" : `${creditsBalance.toLocaleString(locale)} cr`}</b><em>{user.planLabel}</em><LanguageSwitcher compact/>{creditError && <small>{creditError}</small>}{clerkEnabled && <ClerkAccountButton enabled/>}</div>}{content}</>;
+  // Editors keep the full canvas/toolbar area unobstructed. Credit/account
+  // controls live in the hub; export flows still display cost before charging.
+  return <><ExperienceIntro/>{content}</>;
 }

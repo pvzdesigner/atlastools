@@ -24,80 +24,17 @@ import { ClerkAccountButton, ClerkGoogleSignIn } from "./clerk-auth-controls";
 import { LanguageSwitcher, useAtlasLanguage } from "./language-provider";
 import ClickSpark from "./react-bits/ClickSpark/ClickSpark";
 import GradualBlur from "./react-bits/GradualBlur/GradualBlur";
-import MagicBento from "./react-bits/MagicBento/MagicBento";
 import PillNav from "./react-bits/PillNav/PillNav";
-import CurvedInput from "./react-bits/CurvedInput/CurvedInput";
 import ShapeWaves from "./react-bits/ShapeWaves/ShapeWaves";
-import { ClothingCatalogPreview, ObjTextureDemo, RealUvPreview, VehicleRealPreview, YddObjPreview } from "./landing-live-demos";
+import { LandingArmorDemo, LandingCatalogDemo, LandingUvDemo, VehicleRealPreview } from "./landing-live-demos";
 
 const discordUrl = "https://discord.gg/BefrBmvtv6";
 const money = (value: number, locale: string) => value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-const featureCards = [
-  {
-    id: "armor",
-    label: "VEHICLE",
-    title: "Blindagem de veículos",
-    text: "Prepare veículos para o FiveM com fluxo de blindagem e exportação em um só lugar.",
-    icon: CarFront,
-  },
-  {
-    id: "uv",
-    label: "UV MAP",
-    title: "Extrator de UV Map",
-    text: "Visualize e extraia UVs para acelerar a criação e o ajuste de texturas.",
-    icon: ScanLine,
-  },
-  {
-    id: "dlc",
-    label: "CONVERTER",
-    title: "Conversor de DLC",
-    text: "Transforme estruturas de add-on em resources organizados para seu fluxo FiveM.",
-    icon: Box,
-  },
-  {
-    id: "ydd",
-    label: "MODEL",
-    title: "YDD para OBJ",
-    text: "Converta modelos compatíveis para um formato mais simples de editar e revisar.",
-    icon: Layers3,
-  },
-  {
-    id: "catalog",
-    label: "CLOTHING",
-    title: "Catálogo de roupas",
-    text: "Consulte roupas em OBJ e YDD sem depender de pastas desorganizadas ou buscas manuais.",
-    icon: Shirt,
-  },
-  {
-    id: "texture",
-    label: "TEXTURE",
-    title: "Troca de texturas",
-    text: "Substitua texturas de assets sem transformar o processo em um editor cheio de ferramentas desnecessárias.",
-    icon: Upload,
-  },
-] as const;
-
-function FeaturePreview({ id }: { id: (typeof featureCards)[number]["id"] }) {
-  if (id === "uv") return <RealUvPreview/>;
-  if (id === "ydd") return <YddObjPreview/>;
-  if (id === "catalog") return <ClothingCatalogPreview/>;
-  if (id === "armor") return <div className="atlas-feature-preview armor-preview real-file-preview" aria-label="Preview 3D do YFT real"><VehicleRealPreview compact/></div>;
-  if (id === "dlc") return <div className="atlas-feature-preview convert-preview" aria-hidden>
-    <span>DLC</span><ArrowRight size={16}/><span>STREAM</span><ArrowRight size={16}/><b>FIVEM</b>
-  </div>;
-  return <div className="atlas-feature-preview texture-preview landing-texture-teaser" aria-hidden>
-    <div className="texture-slots"><span className="active"/><span/><span/><span/></div>
-    <div className="texture-image"><i/><b>LIVE</b><small>troca instantânea</small></div>
-  </div>;
-}
-
 
 export function AccessGate({ unavailable = false, clerkConfigured = true, clerkSignedIn = false, needsKey = false }: { unavailable?: boolean; clerkConfigured?: boolean; clerkSignedIn?: boolean; needsKey?: boolean }) {
   const [accessKey, setAccessKey] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [finderResult, setFinderResult] = useState("Diga o que você precisa fazer e o ATLAS aponta o módulo certo.");
   const { t, locale } = useAtlasLanguage();
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -124,18 +61,6 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
     }
   };
 
-  const findTool = (value: string) => {
-    const term = value.toLowerCase();
-    let result = "Tools Hub — procure pelo módulo no workspace.";
-    let target = "#tools";
-    if (/(blind|vidro|pneu|carro|vehicle)/.test(term)) result = "Vehicle Editor — blindagem, estrutura e preparação do veículo.";
-    else if (/(uv|mapa|unwrap)/.test(term)) result = "UV Map — extração e visualização de UVs.";
-    else if (/(dlc|addon|resource)/.test(term)) result = "Conversor de DLC — organiza o addon para o fluxo FiveM.";
-    else if (/(ydd|obj|roupa|clothing|catálogo|catalogo)/.test(term)) result = "Clothing Studio — catálogo real, YDD, OBJ e conversão.";
-    else if (/(textura|ytd|png|skin)/.test(term)) { result = "Texture Replacer — troca direta de textura com preview ao vivo."; target = "#texture-demo"; }
-    setFinderResult(result);
-    document.querySelector(target)?.scrollIntoView({ behavior: "smooth", block: "center" });
-  };
 
   const tiers = (["basic", "pro", "titan"] as const).map((tier) => ({
     ...ATLAS_PLAN_TIERS[tier],
@@ -203,37 +128,44 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
       <div><Shirt size={18}/><span><b>Catálogo</b><small>OBJ e YDD</small></span></div>
     </section>
 
-    <section className="atlas-clean-tools" id="tools">
+    <section className="atlas-clean-tools atlas-showcase-tools" id="tools">
       <header>
-        <span>FERRAMENTAS ATLAS</span>
-        <h2>O que você usa no dia a dia,<br/>sem lotar sua área de trabalho.</h2>
-        <p>Ferramentas focadas no fluxo real de quem desenvolve e cria assets para FiveM.</p>
+        <span>PREVIEWS REAIS</span>
+        <h2>Veja o fluxo antes de abrir o workspace.</h2>
+        <p>Três ferramentas centrais do ATLAS mostradas com assets reais do próprio projeto.</p>
       </header>
-      <div className="atlas-clean-feature-grid">
-        {featureCards.map((feature) => {
-          const Icon = feature.icon;
-          return <article key={feature.id} className={`atlas-clean-feature ${feature.id}`}>
-            <div className="atlas-feature-head"><span><Icon size={15}/>{feature.label}</span><ArrowRight size={15}/></div>
-            <FeaturePreview id={feature.id}/>
-            <div className="atlas-feature-copy"><h3>{feature.title}</h3><p>{feature.text}</p></div>
-          </article>;
-        })}
+
+      <div className="atlas-showcase-stack">
+        <article className="atlas-showcase-row armor">
+          <div className="atlas-showcase-copy">
+            <span>01 / VEHICLE</span>
+            <h3>Blindagem de veículos.</h3>
+            <p>Selecione os vidros, escolha o perfil e acompanhe o veículo em 3D antes de exportar. O preview abaixo usa um YFT real do ATLAS.</p>
+            <div className="atlas-showcase-points"><b><Check size={13}/> Vidros independentes</b><b><Check size={13}/> Perfis 16T e FULL</b><b><Check size={13}/> Preview 3D ao vivo</b></div>
+          </div>
+          <LandingArmorDemo/>
+        </article>
+
+        <article className="atlas-showcase-row catalog reverse">
+          <LandingCatalogDemo/>
+          <div className="atlas-showcase-copy">
+            <span>02 / CLOTHING</span>
+            <h3>Catálogo de roupas.</h3>
+            <p>Encontre peças prontas em OBJ e YDD visualmente, sem procurar arquivo por arquivo em pastas. As miniaturas abaixo vêm do catálogo real do ATLAS.</p>
+            <div className="atlas-showcase-points"><b><Check size={13}/> OBJ e YDD</b><b><Check size={13}/> Busca visual</b><b><Check size={13}/> Asset pronto para abrir</b></div>
+          </div>
+        </article>
+
+        <article className="atlas-showcase-row uv">
+          <div className="atlas-showcase-copy">
+            <span>03 / UV MAP</span>
+            <h3>Asset + UV Map.</h3>
+            <p>Abra o asset e visualize o UV Map extraído para trabalhar a textura com referência real da malha.</p>
+            <div className="atlas-showcase-points"><b><Check size={13}/> UV real do asset</b><b><Check size={13}/> OBJ / YDD / YFT</b><b><Check size={13}/> Visualização limpa</b></div>
+          </div>
+          <LandingUvDemo/>
+        </article>
       </div>
-    </section>
-
-    <section className="atlas-live-texture-section" id="texture-demo">
-      <header><span>PREVIEW INTERATIVO</span><h2>Veja a troca de textura antes de entrar.</h2><p>Esse OBJ vem do catálogo real do ATLAS. Troque a textura no preview; a landing não permite baixar ou exportar.</p></header>
-      <ObjTextureDemo/>
-    </section>
-
-    <section className="atlas-module-finder">
-      <div><span>ATALHO</span><h2>O que você quer fazer?</h2><p>{finderResult}</p></div>
-      <CurvedInput placeholder="Ex.: quero extrair UV de uma roupa" buttonText="Encontrar ferramenta" theme="dark" bend={18} height={62} width={560} onSubmit={findTool}/>
-    </section>
-
-    <section className="atlas-magic-modules">
-      <header><span>WORKSPACE</span><h2>Módulos organizados em um único fluxo.</h2></header>
-      <MagicBento textAutoHide enableStars enableSpotlight enableBorderGlow enableTilt={false} enableMagnetism clickEffect spotlightRadius={280} particleCount={8} glowColor="255, 104, 70"/>
     </section>
 
     <section className="atlas-clean-workflow" id="workflow">

@@ -1,0 +1,29 @@
+ATLAS FiveM Tools v8.28.3 — UI/UX Audit
+
+Main correction
+- Removed the floating credit/account dock from active editors. It was fixed at top:58px and overlapped module toolbars, including Siren Studio.
+- Credit/account controls remain available in the hub; export flows keep their credit confirmation logic.
+
+Workspace sizing
+- Replaced fragile 100vh assumptions in tool shells with dynamic viewport sizing (100dvh).
+- Siren Studio and Texture Studio now fill ToolShell instead of adding their own mismatched viewport height and 680px minimum.
+- Added min-width/min-height guards to grid/flex children to prevent content from pushing outside panels.
+
+Siren Studio
+- Toolbar split into heading + dedicated action lane.
+- Controls compact progressively at 1450px and 1220px.
+- Below 980px the editor stacks instead of squeezing three columns on top of each other.
+- Preview height adapts to viewport height.
+- Sequencer cells have safer minimum widths.
+
+Texture Studio
+- Responsive 3-column widths.
+- Safer toolbar overflow/text truncation.
+- Responsive preview and canvas sizes.
+- Below 980px panels stack and remain scrollable.
+
+Global safeguards
+- Horizontal page overflow prevented.
+- Focus-visible feedback added to tool controls.
+- Fixed-position back buttons constrained to viewport width.
+- Media/canvas elements constrained from forcing horizontal overflow.

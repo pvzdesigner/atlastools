@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { Check, FileBox, Palette, RefreshCcw, ScanLine, Shirt } from "lucide-react";
+import { CarFront, Check, FileBox, Palette, RefreshCcw, ScanLine, ShieldCheck, Shirt } from "lucide-react";
 import { parseRageAsset } from "@/lib/rage/parser";
 import type { ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { ModelPreview } from "./model-preview";
@@ -69,6 +69,72 @@ export function ClothingCatalogPreview() {
   return <div className="landing-catalog-real">
     <div className="landing-catalog-real-grid">{thumbs.map((src, index) => <div key={src} className={index === 1 ? "selected" : ""}><img src={src} alt="Peça real do catálogo de roupas ATLAS"/><span>{index < 4 ? "OBJ" : "YDD"}</span></div>)}</div>
     <footer><span><Shirt size={13}/> CATÁLOGO REAL</span><b>96 assets</b></footer>
+  </div>;
+}
+
+
+const landingGlassNames = ["Para-brisa", "Dianteiro E", "Dianteiro D", "Traseiro E", "Traseiro D", "Vidro traseiro"] as const;
+type LandingArmorMode = "ORIGINAL" | "16T" | "FULL";
+
+export function LandingArmorDemo() {
+  const [selected, setSelected] = useState(0);
+  const [modes, setModes] = useState<LandingArmorMode[]>(["16T", "16T", "FULL", "ORIGINAL", "16T", "FULL"]);
+  const setMode = (mode: LandingArmorMode) => setModes(current => current.map((value, index) => index === selected ? mode : value));
+  const selectedMode = modes[selected] ?? "ORIGINAL";
+
+  return <div className="landing-armor-workspace">
+    <aside className="landing-armor-sidebar">
+      <header><span>BLINDAGEM</span><b>6 vidros detectados</b></header>
+      <div className="landing-armor-file"><CarFront size={14}/><div><b>pd_chavosv6.yft</b><small>YFT + YTD conectados</small></div><i>LIVE</i></div>
+      <div className="landing-armor-glasses">
+        {landingGlassNames.map((name, index) => <button key={name} className={selected === index ? "active" : ""} onClick={() => setSelected(index)}>
+          <span>{name}</span><b className={`mode-${modes[index].toLowerCase()}`}>{modes[index]}</b>
+        </button>)}
+      </div>
+      <div className="landing-armor-presets">
+        <span>PERFIL DO VIDRO</span>
+        <div>{(["ORIGINAL", "16T", "FULL"] as LandingArmorMode[]).map(mode => <button key={mode} className={selectedMode === mode ? "active" : ""} onClick={() => setMode(mode)}>{mode}</button>)}</div>
+      </div>
+      <footer><ShieldCheck size={13}/><span>Preview demonstrativo</span></footer>
+    </aside>
+    <section className="landing-armor-stage">
+      <div className="landing-armor-top"><span>VEHICLE PREVIEW</span><b>{landingGlassNames[selected]} · {selectedMode}</b></div>
+      <div className="landing-armor-model"><VehicleRealPreview compact/></div>
+      <div className="landing-armor-status"><i/><span>Seleção sincronizada com o preview</span><b>{selectedMode === "FULL" ? "ID 123" : selectedMode === "16T" ? "ID 122" : "ORIGINAL"}</b></div>
+    </section>
+  </div>;
+}
+
+export function LandingCatalogDemo() {
+  const names = ["Blusa feminina", "Jaqueta masculina", "Calça PVP", "Jaqueta feminina", "JBIB 098", "Bflypack JBIB"];
+  const [selected, setSelected] = useState(1);
+  return <div className="landing-catalog-workspace">
+    <header><div><Shirt size={14}/><span>CATÁLOGO DE ROUPAS</span></div><b>OBJ + YDD</b></header>
+    <div className="landing-catalog-toolbar"><span>Todos os assets</span><span>Masculino</span><span>Feminino</span><i>{thumbs.length} nesta demo</i></div>
+    <div className="landing-catalog-showcase-grid">
+      {thumbs.map((src, index) => <button key={src} className={selected === index ? "active" : ""} onClick={() => setSelected(index)}>
+        <div><img src={src} alt={names[index]}/><em>{index < 4 ? "OBJ" : "YDD"}</em></div>
+        <span>{names[index]}</span><small>{index < 4 ? "Pronto para edição" : "Arquivo GTA V"}</small>
+      </button>)}
+    </div>
+    <footer><span><i/> Asset selecionado</span><b>{names[selected]}</b></footer>
+  </div>;
+}
+
+export function LandingUvDemo() {
+  const [view, setView] = useState<"uv" | "asset">("uv");
+  return <div className="landing-uv-workspace">
+    <aside>
+      <header><ScanLine size={14}/><span>ASSET UV MAP</span></header>
+      <div className="landing-uv-file"><b>obj-006-blusa-m.obj</b><small>OBJ real do catálogo ATLAS</small></div>
+      <div className="landing-uv-metrics"><span><b>2048</b><small>resolução</small></span><span><b>OBJ</b><small>origem</small></span></div>
+      <div className="landing-uv-tabs"><button className={view === "uv" ? "active" : ""} onClick={() => setView("uv")}>UV Map</button><button className={view === "asset" ? "active" : ""} onClick={() => setView("asset")}>Asset</button></div>
+      <footer><span>UV extraído da malha</span><b>READY</b></footer>
+    </aside>
+    <section className="landing-uv-stage">
+      {view === "uv" ? <img src="/demo/clothing-uv.png" alt="UV Map real extraído de um OBJ do catálogo ATLAS"/> : <div className="landing-uv-asset-card"><img src="/clothing-catalog/thumbs/obj-006-blusa-m.png" alt="OBJ real do catálogo ATLAS"/><span>obj-006-blusa-m.obj</span></div>}
+      <div className="landing-uv-stage-badge"><ScanLine size={12}/>{view === "uv" ? "UV REAL" : "ASSET REAL"}</div>
+    </section>
   </div>;
 }
 

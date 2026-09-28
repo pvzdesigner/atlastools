@@ -1,0 +1,39 @@
+ATLAS FiveM Tools v8.28.2 — Landing 3 Previews
+
+Objetivo
+- Remover a seção MagicBento que estava visualmente desproporcional.
+- Reduzir a área de previews para três demonstrações centrais.
+- Manter a identidade ATLAS (preto + laranja), usando apenas a organização/ritmo de produto do Zoov.dev como referência.
+
+Landing
+1. Blindagem de veículos
+   - YFT real pd_chavosv6.yft no preview 3D.
+   - Painel lateral demonstrativo com seleção de 6 vidros.
+   - Perfis ORIGINAL / 16T / FULL.
+   - Mostra ID 122 para 16T e ID 123 para FULL.
+   - É apenas demonstração da landing; não exporta arquivos.
+
+2. Catálogo de roupas
+   - Usa miniaturas reais de OBJ/YDD já presentes no catálogo ATLAS.
+   - Seleção visual de assets.
+   - Mantém indicação OBJ/YDD.
+
+3. Asset + UV Map
+   - Usa o OBJ real obj-006-blusa-m.obj como referência.
+   - Mostra UV Map real já gerado no projeto.
+   - Alternância simples entre UV e asset.
+
+Removido da landing
+- MagicBento / "Módulos organizados em um único fluxo".
+- Grid antigo com 6 cards de preview.
+- Preview demonstrativo separado de troca de textura.
+- Finder/CurvedInput da landing.
+
+Não alterado
+- Workspace interno.
+- Vehicle Editor.
+- Texture Studio.
+- Siren Studio.
+- Biblioteca de arquivos.
+- Blindagem/exportação real.
+- Planos e autenticação.
