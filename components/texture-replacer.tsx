@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Eye, EyeOff, FileImage, Image as ImageIcon, Layers3, LoaderCircle, Maximize2, Minimize2, RefreshCcw, RotateCcw, ScanLine, UploadCloud } from "lucide-react";
+import { Check, Eye, EyeOff, FileImage, Layers3, LoaderCircle, Maximize2, Minimize2, Move, RefreshCcw, RotateCcw, ScanLine, UploadCloud } from "lucide-react";
 import { collectResourceEntries, baseName, extOf, type ResourceEntry } from "@/lib/resource/files";
 import { parseRageFile, parseUploads, readableBytes } from "@/lib/rage/client";
 import { rebuildYtd } from "@/lib/rage/resource-rebuild";
@@ -40,91 +40,237 @@ function meshesForPreview(assets: ParsedAsset[], entries: ResourceEntry[], mode:
   }
   return ydds.flatMap((asset) => asset.drawables.flatMap((drawable) => drawable.meshes));
 }
-function makePreviewCanvas(replacement: Replacement, target: ParsedTexture) {
-  const canvas = document.createElement("canvas");
-  const previewScale = Math.min(1, 2048 / Math.max(1, target.width), 2048 / Math.max(1, target.height));
-  canvas.width = Math.max(1, Math.round(target.width * previewScale)); canvas.height = Math.max(1, Math.round(target.height * previewScale));
-  const ctx = canvas.getContext("2d"); if (!ctx) throw new Error("Canvas de preview indisponível.");
-  const image = ctx.createImageData(canvas.width, canvas.height); const out = image.data;
-  for (let y = 0; y < canvas.height; y++) { const sy = Math.min(replacement.height - 1, Math.floor((y * replacement.height) / canvas.height)); for (let x = 0; x < canvas.width; x++) { const sx = Math.min(replacement.width - 1, Math.floor((x * replacement.width) / canvas.width)); const source = (sy * replacement.width + sx) * 4; const dest = (y * canvas.width + x) * 4; out[dest] = replacement.rgba[source]; out[dest + 1] = replacement.rgba[source + 1]; out[dest + 2] = replacement.rgba[source + 2]; out[dest + 3] = replacement.rgba[source + 3]; } }
-  ctx.putImageData(image, 0, 0); return canvas;
+type TextureTransform = { x: number; y: number; scale: number };
+const DEFAULT_TEXTURE_TRANSFORM: TextureTransform = { x: 0, y: 0, scale: 1 };
+
+function textureKey(value?: string) {
+  return (value || "").trim().replace(/^.*[\\/]/, "").replace(/\.(dds|png|jpg|jpeg|webp|bmp|tga)$/i, "").toLowerCase();
 }
 
-function TextureThumb({ texture, replacement }: { texture: ParsedTexture; replacement?: Replacement }) {
+function matchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
+  if (!texture) return [] as ParsedMesh[];
+  const wanted = textureKey(texture.name);
+  if (!wanted) return [] as ParsedMesh[];
+  const primary = meshes.filter((mesh) => [mesh.textureName, mesh.material?.textureName]
+    .some((name) => textureKey(name) === wanted));
+  const referenced = meshes.filter((mesh) => (mesh.textureReferences || [])
+    .some((ref) => textureKey(ref.name) === wanted));
+  const named = meshes.filter((mesh) => (mesh.textureNames || []).some((name) => textureKey(name) === wanted));
+  const matches = primary.length ? primary : referenced.length ? referenced : named;
+  if (!matches.length) return [] as ParsedMesh[];
+  const lods = matches.map((mesh) => mesh.lod).filter(Number.isFinite);
+  const bestLod = lods.length ? Math.min(...lods) : null;
+  const best = bestLod == null ? matches : matches.filter((mesh) => mesh.lod === bestLod);
+  const seen = new Set<string>();
+  return best.filter((mesh) => {
+    const key = mesh.id || `${mesh.drawableName}:${mesh.materialIndex}:${mesh.name}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function canvasFromRgba(rgba: Uint8Array, width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, width);
+  canvas.height = Math.max(1, height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return canvas;
+  const safe = new Uint8ClampedArray(rgba.length);
+  safe.set(rgba);
+  ctx.putImageData(new ImageData(safe, canvas.width, canvas.height), 0, 0);
+  return canvas;
+}
+
+const originalCanvasCache = new WeakMap<ParsedTexture, HTMLCanvasElement>();
+const replacementCanvasCache = new WeakMap<Replacement, HTMLCanvasElement>();
+function originalTextureCanvas(texture: ParsedTexture) {
+  const cached = originalCanvasCache.get(texture); if (cached) return cached;
+  const canvas = canvasFromRgba(decodeTexture(texture), texture.width, texture.height); originalCanvasCache.set(texture, canvas); return canvas;
+}
+function replacementTextureCanvas(replacement: Replacement) {
+  const cached = replacementCanvasCache.get(replacement); if (cached) return cached;
+  const canvas = canvasFromRgba(replacement.rgba, replacement.width, replacement.height); replacementCanvasCache.set(replacement, canvas); return canvas;
+}
+
+function composeTextureCanvas(target: ParsedTexture, replacement: Replacement, transform: TextureTransform, maxDimension = Number.POSITIVE_INFINITY) {
+  const canvas = document.createElement("canvas");
+  const previewScale = Number.isFinite(maxDimension) ? Math.min(1, maxDimension / Math.max(1, target.width), maxDimension / Math.max(1, target.height)) : 1;
+  canvas.width = Math.max(1, Math.round(target.width * previewScale));
+  canvas.height = Math.max(1, Math.round(target.height * previewScale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas de textura indisponível.");
+
+  // Keep the original texture underneath. At the default transform the new image
+  // covers it completely; when the user moves/scales the replacement, uncovered
+  // pixels safely reveal the original instead of becoming black/transparent.
+  try {
+    const original = originalTextureCanvas(target);
+    ctx.drawImage(original, 0, 0, canvas.width, canvas.height);
+  } catch {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  const source = replacementTextureCanvas(replacement);
+  const scale = Math.max(0.05, Math.min(6, transform.scale || 1));
+  const width = canvas.width * scale;
+  const height = canvas.height * scale;
+  const x = (canvas.width - width) / 2 + transform.x * canvas.width;
+  const y = (canvas.height - height) / 2 + transform.y * canvas.height;
+  ctx.drawImage(source, x, y, width, height);
+  return canvas;
+}
+
+function replacementFromCanvas(canvas: HTMLCanvasElement, fileName: string): Replacement {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas de textura indisponível.");
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return { rgba: new Uint8Array(image.data), width: canvas.width, height: canvas.height, fileName };
+}
+
+function makePreviewCanvas(replacement: Replacement, target: ParsedTexture, transform: TextureTransform = DEFAULT_TEXTURE_TRANSFORM) {
+  return composeTextureCanvas(target, replacement, transform, 1024);
+}
+
+function TextureThumb({ texture, replacement, transform }: { texture: ParsedTexture; replacement?: Replacement; transform?: TextureTransform }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current; if (!canvas) return; const ctx = canvas.getContext("2d"); if (!ctx) return;
     try {
-      const width = replacement?.width || texture.width; const height = replacement?.height || texture.height; const pixels = replacement?.rgba || decodeTexture(texture);
-      const temp = document.createElement("canvas"); temp.width = width; temp.height = height; const tempCtx = temp.getContext("2d"); if (!tempCtx) return;
-      const safe = new Uint8ClampedArray(pixels.length); safe.set(pixels); tempCtx.putImageData(new ImageData(safe, width, height), 0, 0);
+      let temp: HTMLCanvasElement;
+      if (replacement) temp = composeTextureCanvas(texture, replacement, transform || DEFAULT_TEXTURE_TRANSFORM, 192);
+      else temp = originalTextureCanvas(texture);
       canvas.width = 58; canvas.height = 58; ctx.clearRect(0, 0, 58, 58); ctx.drawImage(temp, 0, 0, 58, 58);
     } catch { canvas.width = 58; canvas.height = 58; ctx.fillStyle = "#161a1d"; ctx.fillRect(0, 0, 58, 58); }
-  }, [texture, replacement]);
+  }, [texture, replacement, transform]);
   return <canvas ref={ref}/>;
 }
 
-function drawParsedUv(ctx: CanvasRenderingContext2D, meshes: ParsedMesh[], size: number) {
-  ctx.strokeStyle = "rgba(255,104,70,.88)"; ctx.lineWidth = 1; ctx.beginPath();
+function drawParsedUv(ctx: CanvasRenderingContext2D, meshes: ParsedMesh[], width: number, height: number) {
+  ctx.strokeStyle = "rgba(255,104,70,.9)"; ctx.lineWidth = Math.max(0.8, Math.min(width, height) / 900); ctx.beginPath();
   for (const mesh of meshes) {
     const uv = mesh.uvs; const indices = mesh.indices;
     for (let i = 0; i + 2 < indices.length; i += 3) {
       const a = indices[i] * 2, b = indices[i + 1] * 2, c = indices[i + 2] * 2;
       if (c + 1 >= uv.length) continue;
-      const x1 = uv[a] * size, y1 = (1 - uv[a + 1]) * size; const x2 = uv[b] * size, y2 = (1 - uv[b + 1]) * size; const x3 = uv[c] * size, y3 = (1 - uv[c + 1]) * size;
+      const u1 = uv[a], v1 = uv[a + 1], u2 = uv[b], v2 = uv[b + 1], u3 = uv[c], v3 = uv[c + 1];
+      if (![u1,v1,u2,v2,u3,v3].every(Number.isFinite)) continue;
+      // UVs outside the canonical tile belong to repeats/secondary data. They
+      // would create the "spaghetti" effect in a single 0..1 texture view.
+      if ([u1,v1,u2,v2,u3,v3].some((value) => value < -0.05 || value > 1.05)) continue;
+      const x1 = u1 * width, y1 = (1 - v1) * height; const x2 = u2 * width, y2 = (1 - v2) * height; const x3 = u3 * width, y3 = (1 - v3) * height;
       ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.closePath();
     }
   }
   ctx.stroke();
 }
-function drawObjUv(ctx: CanvasRenderingContext2D, model: BrowserLoadedModel, size: number) {
-  ctx.strokeStyle = "rgba(255,104,70,.88)"; ctx.lineWidth = 1; ctx.beginPath();
-  model.object.traverse((node) => {
-    if (!(node as any).isMesh) return; const geometry = (node as any).geometry; const uv = geometry?.getAttribute?.("uv"); if (!uv) return; const index = geometry.index;
+
+function browserMaterialNames(node: any) {
+  const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
+  return materials.flatMap((material: any) => [material?.name, material?.map?.name, material?.map?.userData?.name].filter(Boolean).map(String));
+}
+function drawObjUv(ctx: CanvasRenderingContext2D, model: BrowserLoadedModel, width: number, height: number, selectedTextureName?: string) {
+  const wanted = textureKey(selectedTextureName);
+  const meshNodes: any[] = [];
+  model.object.traverse((node) => { if ((node as any).isMesh) meshNodes.push(node); });
+  const exact = wanted ? meshNodes.filter((node) => browserMaterialNames(node).some((name) => textureKey(name) === wanted)) : [];
+  const nodes = exact.length ? exact : meshNodes;
+  ctx.strokeStyle = "rgba(255,104,70,.9)"; ctx.lineWidth = Math.max(0.8, Math.min(width, height) / 900); ctx.beginPath();
+  for (const node of nodes) {
+    const geometry = node.geometry; const uv = geometry?.getAttribute?.("uv"); if (!uv) continue; const index = geometry.index;
     const count = index ? index.count : uv.count;
     for (let i = 0; i + 2 < count; i += 3) {
       const ia = index ? index.getX(i) : i, ib = index ? index.getX(i + 1) : i + 1, ic = index ? index.getX(i + 2) : i + 2;
-      const x1 = uv.getX(ia) * size, y1 = (1 - uv.getY(ia)) * size; const x2 = uv.getX(ib) * size, y2 = (1 - uv.getY(ib)) * size; const x3 = uv.getX(ic) * size, y3 = (1 - uv.getY(ic)) * size;
+      const u1 = uv.getX(ia), v1 = uv.getY(ia), u2 = uv.getX(ib), v2 = uv.getY(ib), u3 = uv.getX(ic), v3 = uv.getY(ic);
+      if ([u1,v1,u2,v2,u3,v3].some((value) => !Number.isFinite(value) || value < -0.05 || value > 1.05)) continue;
+      const x1 = u1 * width, y1 = (1 - v1) * height; const x2 = u2 * width, y2 = (1 - v2) * height; const x3 = u3 * width, y3 = (1 - v3) * height;
       ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.closePath();
     }
-  });
+  }
   ctx.stroke();
 }
-function TextureUvStage({ texture, replacement, meshes, browserModel, mode, zoom, showOriginal }: { texture?: ParsedTexture; replacement?: Replacement; meshes: ParsedMesh[]; browserModel: BrowserLoadedModel | null; mode: StageMode; zoom: number; showOriginal: boolean }) {
+
+function stageSize(texture: ParsedTexture) {
+  const max = 1024;
+  const scale = Math.min(max / Math.max(1, texture.width), max / Math.max(1, texture.height));
+  return { width: Math.max(1, Math.round(texture.width * scale)), height: Math.max(1, Math.round(texture.height * scale)) };
+}
+
+function TextureUvStage({ texture, replacement, meshes, browserModel, mode, zoom, showOriginal, transform, onTransformChange }: {
+  texture?: ParsedTexture; replacement?: Replacement; meshes: ParsedMesh[]; browserModel: BrowserLoadedModel | null; mode: StageMode; zoom: number; showOriginal: boolean; transform: TextureTransform; onTransformChange: (next: TextureTransform) => void;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const dragRef = useRef<{ pointerId: number; x: number; y: number; startX: number; startY: number } | null>(null);
+  const uvMeshes = useMemo(() => matchingUvMeshes(meshes, texture), [meshes, texture]);
+
   useEffect(() => {
-    const canvas = ref.current; if (!canvas || !texture) return; const size = 1024; canvas.width = size; canvas.height = size; const ctx = canvas.getContext("2d"); if (!ctx) return;
-    ctx.clearRect(0, 0, size, size); const cell = 32; for (let y = 0; y < size; y += cell) for (let x = 0; x < size; x += cell) { ctx.fillStyle = ((x / cell + y / cell) % 2) ? "#15191c" : "#0f1214"; ctx.fillRect(x, y, cell, cell); }
+    const canvas = ref.current; if (!canvas || !texture) return;
+    const size = stageSize(texture); canvas.width = size.width; canvas.height = size.height; const ctx = canvas.getContext("2d"); if (!ctx) return;
+    ctx.clearRect(0, 0, size.width, size.height); const cell = 32; for (let y = 0; y < size.height; y += cell) for (let x = 0; x < size.width; x += cell) { ctx.fillStyle = ((x / cell + y / cell) % 2) ? "#15191c" : "#0f1214"; ctx.fillRect(x, y, cell, cell); }
+
     if (mode !== "uv") {
       try {
-        const originalPixels = decodeTexture(texture);
-        const original = document.createElement("canvas"); original.width = texture.width; original.height = texture.height; const octx = original.getContext("2d");
-        if (octx) { const safe = new Uint8ClampedArray(originalPixels.length); safe.set(originalPixels); octx.putImageData(new ImageData(safe, texture.width, texture.height), 0, 0); ctx.drawImage(original, 0, 0, size, size); }
+        const original = originalTextureCanvas(texture);
+        ctx.drawImage(original, 0, 0, size.width, size.height);
         if (replacement) {
-          const temp = document.createElement("canvas"); temp.width = replacement.width; temp.height = replacement.height; const tctx = temp.getContext("2d");
-          if (tctx) { const safe = new Uint8ClampedArray(replacement.rgba.length); safe.set(replacement.rgba); tctx.putImageData(new ImageData(safe, replacement.width, replacement.height), 0, 0);
-            if (showOriginal) { ctx.save(); ctx.beginPath(); ctx.rect(size / 2, 0, size / 2, size); ctx.clip(); ctx.drawImage(temp, 0, 0, size, size); ctx.restore(); ctx.strokeStyle = "rgba(255,255,255,.72)"; ctx.setLineDash([8,8]); ctx.beginPath(); ctx.moveTo(size/2,0); ctx.lineTo(size/2,size); ctx.stroke(); ctx.setLineDash([]); } else ctx.drawImage(temp, 0, 0, size, size);
-          }
+          const source = replacementTextureCanvas(replacement);
+          const scale = Math.max(0.05, Math.min(6, transform.scale || 1));
+          const w = size.width * scale, h = size.height * scale;
+          const x = (size.width - w) / 2 + transform.x * size.width;
+          const y = (size.height - h) / 2 + transform.y * size.height;
+          if (showOriginal) {
+            const composed = document.createElement("canvas"); composed.width = size.width; composed.height = size.height; const cctx = composed.getContext("2d");
+            if (cctx) { cctx.drawImage(original, 0, 0, size.width, size.height); cctx.drawImage(source, x, y, w, h); ctx.save(); ctx.beginPath(); ctx.rect(size.width / 2, 0, size.width / 2, size.height); ctx.clip(); ctx.drawImage(composed, 0, 0); ctx.restore(); ctx.strokeStyle = "rgba(255,255,255,.62)"; ctx.setLineDash([8,8]); ctx.beginPath(); ctx.moveTo(size.width/2,0); ctx.lineTo(size.width/2,size.height); ctx.stroke(); ctx.setLineDash([]); }
+          } else ctx.drawImage(source, x, y, w, h);
         }
       } catch {}
     }
-    if (mode !== "texture") { if (browserModel) drawObjUv(ctx, browserModel, size); else drawParsedUv(ctx, meshes, size); }
-  }, [texture, replacement, meshes, browserModel, mode, showOriginal]);
-  return <div className="atlas-texture-stage-scroll"><canvas ref={ref} style={{ width: `${zoom}%`, height: `${zoom}%` }}/></div>;
+    if (mode !== "texture") {
+      if (browserModel) drawObjUv(ctx, browserModel, size.width, size.height, texture.name);
+      else drawParsedUv(ctx, uvMeshes, size.width, size.height);
+    }
+  }, [texture, replacement, meshes, browserModel, mode, showOriginal, transform, uvMeshes]);
+
+  const pointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!replacement || mode === "uv") return;
+    const canvas = ref.current; if (!canvas) return;
+    dragRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: transform.x, startY: transform.y };
+    canvas.setPointerCapture(event.pointerId);
+  };
+  const pointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = dragRef.current; const canvas = ref.current; if (!drag || !canvas || drag.pointerId !== event.pointerId) return;
+    const rect = canvas.getBoundingClientRect();
+    const dx = (event.clientX - drag.x) / Math.max(1, rect.width);
+    const dy = (event.clientY - drag.y) / Math.max(1, rect.height);
+    onTransformChange({ ...transform, x: Math.max(-3, Math.min(3, drag.startX + dx)), y: Math.max(-3, Math.min(3, drag.startY + dy)) });
+  };
+  const pointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = ref.current; if (dragRef.current?.pointerId === event.pointerId) { dragRef.current = null; try { canvas?.releasePointerCapture(event.pointerId); } catch {} }
+  };
+
+  const uvCount = browserModel ? null : uvMeshes.length;
+  return <div className={`atlas-texture-stage-scroll ${replacement && mode !== "uv" ? "can-move-texture" : ""}`}>
+    <canvas ref={ref} style={{ width: `${zoom}%`, height: "auto" }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}/>
+    {mode !== "texture" && !browserModel && uvCount === 0 && <div className="atlas-texture-uv-empty"><ScanLine size={18}/><b>Sem UV vinculada a este slot</b><span>O ATLAS não mistura UVs de outras texturas. Selecione outro slot ou confira o material do modelo.</span></div>}
+    {replacement && mode !== "uv" && <div className="atlas-texture-move-hint"><Move size={13}/> Arraste para mover a textura</div>}
+  </div>;
 }
 
 export function TextureReplacer({ onBack }: { onBack: () => void }) {
   const sourceInputRef = useRef<HTMLInputElement>(null); const replacementInputRef = useRef<HTMLInputElement>(null); const recoveryAttemptedRef = useRef(false); const pendingRecoveryRef = useRef<Array<{ id: string; file: File }>>([]);
   const [entries, setEntries] = useState<ResourceEntry[]>([]); const [assets, setAssets] = useState<ParsedAsset[]>([]); const [sourceFiles, setSourceFiles] = useState<File[]>([]); const [browserModel, setBrowserModel] = useState<BrowserLoadedModel | null>(null);
-  const [selectedTextureId, setSelectedTextureId] = useState(""); const [replacements, setReplacements] = useState<Record<string, Replacement>>({}); const [replacementFiles, setReplacementFiles] = useState<Record<string, File>>({}); const [previewCanvases, setPreviewCanvases] = useState<Record<string, HTMLCanvasElement>>({});
-  const [previewMode, setPreviewMode] = useState<PreviewMode>("auto"); const [stageMode, setStageMode] = useState<StageMode>("texture-uv"); const [zoom, setZoom] = useState(72); const [showOriginal, setShowOriginal] = useState(true); const [previewExpanded, setPreviewExpanded] = useState(false);
+  const [selectedTextureId, setSelectedTextureId] = useState(""); const [replacements, setReplacements] = useState<Record<string, Replacement>>({}); const [replacementFiles, setReplacementFiles] = useState<Record<string, File>>({}); const [previewCanvases, setPreviewCanvases] = useState<Record<string, HTMLCanvasElement>>({}); const [textureTransforms, setTextureTransforms] = useState<Record<string, TextureTransform>>({}); const [transformsLoaded, setTransformsLoaded] = useState(false);
+  const [previewMode, setPreviewMode] = useState<PreviewMode>("auto"); const [stageMode, setStageMode] = useState<StageMode>("texture-uv"); const [zoom, setZoom] = useState(72); const [showOriginal, setShowOriginal] = useState(false); const [previewExpanded, setPreviewExpanded] = useState(false);
   const [loading, setLoading] = useState(false); const [exporting, setExporting] = useState(false); const [notice, setNotice] = useState("Carregue YFT/YDD/OBJ + YTD ou um ZIP do resource."); const [validated, setValidated] = useState(false);
 
   const textures = useMemo(() => assets.filter((asset) => asset.kind === "ytd").flatMap((asset) => asset.textures), [assets]);
   const selectedTexture = useMemo(() => textures.find((texture) => textureId(texture) === selectedTextureId) || textures[0], [textures, selectedTextureId]);
-  const selectedReplacement = selectedTexture ? replacements[textureId(selectedTexture)] : undefined;
+  const selectedKey = selectedTexture ? textureId(selectedTexture) : "";
+  const selectedReplacement = selectedTexture ? replacements[selectedKey] : undefined;
+  const selectedTransform = selectedKey ? textureTransforms[selectedKey] || DEFAULT_TEXTURE_TRANSFORM : DEFAULT_TEXTURE_TRANSFORM;
   const selectedCanvas = selectedTexture ? previewCanvases[selectedTexture.name.toLowerCase()] || null : null;
   const previewMeshes = useMemo(() => meshesForPreview(assets, entries, previewMode), [assets, entries, previewMode]);
+  const selectedUvMeshes = useMemo(() => matchingUvMeshes(previewMeshes, selectedTexture), [previewMeshes, selectedTexture]);
   const sourceYtd = useMemo(() => selectedTexture ? sourceEntryForTexture(entries, selectedTexture) : undefined, [entries, selectedTexture]);
   const effectiveMode: Exclude<PreviewMode, "auto"> = previewMode === "auto" ? (assets.some((asset) => asset.kind === "yft") ? "vehicle" : "clothing") : previewMode;
   const changedCount = Object.keys(replacements).length;
@@ -154,23 +300,33 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   const loadReplacement = async (file: File) => {
     if (!selectedTexture) return; setValidated(false); setNotice("Preparando nova textura…");
     try {
-      const decoded = await decodeTextureReplacement(file); const next = { ...decoded, fileName: file.name }; const key = textureId(selectedTexture); const canvas = makePreviewCanvas(next, selectedTexture);
-      setReplacements((current) => ({ ...current, [key]: next })); setPreviewCanvases((current) => ({ ...current, [selectedTexture.name.toLowerCase()]: canvas }));
+      const decoded = await decodeTextureReplacement(file); const next = { ...decoded, fileName: file.name }; const key = textureId(selectedTexture);
+      setReplacements((current) => ({ ...current, [key]: next })); setTextureTransforms((current) => ({ ...current, [key]: current[key] || DEFAULT_TEXTURE_TRANSFORM }));
       const nextFiles = { ...replacementFiles, [key]: file }; setReplacementFiles(nextFiles); persistReplacementFiles(nextFiles); void saveUploadedFiles([file], "texture-editor").catch(() => undefined);
       setNotice(`${selectedTexture.name} recebeu ${file.name}. O slot continuará em ${selectedTexture.width}×${selectedTexture.height} e ${selectedTexture.formatName}.`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "Não foi possível ler a nova textura."); }
   };
-  const removeReplacement = () => { if (!selectedTexture) return; const key = textureId(selectedTexture); setReplacements((current) => { const next = { ...current }; delete next[key]; return next; }); setPreviewCanvases((current) => { const next = { ...current }; delete next[selectedTexture.name.toLowerCase()]; return next; }); const nextFiles = { ...replacementFiles }; delete nextFiles[key]; setReplacementFiles(nextFiles); persistReplacementFiles(nextFiles); setValidated(false); };
+  const removeReplacement = () => { if (!selectedTexture) return; const key = textureId(selectedTexture); setReplacements((current) => { const next = { ...current }; delete next[key]; return next; }); setPreviewCanvases((current) => { const next = { ...current }; delete next[selectedTexture.name.toLowerCase()]; return next; }); setTextureTransforms((current) => { const next = { ...current }; delete next[key]; return next; }); const nextFiles = { ...replacementFiles }; delete nextFiles[key]; setReplacementFiles(nextFiles); persistReplacementFiles(nextFiles); setValidated(false); };
 
   useEffect(() => { if (recoveryAttemptedRef.current) return; recoveryAttemptedRef.current = true; void Promise.all([loadWorkspaceFiles("texture-replacer-source"), loadWorkspaceFiles("texture-replacer-replacements")]).then(async ([savedSources, savedReplacements]) => { let ids: string[] = []; try { ids = JSON.parse(window.localStorage.getItem("atlas:texture-studio:replacement-ids") || "[]") as string[]; } catch {} pendingRecoveryRef.current = savedReplacements.map((file, index) => ({ id: ids[index] || "", file })).filter((item) => item.id); if (!savedSources.length) return; setNotice("Restaurando Texture Studio antes do F5…"); await loadSources(savedSources); }).catch(() => undefined); }, []);
-  useEffect(() => { if (!textures.length || !pendingRecoveryRef.current.length) return; const pending = pendingRecoveryRef.current; pendingRecoveryRef.current = []; void (async () => { const restored: Record<string, Replacement> = {}; const restoredFiles: Record<string, File> = {}; const canvases: Record<string, HTMLCanvasElement> = {}; for (const item of pending) { const texture = textures.find((candidate) => textureId(candidate) === item.id); if (!texture) continue; try { const decoded = await decodeTextureReplacement(item.file); const replacement = { ...decoded, fileName: item.file.name }; restored[item.id] = replacement; restoredFiles[item.id] = item.file; canvases[texture.name.toLowerCase()] = makePreviewCanvas(replacement, texture); } catch {} } if (Object.keys(restored).length) { setReplacements(restored); setReplacementFiles(restoredFiles); setPreviewCanvases(canvases); setNotice(`${Object.keys(restored).length} textura(s) restaurada(s) após o F5.`); } try { const selected = window.localStorage.getItem("atlas:texture-studio:selected"); if (selected && textures.some((texture) => textureId(texture) === selected)) setSelectedTextureId(selected); } catch {} })(); }, [textures]);
-  useEffect(() => { try { const raw = window.localStorage.getItem("atlas:texture-studio:view"); if (raw) { const saved = JSON.parse(raw) as { previewMode?: PreviewMode; stageMode?: StageMode; zoom?: number; showOriginal?: boolean }; if (saved.previewMode) setPreviewMode(saved.previewMode); if (saved.stageMode) setStageMode(saved.stageMode); if (typeof saved.zoom === "number") setZoom(Math.max(35, Math.min(160, saved.zoom))); if (typeof saved.showOriginal === "boolean") setShowOriginal(saved.showOriginal); } } catch {} }, []);
-  useEffect(() => { try { window.localStorage.setItem("atlas:texture-studio:view", JSON.stringify({ previewMode, stageMode, zoom, showOriginal })); } catch {} }, [previewMode, stageMode, zoom, showOriginal]);
+  useEffect(() => { if (!textures.length || !pendingRecoveryRef.current.length) return; const pending = pendingRecoveryRef.current; pendingRecoveryRef.current = []; void (async () => { const restored: Record<string, Replacement> = {}; const restoredFiles: Record<string, File> = {}; const canvases: Record<string, HTMLCanvasElement> = {}; for (const item of pending) { const texture = textures.find((candidate) => textureId(candidate) === item.id); if (!texture) continue; try { const decoded = await decodeTextureReplacement(item.file); const replacement = { ...decoded, fileName: item.file.name }; restored[item.id] = replacement; restoredFiles[item.id] = item.file; canvases[texture.name.toLowerCase()] = makePreviewCanvas(replacement, texture); } catch {} } if (Object.keys(restored).length) { setReplacements(restored); setReplacementFiles(restoredFiles); setPreviewCanvases(canvases); setTextureTransforms((current) => { const next = { ...current }; for (const id of Object.keys(restored)) next[id] ||= DEFAULT_TEXTURE_TRANSFORM; return next; }); setNotice(`${Object.keys(restored).length} textura(s) restaurada(s) após o F5.`); } try { const selected = window.localStorage.getItem("atlas:texture-studio:selected"); if (selected && textures.some((texture) => textureId(texture) === selected)) setSelectedTextureId(selected); } catch {} })(); }, [textures]);
+  useEffect(() => { try { const raw = window.localStorage.getItem("atlas:texture-studio:view:v2"); if (raw) { const saved = JSON.parse(raw) as { previewMode?: PreviewMode; stageMode?: StageMode; zoom?: number; showOriginal?: boolean }; if (saved.previewMode) setPreviewMode(saved.previewMode); if (saved.stageMode) setStageMode(saved.stageMode); if (typeof saved.zoom === "number") setZoom(Math.max(35, Math.min(160, saved.zoom))); if (typeof saved.showOriginal === "boolean") setShowOriginal(saved.showOriginal); } } catch {} }, []);
+  useEffect(() => { try { window.localStorage.setItem("atlas:texture-studio:view:v2", JSON.stringify({ previewMode, stageMode, zoom, showOriginal })); } catch {} }, [previewMode, stageMode, zoom, showOriginal]);
+  useEffect(() => { try { const raw = window.localStorage.getItem("atlas:texture-studio:transforms:v1"); if (raw) { const parsed = JSON.parse(raw) as Record<string, TextureTransform>; setTextureTransforms(parsed || {}); } } catch {} finally { setTransformsLoaded(true); } }, []);
+  useEffect(() => { if (!transformsLoaded) return; try { window.localStorage.setItem("atlas:texture-studio:transforms:v1", JSON.stringify(textureTransforms)); } catch {} }, [textureTransforms, transformsLoaded]);
+  useEffect(() => {
+    const canvases: Record<string, HTMLCanvasElement> = {};
+    for (const texture of textures) {
+      const key = textureId(texture); const replacement = replacements[key]; if (!replacement) continue;
+      try { canvases[texture.name.toLowerCase()] = makePreviewCanvas(replacement, texture, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM); } catch {}
+    }
+    setPreviewCanvases(canvases);
+  }, [textures, replacements, textureTransforms]);
   useEffect(() => () => { if (browserModel) disposeModel(browserModel.object); }, [browserModel]);
 
   const exportYtd = async () => {
     if (!selectedTexture || !sourceYtd) return; const sourceName = baseName(sourceYtd.path).toLowerCase();
-    const changes = textures.filter((texture) => baseName(texture.sourceFileName || "").toLowerCase() === sourceName || (!texture.sourceFileName && sourceYtd)).flatMap((texture) => { const replacement = replacements[textureId(texture)]; return replacement ? [{ texture, replacement }] : []; });
+    const changes = textures.filter((texture) => baseName(texture.sourceFileName || "").toLowerCase() === sourceName || (!texture.sourceFileName && sourceYtd)).flatMap((texture) => { const key = textureId(texture); const replacement = replacements[key]; if (!replacement) return []; const canvas = composeTextureCanvas(texture, replacement, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM); return [{ texture, replacement: replacementFromCanvas(canvas, replacement.fileName) }]; });
     if (!changes.length) return; setExporting(true); setValidated(false); setNotice(`Reconstruindo ${changes.length} textura(s) no YTD…`);
     try {
       const rebuilt = rebuildYtd(sourceYtd.bytes, changes.map(({ texture, replacement }) => ({ name: texture.name, rgba: replacement.rgba, width: replacement.width, height: replacement.height })));
@@ -197,10 +353,10 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     {!textures.length ? <button className="tool-drop-large" onClick={() => sourceInputRef.current?.click()} disabled={loading}>{loading ? <ThoughtLine working label="Abrindo Texture Studio…" steps={["Lendo YTD", "Extraindo UV", "Preparando preview 3D"]} fontSize={12} showTimer/> : <><UploadCloud size={28}/><strong>Abra seu asset</strong><span>YFT, YDD ou OBJ + YTD · também aceita ZIP/OIV/RPF</span><b>{notice}</b></>}</button> : <div className="atlas-texture-editor">
       <header className="atlas-texture-toolbar"><div><Layers3 size={16}/><span><small>ATLAS / DESIGN</small><strong>{sourceYtd ? baseName(sourceYtd.path) : "Texture Studio"}</strong></span></div><div className="atlas-texture-view-tabs"><button className={stageMode === "texture-uv" ? "active" : ""} onClick={() => setStageMode("texture-uv")}>Textura + UV</button><button className={stageMode === "texture" ? "active" : ""} onClick={() => setStageMode("texture")}>Textura</button><button className={stageMode === "uv" ? "active" : ""} onClick={() => setStageMode("uv")}>UV</button></div><div><button onClick={() => setZoom((value) => Math.max(35, value - 10))}>−</button><b>{zoom}%</b><button onClick={() => setZoom((value) => Math.min(160, value + 10))}>+</button><button onClick={() => setZoom(72)}><RotateCcw size={13}/></button><button onClick={() => sourceInputRef.current?.click()}><RefreshCcw size={13}/> Assets</button></div></header>
       <div className="atlas-texture-layout">
-        <aside className="atlas-texture-layers"><header><span>TEXTURAS DO YTD</span><b>{textures.length}</b></header><div className="atlas-texture-slot-list">{textures.map((texture) => { const key = textureId(texture); const replacement = replacements[key]; const active = selectedTexture ? key === textureId(selectedTexture) : false; return <button key={key} className={active ? "active" : ""} onClick={() => selectTexture(texture)}><TextureThumb texture={texture} replacement={replacement}/><span><strong>{texture.name}</strong><small>{texture.width}×{texture.height} · {texture.formatName}</small>{replacement && <em>ALTERADA</em>}</span><Eye size={14}/></button>; })}</div><footer><button onClick={() => setShowOriginal((value) => !value)}>{showOriginal ? <Eye size={14}/> : <EyeOff size={14}/>} Comparar original</button><span>{changedCount} alteração(ões)</span></footer></aside>
-        <main className="atlas-texture-canvas-panel"><div className="atlas-texture-canvas-head"><span><ScanLine size={14}/> {selectedTexture?.name}</span><small>{browserModel ? `OBJ · ${browserModel.triangles.toLocaleString("pt-BR")} tris` : `${previewMeshes.length} mesh(es)`}</small></div><TextureUvStage texture={selectedTexture} replacement={selectedReplacement} meshes={previewMeshes} browserModel={browserModel} mode={stageMode} zoom={zoom} showOriginal={showOriginal}/><div className="atlas-texture-canvas-foot"><span>UV real do asset sobre a textura</span><b>{notice}</b></div></main>
+        <aside className="atlas-texture-layers"><header><span>TEXTURAS DO YTD</span><b>{textures.length}</b></header><div className="atlas-texture-slot-list">{textures.map((texture) => { const key = textureId(texture); const replacement = replacements[key]; const active = selectedTexture ? key === textureId(selectedTexture) : false; return <button key={key} className={active ? "active" : ""} onClick={() => selectTexture(texture)}><TextureThumb texture={texture} replacement={replacement} transform={textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM}/><span><strong>{texture.name}</strong><small>{texture.width}×{texture.height} · {texture.formatName}</small>{replacement && <em>ALTERADA</em>}</span><Eye size={14}/></button>; })}</div><footer><button onClick={() => setShowOriginal((value) => !value)}>{showOriginal ? <Eye size={14}/> : <EyeOff size={14}/>} Comparar original</button><span>{changedCount} alteração(ões)</span></footer></aside>
+        <main className="atlas-texture-canvas-panel"><div className="atlas-texture-canvas-head"><span><ScanLine size={14}/> {selectedTexture?.name}</span><small>{browserModel ? `OBJ · ${browserModel.triangles.toLocaleString("pt-BR")} tris` : `${selectedUvMeshes.length} mesh(es) usando este slot`}</small></div><TextureUvStage texture={selectedTexture} replacement={selectedReplacement} meshes={previewMeshes} browserModel={browserModel} mode={stageMode} zoom={zoom} showOriginal={showOriginal} transform={selectedTransform} onTransformChange={(next) => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: next })); setValidated(false); }}/><div className="atlas-texture-canvas-foot"><span>UV isolada do material/slot selecionado · sem misturar LODs ou outras texturas</span><b>{notice}</b></div></main>
         <aside className="atlas-texture-right"><section className={`atlas-texture-mini-preview ${previewExpanded ? "expanded" : ""}`}><header><span>PREVIEW 3D</span><div><select value={previewMode} onChange={(event) => setPreviewMode(event.target.value as PreviewMode)}><option value="auto">Auto</option><option value="vehicle">Carro</option><option value="clothing">Roupa</option><option value="ped">Ped</option></select><button onClick={() => setPreviewExpanded((value) => !value)}>{previewExpanded ? <Minimize2 size={14}/> : <Maximize2 size={14}/>}</button></div></header><div>{preview}</div></section>
-          <section className="atlas-texture-selected"><span>SLOT SELECIONADO</span><strong>{selectedTexture?.name}</strong><small>{selectedTexture ? `${selectedTexture.width}×${selectedTexture.height} · ${selectedTexture.formatName} · ${selectedTexture.mipLevels} mip(s)` : "—"}</small><button onClick={() => replacementInputRef.current?.click()}><UploadCloud size={15}/>{selectedReplacement ? "Trocar esta textura" : "Colocar textura"}</button>{selectedReplacement && <button className="secondary" onClick={removeReplacement}>Restaurar original</button>}</section>
+          <section className="atlas-texture-selected"><span>SLOT SELECIONADO</span><strong>{selectedTexture?.name}</strong><small>{selectedTexture ? `${selectedTexture.width}×${selectedTexture.height} · ${selectedTexture.formatName} · ${selectedTexture.mipLevels} mip(s)` : "—"}</small><button onClick={() => replacementInputRef.current?.click()}><UploadCloud size={15}/>{selectedReplacement ? "Trocar esta textura" : "Colocar textura"}</button>{selectedReplacement && <><div className="atlas-texture-transform"><div><span><Move size={12}/> POSIÇÃO</span><button type="button" onClick={() => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: DEFAULT_TEXTURE_TRANSFORM })); }}>Resetar</button></div><div className="atlas-texture-transform-grid"><label>X<input type="number" step="1" value={Math.round(selectedTransform.x * 100)} onChange={(event) => { if (!selectedKey) return; const x = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, x } })); }}/><em>%</em></label><label>Y<input type="number" step="1" value={Math.round(selectedTransform.y * 100)} onChange={(event) => { if (!selectedKey) return; const y = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, y } })); }}/><em>%</em></label></div><label className="atlas-texture-scale"><span>Escala <b>{Math.round(selectedTransform.scale * 100)}%</b></span><input type="range" min="10" max="300" step="1" value={Math.round(selectedTransform.scale * 100)} onChange={(event) => { if (!selectedKey) return; const scale = Number(event.target.value) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, scale } })); }}/></label><small>Arraste a textura diretamente no canvas para posicionar sobre a UV.</small></div><button className="secondary" onClick={removeReplacement}>Restaurar original</button></>}</section>
           <section className="atlas-texture-export"><div><Check size={14}/><span><b>Preserva o YTD</b><small>Nome, resolução, compressão, mipmaps e slots não alterados.</small></span></div><button className="tool-primary" disabled={!changedCount || !sourceYtd || exporting} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={15}/> : <Check size={15}/>} {exporting ? "Validando…" : `Gerar YTD (${changedCount})`}</button>{validated && <small><Check size={11}/> Reimportado e validado pelo parser ATLAS.</small>}</section>
           <UploadedFileLibrary compact title="Arquivos salvos" onOpen={openLibraryFile}/>
         </aside>

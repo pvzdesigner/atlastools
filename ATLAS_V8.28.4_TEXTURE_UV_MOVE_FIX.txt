@@ -1,0 +1,38 @@
+ATLAS FiveM Tools v8.28.4 — Texture Studio UV / Move Fix
+
+CORREÇÕES DESTA VERSÃO
+
+1. UV POR TEXTURA / CAMADA
+- O Texture Studio não desenha mais a UV de todas as meshes/LODs ao mesmo tempo.
+- Ao selecionar um slot do YTD, o ATLAS procura as meshes que realmente referenciam aquele nome de textura/material.
+- Quando existe binding primário, ele tem prioridade sobre referências opcionais do shader.
+- Entre as meshes correspondentes, somente o melhor LOD disponível é usado no canvas UV.
+- UVs repetidas fora do tile principal 0..1 não são desenhadas no canvas da textura.
+- Quando o slot não possui mesh vinculada comprovável, a tela informa isso em vez de mostrar UVs aleatórias de outras texturas.
+
+2. MOVER / ESCALAR A NOVA TEXTURA
+- Depois de colocar PNG/JPG/WEBP/BMP/DDS em um slot, a imagem pode ser arrastada diretamente no canvas.
+- Painel do slot possui X, Y, escala e Resetar.
+- A posição é individual para cada textura do YTD.
+- A posição/escala é refletida no preview 3D.
+- A posição/escala também é aplicada no YTD final, não é só efeito visual.
+- O original fica por baixo; ao mover ou reduzir a nova imagem, áreas descobertas preservam a textura original.
+
+3. CANVAS
+- A proporção real da textura é respeitada; o canvas não força mais 1:1.
+- Textura + UV mostra apenas UV do slot atual.
+- UV mostra somente a UV isolada do slot atual.
+- Textura permite visualizar/posicionar a imagem sem a malha UV.
+- Comparação Original continua opcional, mas o padrão voltou a ser a textura inteira para evitar a antiga tela dividida parecer um erro.
+
+4. RECUPERAÇÃO
+- X/Y/escala por slot são persistidos em localStorage para continuar após F5 junto com o restante do Texture Studio.
+
+VALIDAÇÕES EXECUTADAS
+- Texture Studio regression: 10/10 PASS.
+- UI regression: 13/13 PASS.
+- Security scan: PASS.
+- Transpilação sintática: 126 TS/TSX, 0 erros.
+
+OBSERVAÇÃO
+O npm ci completo não concluiu dentro do ambiente de execução, portanto o next build de produção completo não foi afirmado como executado aqui.

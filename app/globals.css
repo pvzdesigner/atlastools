@@ -3508,3 +3508,22 @@ img,svg,canvas{max-width:100%}
   .atlas-texture-stage-scroll{padding:14px}
   .atlas-texture-stage-scroll canvas{min-width:240px}
 }
+
+/* v8.28.4 — Texture Studio: per-slot UV + direct texture positioning */
+.atlas-texture-stage-scroll{isolation:isolate}
+.atlas-texture-stage-scroll canvas{height:auto;aspect-ratio:auto;touch-action:none;user-select:none}
+.atlas-texture-stage-scroll.can-move-texture canvas{cursor:grab}
+.atlas-texture-stage-scroll.can-move-texture canvas:active{cursor:grabbing}
+.atlas-texture-move-hint{position:sticky;left:12px;bottom:12px;align-self:flex-end;z-index:5;pointer-events:none;display:flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid rgba(255,104,70,.28);border-radius:7px;background:rgba(8,11,13,.88);backdrop-filter:blur(10px);color:#ff947b;font:800 7px/1 var(--font-mono),monospace;letter-spacing:.04em;box-shadow:0 10px 28px rgba(0,0,0,.28)}
+.atlas-texture-uv-empty{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:6;width:min(330px,70%);display:grid;justify-items:center;gap:7px;padding:16px;border:1px solid #2b3439;border-radius:10px;background:rgba(10,14,16,.92);backdrop-filter:blur(12px);color:#76838a;text-align:center;pointer-events:none;box-shadow:0 24px 70px rgba(0,0,0,.42)}
+.atlas-texture-uv-empty svg{color:#ff7656}.atlas-texture-uv-empty b{color:#d8dddf;font-size:9px}.atlas-texture-uv-empty span{font-size:7px;line-height:1.55}
+.atlas-texture-transform{display:grid;gap:8px;padding:9px;border:1px solid #283137;border-radius:8px;background:#090d0f}
+.atlas-texture-transform>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.atlas-texture-transform>div:first-child span{display:flex;align-items:center;gap:6px;color:#89959a;font:800 7px/1 var(--font-mono),monospace;letter-spacing:.06em}
+.atlas-texture-transform>div:first-child button{border:0;background:transparent;color:#ff8e74;font:700 7px/1 var(--font-mono),monospace;cursor:pointer}
+.atlas-texture-transform-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.atlas-texture-transform-grid label{height:31px;border:1px solid #293238;border-radius:7px;background:#0e1315;display:grid;grid-template-columns:18px minmax(0,1fr) 14px;align-items:center;padding:0 7px;color:#68747a;font:800 7px/1 var(--font-mono),monospace}
+.atlas-texture-transform-grid input{min-width:0;width:100%;border:0;outline:0;background:transparent;color:#d8dedf;font:700 8px/1 var(--font-mono),monospace;text-align:right}
+.atlas-texture-transform-grid input::-webkit-inner-spin-button{opacity:.25}.atlas-texture-transform-grid em{font-style:normal;color:#59656a;text-align:right}
+.atlas-texture-scale{display:grid;gap:6px}.atlas-texture-scale>span{display:flex;justify-content:space-between;color:#707d83;font-size:7px}.atlas-texture-scale>span b{color:#cbd2d4}.atlas-texture-scale input{width:100%;accent-color:#ff6846}
+.atlas-texture-transform>small{color:#657278!important;font-size:7px!important;line-height:1.45}
