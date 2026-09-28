@@ -1,0 +1,17 @@
+ATLAS FiveM Tools v8.28.1 — Siren TypeScript Build Fix
+
+Correção aplicada em components/siren-studio.tsx.
+
+Erro da Vercel:
+TS2345: direction inferido como string ao importar carcols.meta.
+
+Correção:
+- imported agora é explicitamente SirenLight[]
+- callback do map retorna SirenLight
+- direction é explicitamente tipado como Direction
+- nenhuma alteração funcional no sequencer/siren export
+
+Validação local:
+- security:scan passou
+- não foi possível executar o next build completo localmente porque a instalação completa de dependências não está disponível neste ambiente.
+- o erro apontado pelo log da Vercel foi corrigido diretamente na linha/estrutura responsável.
