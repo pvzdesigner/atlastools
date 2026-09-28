@@ -1,0 +1,32 @@
+ATLAS FiveM Tools v8.28.6 — Texture Studio Performance + Detail Fix
+
+Problemas corrigidos
+1. Slots minúsculos (ex.: blank 4x4) destruíam logos/textos ao reduzir qualquer imagem importada para 4x4, resultando em cor sólida no 3D.
+2. Arrastar uma textura recriava todos os preview canvases e fazia o ModelPreview/Three.js desmontar e montar a cena novamente a cada movimento.
+3. A UV era redesenhada processando todos os triângulos a cada frame de arraste.
+4. A UV mostrava triangulação interna excessiva, dificultando visualizar as ilhas.
+5. O localStorage era escrito de forma síncrona a cada alteração de posição/escala.
+
+Correções
+- Working resolution por slot: mantém o aspect ratio original da textura GTA e cresce em potências de 2 quando a imagem importada precisa de mais resolução (máx. 4096 no editor).
+- YTD writer pode realocar uma textura que não cabe mais no allocation original para uma nova área GPU RSC7, atualizar o ponteiro GPU, resolução, stride e mipmaps sem deslocar as demais texturas.
+- Preview 3D usa canvases persistentes. Durante drag/scale apenas o conteúdo do canvas é atualizado e CanvasTexture.needsUpdate é acionado por revision; a cena Three.js não é reconstruída.
+- Preview 3D limitado a 512px por textura para interação leve. Export final usa a working resolution completa.
+- Pointer move limitado por requestAnimationFrame.
+- UV overlay pré-calculada/cached por layer/modelo e reutilizada durante o drag.
+- UV desenha bordas das ilhas em vez de todas as diagonais internas dos triângulos.
+- Persistência das transforms no localStorage com debounce de 250ms.
+- OBJ preview também recebe revision da textura sem recriar o renderer.
+
+Exemplo do bug do print
+Um slot blank 4x4 recebendo uma arte 1024x1024 antes era reduzido para 4x4. Na v8.28.6 ele pode sair 1024x1024 (mesmo aspect ratio), preservando a escrita/logo e realocando os bytes GPU no YTD quando necessário.
+
+Validação
+- Texture Studio regression: 15/15 PASS
+- UI regression: 13/13 PASS
+- Security scan: PASS
+- 127 arquivos TS/TSX transpilados para verificação sintática: 0 erros
+- Estrutura de crescimento GPU RSC7 validada contra pd_chavosv6.ytd: blank 4x4 -> 1024x1024 com novo ponteiro GPU dentro da área declarada.
+
+Observação
+O build Next completo não foi executado neste ambiente porque a instalação local de dependências não concluiu. O código alterado passou nas verificações acima.

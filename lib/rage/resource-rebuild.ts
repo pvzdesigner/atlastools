@@ -261,21 +261,79 @@ function encodeTexture(rgbaInput: Uint8ClampedArray | Uint8Array, inputWidth: nu
   const total = chunks.reduce((s,c)=>s+c.length,0), out = new Uint8Array(total); let off=0; for(const c of chunks){out.set(c,off);off+=c.length;} return { bytes: out, levels: chunks.length };
 }
 
+function gpuPointer(relativeOffset: number) {
+  return ((RSC_GPU_DATA << 28) | (relativeOffset & 0x0fffffff)) >>> 0;
+}
+
+function alignUp(value: number, alignment: number) {
+  return Math.ceil(value / alignment) * alignment;
+}
+
+/**
+ * Rebuilds one or more textures in an existing YTD. When a replacement no
+ * longer fits in the original GPU allocation (for example replacing a 4x4
+ * paint placeholder with a real 1K livery), the texture is relocated to a new
+ * GPU page and only its descriptor pointer is updated. CPU offsets and every
+ * untouched texture stay byte-for-byte in their original location.
+ */
 export function rebuildYtd(originalFile: Uint8Array, replacements: RgbaReplacement[]) {
-  const { data, cpuSize, header } = openRsc7(originalFile);
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const opened = openRsc7(originalFile);
+  let data = opened.data;
+  const cpuSize = opened.cpuSize;
+  const header = opened.header.slice();
+  let view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const textures = locateYtdTextures(data, cpuSize);
   if (!textures.length) throw new Error("Nenhuma textura reconstruível foi encontrada no YTD.");
+  const headerView = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  let declaredGpuSize = sizeFromFlag(headerView.getUint32(12, true));
+  let appendRelative = alignUp(declaredGpuSize, 0x100);
   let changed = 0;
+
+  const ensureGpuCapacity = (requiredGpuBytes: number) => {
+    if (requiredGpuBytes <= declaredGpuSize && data.byteLength >= cpuSize + declaredGpuSize) return;
+    const currentFlag = headerView.getUint32(12, true);
+    const grown = sizeFlagForMinimumBytes(requiredGpuBytes, currentFlag);
+    if (grown.size <= declaredGpuSize && data.byteLength >= cpuSize + grown.size) return;
+    const expanded = new Uint8Array(cpuSize + grown.size);
+    expanded.set(data.subarray(0, Math.min(data.length, expanded.length)));
+    data = expanded;
+    view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    declaredGpuSize = grown.size;
+    headerView.setUint32(12, grown.flag, true);
+  };
+
   for (const replacement of replacements) {
     const target = textures.find((item) => safeKey(item.name) === safeKey(replacement.name));
     if (!target) continue;
-    const targetWidth = Math.max(1, Math.min(target.width, Math.floor(replacement.targetWidth || target.width)));
-    const targetHeight = Math.max(1, Math.min(target.height, Math.floor(replacement.targetHeight || target.height)));
-    const encoded = encodeTexture(replacement.rgba, replacement.width, replacement.height, targetWidth, targetHeight, target.format, target.mipLevels);
-    if (encoded.bytes.byteLength > target.allocation) throw new Error(`A textura ${target.name} ficou maior que o espaço disponível no YTD.`);
-    data.fill(0, target.pixelData, target.pixelData + target.allocation);
-    data.set(encoded.bytes, target.pixelData);
+
+    const requestedWidth = Math.floor(replacement.targetWidth || target.width);
+    const requestedHeight = Math.floor(replacement.targetHeight || target.height);
+    const targetWidth = Math.max(1, Math.min(8192, requestedWidth));
+    const targetHeight = Math.max(1, Math.min(8192, requestedHeight));
+    const dimensionChanged = targetWidth !== target.width || targetHeight !== target.height;
+    const desiredMipLevels = dimensionChanged
+      ? Math.max(1, Math.min(14, Math.floor(Math.log2(Math.max(targetWidth, targetHeight))) + 1))
+      : target.mipLevels;
+    const encoded = encodeTexture(replacement.rgba, replacement.width, replacement.height, targetWidth, targetHeight, target.format, desiredMipLevels);
+
+    let pixelData = target.pixelData;
+    if (encoded.bytes.byteLength <= target.allocation) {
+      data.fill(0, target.pixelData, target.pixelData + target.allocation);
+    } else {
+      // Never overwrite the following texture just to make a larger image fit.
+      // Append to a fresh GPU page and repoint this descriptor instead.
+      const relative = alignUp(appendRelative, 0x100);
+      const requiredGpuBytes = relative + encoded.bytes.byteLength;
+      ensureGpuCapacity(requiredGpuBytes);
+      pixelData = cpuSize + relative;
+      appendRelative = alignUp(requiredGpuBytes, 0x100);
+      view.setUint32(target.descriptor + 112, gpuPointer(relative), true);
+    }
+
+    if (pixelData + encoded.bytes.byteLength > data.byteLength) {
+      throw new Error(`A textura ${target.name} ultrapassou a área GPU reconstruída.`);
+    }
+    data.set(encoded.bytes, pixelData);
     view.setUint16(target.descriptor + 80, targetWidth, true);
     view.setUint16(target.descriptor + 82, targetHeight, true);
     view.setUint16(target.descriptor + 86, Math.min(0xffff, strideFor(targetWidth, target.format)), true);

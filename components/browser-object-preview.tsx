@@ -5,8 +5,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { BrowserLoadedModel } from "@/lib/browser-model";
 
-export function BrowserObjectPreview({ model, textureCanvas, expanded = false }: { model: BrowserLoadedModel; textureCanvas?: HTMLCanvasElement | null; expanded?: boolean }) {
+export function BrowserObjectPreview({ model, textureCanvas, textureRevision = 0, expanded = false }: { model: BrowserLoadedModel; textureCanvas?: HTMLCanvasElement | null; textureRevision?: number; expanded?: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const liveTextureRef = useRef<THREE.CanvasTexture | null>(null);
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -24,6 +25,7 @@ export function BrowserObjectPreview({ model, textureCanvas, expanded = false }:
 
     const root = model.object.clone(true);
     const texture = textureCanvas ? new THREE.CanvasTexture(textureCanvas) : null;
+    liveTextureRef.current = texture;
     if (texture) { texture.colorSpace = THREE.SRGBColorSpace; texture.flipY = false; texture.needsUpdate = true; }
     root.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
@@ -62,8 +64,9 @@ export function BrowserObjectPreview({ model, textureCanvas, expanded = false }:
     return () => {
       cancelAnimationFrame(raf); observer.disconnect(); controls.dispose();
       root.traverse((node) => { if (node instanceof THREE.Mesh) { node.geometry.dispose(); (Array.isArray(node.material) ? node.material : [node.material]).forEach((m) => m.dispose()); } });
-      texture?.dispose(); renderer.dispose(); renderer.domElement.remove();
+      texture?.dispose(); liveTextureRef.current = null; renderer.dispose(); renderer.domElement.remove();
     };
   }, [model, textureCanvas]);
+  useEffect(() => { if (liveTextureRef.current) liveTextureRef.current.needsUpdate = true; }, [textureRevision]);
   return <div ref={hostRef} className={`browser-object-preview ${expanded ? "expanded" : ""}`}/>;
 }
