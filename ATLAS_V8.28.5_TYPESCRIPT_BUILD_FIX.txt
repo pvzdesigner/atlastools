@@ -1,0 +1,13 @@
+ATLAS FiveM Tools v8.28.5 — Texture Studio TypeScript build fix
+
+Correções:
+1. canvasFromRgba agora aceita ArrayLike<number>, cobrindo Uint8Array e Uint8ClampedArray sem conflito de tipos no Next.js/TypeScript.
+2. browserMaterialNames retorna string[] de forma explícita, e o callback de comparação do nome da textura é tipado como string.
+
+Validações executadas:
+- npm run security:scan: PASS
+- npm run test:texture-ui: 10/10 PASS
+- npm run test:ui: 13/13 PASS
+- TypeScript isolated regression for the two failing signatures: PASS
+
+Observação: npm ci no ambiente de trabalho expirou antes de instalar todas as dependências, então o next build completo não foi executado localmente. Os dois erros exatos reportados pela Vercel foram corrigidos diretamente.

@@ -70,7 +70,7 @@ function matchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
   });
 }
 
-function canvasFromRgba(rgba: Uint8Array, width: number, height: number) {
+function canvasFromRgba(rgba: ArrayLike<number>, width: number, height: number) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, width);
   canvas.height = Math.max(1, height);
@@ -165,15 +165,22 @@ function drawParsedUv(ctx: CanvasRenderingContext2D, meshes: ParsedMesh[], width
   ctx.stroke();
 }
 
-function browserMaterialNames(node: any) {
-  const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
-  return materials.flatMap((material: any) => [material?.name, material?.map?.name, material?.map?.userData?.name].filter(Boolean).map(String));
+function browserMaterialNames(node: any): string[] {
+  const materials: any[] = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
+  const names: string[] = [];
+  for (const material of materials) {
+    const candidates = [material?.name, material?.map?.name, material?.map?.userData?.name];
+    for (const candidate of candidates) {
+      if (typeof candidate === "string" && candidate.length > 0) names.push(candidate);
+    }
+  }
+  return names;
 }
 function drawObjUv(ctx: CanvasRenderingContext2D, model: BrowserLoadedModel, width: number, height: number, selectedTextureName?: string) {
   const wanted = textureKey(selectedTextureName);
   const meshNodes: any[] = [];
   model.object.traverse((node) => { if ((node as any).isMesh) meshNodes.push(node); });
-  const exact = wanted ? meshNodes.filter((node) => browserMaterialNames(node).some((name) => textureKey(name) === wanted)) : [];
+  const exact = wanted ? meshNodes.filter((node) => browserMaterialNames(node).some((name: string) => textureKey(name) === wanted)) : [];
   const nodes = exact.length ? exact : meshNodes;
   ctx.strokeStyle = "rgba(255,104,70,.9)"; ctx.lineWidth = Math.max(0.8, Math.min(width, height) / 900); ctx.beginPath();
   for (const node of nodes) {
