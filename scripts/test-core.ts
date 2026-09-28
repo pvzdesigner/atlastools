@@ -248,14 +248,15 @@ function testVehicleAnalysisAndWindowArmor() {
 
   const armorClient = buildWindowArmorClientLua("testcar");
   const executableArmorLines = armorClient.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("--"));
-  check(armorClient.includes("Frame-level enforcement") && armorClient.includes("GetGamePool('CVehicle')") && armorClient.includes("SetVehicleTyresCanBurst(vehicle, false)") && armorClient.includes("SetVehicleWheelsCanBreak(vehicle, false)"), "Client não aplica blindagem persistente aos pneus FULL.");
-  check(executableArmorLines.some((line) => line.includes("SetVehicleTyreFixed(")) && !executableArmorLines.some((line) => line.includes("SetVehicleTyreBurst(")), "Fallback determinístico de pneu FULL ausente ou runtime está forçando burst.");
+  check(armorClient.includes("GetGamePool('CVehicle')") && armorClient.includes("SetVehicleTyresCanBurst(vehicle, false)") && armorClient.includes("SetVehicleWheelsCanBreak(vehicle, false)"), "Client não aplica blindagem persistente aos pneus FULL.");
+  check(executableArmorLines.some((line) => line.includes("SetVehicleTyreFixed(")) && !executableArmorLines.some((line) => line.includes("SetVehicleTyreBurst(")), "Runtime de pneus não usa o fallback seguro esperado.");
   check(armorClient.includes('local MODEL_HASH = joaat("testcar")') && armorClient.includes("local FULL_TYRES_ENABLED = true"), "Runtime de pneus não ficou preso diretamente ao modelo exportado/estado FULL.");
+  check(armorClient.includes("local FINITE_HITS = 16") && armorClient.includes("state[tyreIndex] = remaining - 1") && armorClient.includes("SetVehicleTyresCanBurst(vehicle, true)"), "Pneus 16T perderam o contador client-side finito e isolado.");
 
   const armorServer = buildWindowArmorServerLua();
-  check(armorServer.includes("AddEventHandler('weaponDamageEvent'") && armorServer.includes("data.tyreIndex") && armorServer.includes("CancelEvent()"), "Server perdeu a barreira preventiva dos pneus.");
-  check(armorServer.includes("mode == 'finite'") && armorServer.includes("remaining - 1") && armorServer.includes("tonumber(def and def.hits) or 16"), "Server perdeu o contador independente de pneus 16T.");
-  check(!armorServer.includes("SetVehicleTyreFixed") && !armorServer.includes("SetVehicleTyreBurst"), "Server não pode reparar/forçar burst de pneu.");
+  const executableServerLines = armorServer.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("--"));
+  check(!executableServerLines.some((line) => line.includes("weaponDamageEvent")) && !executableServerLines.some((line) => line.includes("CancelEvent(")), "Runtime de pneus ainda intercepta/cancela weaponDamageEvent e pode bloquear dano de vidro/carroceria.");
+  check(!executableServerLines.some((line) => line.includes("SetVehicleTyreFixed")) && !executableServerLines.some((line) => line.includes("SetVehicleTyreBurst")), "Server não pode reparar/forçar burst de pneu.");
 
   let remaining16: number | null = 16;
   let final16 = simulateWindowArmorImpact(16, remaining16);
@@ -297,6 +298,11 @@ function testVehicleAnalysisAndWindowArmor() {
   check(metaGlassLevelForPhysicalMaterials([123, 123, undefined, 123]) === "none", "FULL físico parcial não pode ativar bulletproof global.");
   check(metaGlassLevelForPhysicalMaterials([123, 122, 123]) === "resistant", "Mistura com collision 122 precisa manter resistant.");
   check(workshopSource.includes("metaGlassLevelForWindowArmor(windowArmorEntries") && workshopSource.includes("metaGlassLevelForPhysicalMaterials(primaryPhysicalMaterialIds)"), "Export perdeu a resolução automática de flags de vidro por estado físico.");
+  check(workshopSource.includes("const buildGlassAssignments = new Map<string, GlassCollisionAssignment>()"), "Export ainda pode carregar assignment 123/FULL antigo para um novo preset 16T.");
+  check(workshopSource.includes('effectiveFlags.delete("FLAG_HAS_BULLETPROOF_GLASS")') && workshopSource.includes('effectiveFlags.add("FLAG_HAS_BULLET_RESISTANT_GLASS")'), "Guard 16T não remove BULLETPROOF / força RESISTANT.");
+  check(!workshopSource.includes('if (fullTyresEnabled) effectiveFlags.add("FLAG_HAS_STRONG_AXLES")'), "Pneus FULL ainda alteram vehicles.meta/flags de blindagem.");
+  check(workshopSource.includes("sanitizeAtlasGeneratedScriptsFromManifest") && workshopSource.includes("armor\/(?:config|client|server)\\.lua"), "Export não higieniza scripts ATLAS antigos ao reimportar um veículo.");
+  check(!workshopSource.includes('zip.file("armor/server.lua"'), "Export ainda gera o antigo server tyre interceptor.");
   check(workshopSource.includes('(["none", 16, "full"]') && workshopSource.includes("4 PNEUS 16T") && workshopSource.includes("4 PNEUS FULL") && workshopSource.includes("Tanque reforçado") && workshopSource.includes("setAllTireArmor"), "UI não expõe ORIGINAL/4 PNEUS 16T/4 PNEUS FULL/Tanque reforçado.");
   check(!workshopSource.includes("Corpo + vidros 122") && !workshopSource.includes("Corpo + vidros 123") && !workshopSource.includes("Preset do veículo inteiro / pneus"), "UI ainda contém presets globais 16T/FULL de corpo + vidro.");
   check(workshopSource.includes("Tire presets are deliberately isolated from body/glass armor") && !workshopSource.includes("setArmorEnabled(true);\n    const level: TireArmorLevel = enabled ? \"full\" : \"none\";"), "Preset de pneus ainda aciona estado global de blindagem/carroceria.");

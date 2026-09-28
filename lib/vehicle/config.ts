@@ -62,8 +62,8 @@ export const ARMOR_PRESETS: Record<ArmorLevel, { label: string; shortLabel: stri
 };
 
 export const VEHICLE_FLAGS: VehicleFlagDef[] = [
-  { id: "FLAG_HAS_BULLETPROOF_GLASS", category: "Blindagem", label: "Vidro bulletproof", description: "Vidro reforçado que aguenta mais disparos antes de quebrar.", exclusive: "glass" },
-  { id: "FLAG_HAS_BULLET_RESISTANT_GLASS", category: "Blindagem", label: "Vidro resistente", description: "Vidro resistente a disparos. Não use junto com Bulletproof Glass.", exclusive: "glass" },
+  { id: "FLAG_HAS_BULLETPROOF_GLASS", category: "Blindagem", label: "Vidro FULL", description: "Vidro não quebrável. Use somente com collision ID 123/FULL.", exclusive: "glass" },
+  { id: "FLAG_HAS_BULLET_RESISTANT_GLASS", category: "Blindagem", label: "Vidro 16T", description: "Vidro resistente finito. No Atlas corresponde ao collision ID 122 e nunca é combinado com a flag FULL.", exclusive: "glass" },
   { id: "FLAG_DISABLE_DEFORMATION", category: "Blindagem", label: "Reduzir deformação", description: "Evita que a carroceria dobre visualmente com facilidade." },
   { id: "FLAG_HAS_STRONG_AXLES", category: "Blindagem", label: "Eixos reforçados", description: "Reduz a fragilidade de rodas/eixos." },
   { id: "FLAG_IS_TANK", category: "Blindagem", label: "Comportamento de tanque", description: "Marca o veículo como tanque. Use apenas quando o asset foi criado para esse comportamento." },

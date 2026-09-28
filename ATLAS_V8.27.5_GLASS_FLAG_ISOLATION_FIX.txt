@@ -1,0 +1,48 @@
+ATLAS FiveM Tools v8.27.5 — GLASS / TYRE FLAG ISOLATION FIX
+Date: 2026-09-27
+
+PROBLEM CONFIRMED
+The previous tyre runtime used the server event weaponDamageEvent and CancelEvent()
+to protect FULL/16T tyres. This was unsafe because the event carries vehicle/tyre
+metadata for weapon damage, and cancelling the event cancels the damage event itself.
+On affected vehicles/builds/resources this can also suppress glass/body damage,
+making 16T glass look like FULL when tyre protection is enabled.
+
+STRICT GLASS RULES
+- 16T glass = physical collision ID 122.
+- 16T meta = FLAG_HAS_BULLET_RESISTANT_GLASS.
+- 16T export forcibly removes FLAG_HAS_BULLETPROOF_GLASS.
+- FULL glass = physical collision ID 123.
+- Global FLAG_HAS_BULLETPROOF_GLASS is used only when every detected physical glass
+  child in the primary YFT is explicitly 123.
+- BULLETPROOF and BULLET_RESISTANT are never exported together.
+- Glass assignments are rebuilt from the current selection on every export; stale
+  123 assignments from an older FULL selection/project are not reused.
+
+TYRE ISOLATION
+- Tyre presets no longer modify vehicles.meta.
+- FULL tyres no longer inject FLAG_HAS_STRONG_AXLES.
+- Old armor/server.lua weaponDamageEvent interceptors are removed from imported
+  projects and are not generated/referenced by the new export.
+- Old ATLAS client/config/runtime scripts are not copied over; they are regenerated
+  only when required, preventing an old script from overwriting the fixed runtime.
+- FULL tyres use client-side tyre-only native switches.
+- 4 PNEUS 16T uses an independent per-wheel client counter based on actual burst
+  attempts. It never calls CancelEvent and keeps SetVehicleTyresCanBurst(true).
+- FULL handling wheel bits remain limited to handling.meta and are removed by 16T.
+
+PD_CHAVOSV6 VALIDATION
+- Main YFT has 8 validated physical glass children.
+- Re-applying the strict 16T profile to the 16T test YFT produced:
+  patchedMaterials=0, patchedMaterialFlags=0, patchedDamageHealth=0,
+  validatedGlassGroups=8.
+  This confirms all eight targeted glass collisions were already exactly in the
+  16T profile after the first patch.
+- Re-applying the FULL profile to the FULL reference likewise produced zero changes
+  across all eight targets, confirming the 122 and 123 profiles are distinct.
+
+IMPORTANT
+This environment can validate the resource binary/meta/runtime output but cannot
+launch a live FiveM server/client session. A separate pd_chavosv6 strict 16T resource
+is included as a diagnostic output with tyres left ORIGINAL and no ATLAS runtime,
+so native 122 + RESISTANT behavior can be tested without any tyre script involved.
