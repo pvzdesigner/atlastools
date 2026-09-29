@@ -1,0 +1,22 @@
+ATLAS v8.30.2 — UV Persistent + Texture Quality Fix
+
+Principais mudanças:
+- UV organizado agora pode ser gravado de verdade no YFT/YDD usando patchDrawableUvs.
+- Export em UV ORGANIZADO gera pacote ZIP com YTD + modelo YFT/YDD correspondente.
+- O YTD organizado deixa de ser bakeado de volta para a UV antiga quando a UV persistente está ativa.
+- Preview 3D usa uvOverrides do mesmo layout organizado que será exportado.
+- Preview da textura organizada usa a textura organizada diretamente, evitando dupla reprojeção e perda de nitidez.
+- Texturas de preview usam mipmaps trilineares e anisotropia até 16x.
+- Layout UV reorganizado para parecer mais com um template de plotagem: lateral esquerda em faixa superior, carroceria/topo no centro e lateral direita em faixa inferior.
+- Download do UV organizado ficou neutro: preenchimento leve, wireframe interno e contorno limpo, sem labels/especificações.
+- Export do slot selecionado funciona mesmo sem textura nova: o Atlas reorganiza a textura original e grava a nova UV no modelo.
+
+Validações executadas:
+- npm run test:ui: 13/13 PASS
+- npm run test:texture-ui: 24/24 PASS
+- npm run test:texture-pro: 12/12 PASS
+- npm run security:scan: PASS
+- transpile TypeScript/TSX dos arquivos alterados: PASS
+
+Observação:
+O next build completo não foi executado localmente porque a reinstalação de node_modules expirou no ambiente. Os testes estáticos e a transpilação dos arquivos modificados passaram.

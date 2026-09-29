@@ -158,9 +158,10 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       texture.flipY = liveTextureFlipY;
       texture.wrapS = THREE.RepeatWrapping;
       texture.wrapT = THREE.RepeatWrapping;
-      texture.generateMipmaps = false;
-      texture.minFilter = THREE.LinearFilter;
+      texture.generateMipmaps = true;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
       texture.magFilter = THREE.LinearFilter;
+      texture.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
       texture.userData.sourceKey = key;
       // findTexture() uses color-space-qualified cache keys. Register the live
       // canvas in that same namespace so the material actually consumes it.
@@ -197,10 +198,10 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
         texture.flipY = textureDomain === "ped" ? false : true;
         texture.wrapS = THREE.RepeatWrapping;
         texture.wrapT = THREE.RepeatWrapping;
-        texture.minFilter = THREE.LinearFilter;
+        texture.minFilter = THREE.LinearMipmapLinearFilter;
         texture.magFilter = THREE.LinearFilter;
-        texture.generateMipmaps = false;
-        texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        texture.generateMipmaps = true;
+        texture.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
         texture.needsUpdate = true;
         textureCache.set(cacheKey, texture);
         return texture;

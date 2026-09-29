@@ -12,6 +12,7 @@ export type UvTriangle = {
   uv: [UvPoint, UvPoint, UvPoint];
   positions?: [[number, number, number], [number, number, number], [number, number, number]];
   organized?: [OrganizedPoint, OrganizedPoint, OrganizedPoint];
+  vertexIndices: [number, number, number];
 };
 
 export type UvIsland = {
@@ -70,7 +71,7 @@ export function extractUvTriangles(meshes: ParsedMesh[]): UvTriangle[] {
           [pos[ic * 3], pos[ic * 3 + 1], pos[ic * 3 + 2]],
         ];
       }
-      out.push({ id: id++, meshId: mesh.id, meshName: mesh.name, drawableName: mesh.drawableName, materialName: mesh.materialName, uv: points, positions });
+      out.push({ id: id++, meshId: mesh.id, meshName: mesh.name, drawableName: mesh.drawableName, materialName: mesh.materialName, uv: points, positions, vertexIndices: [ia, ib, ic] });
     }
   }
   return out;
@@ -237,12 +238,12 @@ function classifyZone(triangles: UvTriangle[], bounds3d?: { min: [number, number
 }
 
 const ZONE_RECTS: Record<LayoutZone, { x: number; y: number; width: number; height: number }> = {
-  front: { x: 0.03, y: 0.04, width: 0.19, height: 0.23 },
-  top: { x: 0.25, y: 0.04, width: 0.50, height: 0.25 },
-  rear: { x: 0.78, y: 0.04, width: 0.19, height: 0.23 },
-  left: { x: 0.03, y: 0.34, width: 0.45, height: 0.30 },
-  right: { x: 0.52, y: 0.34, width: 0.45, height: 0.30 },
-  misc: { x: 0.03, y: 0.70, width: 0.94, height: 0.25 },
+  left: { x: 0.04, y: 0.03, width: 0.92, height: 0.18 },
+  front: { x: 0.01, y: 0.25, width: 0.10, height: 0.22 },
+  top: { x: 0.12, y: 0.23, width: 0.76, height: 0.46 },
+  rear: { x: 0.89, y: 0.25, width: 0.10, height: 0.22 },
+  misc: { x: 0.06, y: 0.70, width: 0.88, height: 0.08 },
+  right: { x: 0.04, y: 0.79, width: 0.92, height: 0.18 },
 };
 
 function projectPoint(zone: LayoutZone, point: [number, number, number]): [number, number] {
@@ -345,4 +346,26 @@ export function layoutStats(layout: UvOrganizerLayout) {
     triangleCount: layout.triangleCount,
     utilizationPercent: Math.round(layout.utilization * 100),
   };
+}
+
+
+export function buildOrganizedUvOverrides(layout: UvOrganizerLayout, meshes: ParsedMesh[]) {
+  const meshMap = new Map(meshes.map((mesh) => [mesh.id, mesh]));
+  const overrides: Record<string, Float32Array> = {};
+  for (const island of layout.islands) {
+    for (const tri of island.triangles) {
+      const mesh = meshMap.get(tri.meshId);
+      if (!mesh || !tri.vertexIndices) continue;
+      const next = overrides[mesh.id] || new Float32Array(mesh.uvs);
+      for (let i = 0; i < 3; i += 1) {
+        const vertexIndex = tri.vertexIndices[i];
+        if (vertexIndex * 2 + 1 >= next.length) continue;
+        const organized = tri.organized?.[i] || originalUvToPacked(island, tri.uv[i]);
+        next[vertexIndex * 2] = Math.max(0, Math.min(1, organized[0]));
+        next[vertexIndex * 2 + 1] = Math.max(0, Math.min(1, 1 - organized[1]));
+      }
+      overrides[mesh.id] = next;
+    }
+  }
+  return overrides;
 }

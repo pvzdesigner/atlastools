@@ -95,6 +95,17 @@ export function drawOrganizedGuide(ctx: CanvasRenderingContext2D, layout: UvOrga
   ctx.lineCap = "round";
   for (const island of layout.islands) {
     const selected = island.id === selectedIslandId;
+    // Subtle internal topology makes the organized UV usable for livery work
+    // without turning it back into the unreadable all-mesh wireframe.
+    ctx.strokeStyle = selected ? "rgba(255,255,255,.28)" : "rgba(220,228,232,.18)";
+    ctx.lineWidth = selected ? 1.0 : 0.65;
+    ctx.beginPath();
+    for (const tri of island.triangles) {
+      const points = [0, 1, 2].map((vertex) => organizedPixel(island, tri, vertex, width, height)) as [Point, Point, Point];
+      ctx.moveTo(points[0][0], points[0][1]); ctx.lineTo(points[1][0], points[1][1]);
+      ctx.lineTo(points[2][0], points[2][1]); ctx.closePath();
+    }
+    ctx.stroke();
     ctx.strokeStyle = selected ? "rgba(255,202,85,.98)" : "rgba(255,104,70,.96)";
     ctx.lineWidth = selected ? 2.4 : 1.2;
     const edges = new Map<string, { a: Point; b: Point; count: number }>();

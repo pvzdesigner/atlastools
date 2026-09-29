@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, Eye, EyeOff, FileImage, Layers3, LoaderCircle, Maximize2, Minimize2, Move, RefreshCcw, RotateCcw, ScanLine, Sparkles, UploadCloud } from "lucide-react";
 import { collectResourceEntries, baseName, extOf, type ResourceEntry } from "@/lib/resource/files";
 import { parseRageFile, parseUploads, readableBytes } from "@/lib/rage/client";
-import { rebuildYtd } from "@/lib/rage/resource-rebuild";
+import { patchDrawableUvs, rebuildYtd } from "@/lib/rage/resource-rebuild";
 import { decodeTexture } from "@/lib/rage/texture";
 import type { ParsedAsset, ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { decodeTextureReplacement } from "@/lib/ped-studio/replacement";
@@ -19,8 +19,9 @@ import { ToolShell } from "./tool-shell";
 import { UploadedFileLibrary } from "./uploaded-file-library";
 import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
 import { clearWorkspaceFiles, loadWorkspaceFiles, saveWorkspaceFiles } from "@/lib/browser/session-files";
-import { buildUvOrganizerLayout, layoutStats, originalUvToPacked, type UvOrganizerLayout } from "@/lib/texture/uv-organizer";
+import { buildOrganizedUvOverrides, buildUvOrganizerLayout, layoutStats, originalUvToPacked, type UvOrganizerLayout } from "@/lib/texture/uv-organizer";
 import { bakeOrganizedIntoOriginal, drawOrganizedGuide, renderOriginalIntoOrganized } from "@/lib/texture/uv-bake";
+import JSZip from "jszip";
 
 type PreviewMode = "auto" | "vehicle" | "clothing" | "ped";
 type StageMode = "texture-uv" | "texture" | "uv";
@@ -111,6 +112,22 @@ function triggerCanvasDownload(canvas: HTMLCanvasElement, fileName: string) {
   }, "image/png");
 }
 
+function allMatchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
+  if (!texture) return [] as ParsedMesh[];
+  const wanted = textureKey(texture.name);
+  if (!wanted) return [] as ParsedMesh[];
+  return meshes.filter((mesh) => {
+    const names = [mesh.textureName, mesh.material?.textureName, ...(mesh.textureNames || []), ...(mesh.textureReferences || []).map((ref) => ref.name)];
+    return names.some((name) => textureKey(name) === wanted);
+  }).filter((mesh) => !mesh.previewOnly && !mesh.source?.synthetic);
+}
+
+function organizedTextureOutputSize(texture: ParsedTexture, replacement?: Replacement) {
+  const largest = Math.max(texture.width, texture.height, replacement?.width || 0, replacement?.height || 0);
+  const floor = largest <= 256 ? 2048 : largest <= 1024 ? 2048 : nextPowerOfTwo(largest);
+  return Math.min(4096, Math.max(1024, floor));
+}
+
 function matchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
   if (!texture) return [] as ParsedMesh[];
   const wanted = textureKey(texture.name);
@@ -168,13 +185,18 @@ function workingTextureDimensions(target: ParsedTexture, replacement?: Replaceme
   const baseH = Math.max(1, target.height);
   if (!replacement) return { width: baseW, height: baseH, upscaled: false };
 
-  // A 4x4/16x16 paint placeholder cannot preserve a logo or lettering. Grow in
-  // powers of two while keeping the ORIGINAL texture aspect ratio, which keeps
-  // normalized UV coordinates stable on the GTA mesh.
+  // A 4x4/16x16/64x64 placeholder destroys any readable logo. Keep the GTA UV
+  // ratios intact, but force a sane working resolution when the incoming slot
+  // is only a tiny paint mask.
   const ratio = Math.max(1, replacement.width / baseW, replacement.height / baseH);
   const requestedScale = nextPowerOfTwo(ratio);
+  const tinyBase = Math.max(baseW, baseH) <= 128;
+  const qualityFloor = tinyBase
+    ? Math.min(maxDimension, Math.max(1024, nextPowerOfTwo(Math.max(replacement.width, replacement.height))))
+    : 0;
+  const floorScale = qualityFloor ? Math.max(1, Math.ceil(qualityFloor / Math.max(baseW, baseH))) : 1;
   const capScale = Math.max(1, Math.floor(Math.min(maxDimension / baseW, maxDimension / baseH)));
-  const scale = Math.max(1, Math.min(requestedScale, capScale));
+  const scale = Math.max(1, Math.min(Math.max(requestedScale, floorScale), capScale));
   const width = Math.max(baseW, Math.min(maxDimension, Math.round(baseW * scale)));
   const height = Math.max(baseH, Math.min(maxDimension, Math.round(baseH * scale)));
   return { width, height, upscaled: width !== baseW || height !== baseH };
@@ -281,26 +303,33 @@ function drawParsedUv(ctx: CanvasRenderingContext2D, meshes: ParsedMesh[], width
 
 function drawOrganizedPrintableUv(ctx: CanvasRenderingContext2D, layout: UvOrganizerLayout, width: number, height: number, selectedIslandId?: string) {
   ctx.save();
-  ctx.fillStyle = "#f2f4f5";
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
   for (const island of layout.islands) {
     const selected = island.id === selectedIslandId;
+    const edges = new Map<string, { a: [number, number]; b: [number, number]; count: number }>();
+    const key = (p: [number, number]) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
+    ctx.fillStyle = selected ? "rgba(255,255,255,.16)" : "rgba(234,238,240,.10)";
+    ctx.strokeStyle = selected ? "rgba(255,190,76,.56)" : "rgba(220,226,229,.34)";
+    ctx.lineWidth = Math.max(.55, width / 4200);
     for (const tri of island.triangles) {
       const points = tri.uv.map((p, index) => {
         const packed = tri.organized?.[index] || originalUvToPacked(island, p);
         return [packed[0] * width, packed[1] * height] as [number, number];
       }) as [[number, number], [number, number], [number, number]];
-      ctx.beginPath();
-      ctx.moveTo(points[0][0], points[0][1]);
-      ctx.lineTo(points[1][0], points[1][1]);
-      ctx.lineTo(points[2][0], points[2][1]);
-      ctx.closePath();
-      ctx.fillStyle = selected ? "#ffffff" : "#eff2f3";
-      ctx.fill();
+      ctx.beginPath(); ctx.moveTo(points[0][0], points[0][1]); ctx.lineTo(points[1][0], points[1][1]); ctx.lineTo(points[2][0], points[2][1]); ctx.closePath(); ctx.fill(); ctx.stroke();
+      const add = (a: [number, number], b: [number, number]) => { const ka = key(a), kb = key(b), id = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`; const current = edges.get(id); if (current) current.count += 1; else edges.set(id, { a, b, count: 1 }); };
+      add(points[0], points[1]); add(points[1], points[2]); add(points[2], points[0]);
     }
+    ctx.strokeStyle = selected ? "rgba(255,190,76,.98)" : "rgba(246,248,249,.94)";
+    ctx.lineWidth = Math.max(1.2, width / 1800);
+    ctx.beginPath();
+    for (const edge of edges.values()) { if (edge.count !== 1) continue; ctx.moveTo(edge.a[0], edge.a[1]); ctx.lineTo(edge.b[0], edge.b[1]); }
+    ctx.stroke();
   }
   ctx.restore();
-  drawOrganizedGuide(ctx, layout, width, height, selectedIslandId, false);
 }
+
 
 function browserMaterialNames(node: any): string[] {
   const materials: any[] = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
@@ -376,14 +405,19 @@ function bakeOrganizedReplacement(target: ParsedTexture, replacement: Replacemen
   return bakeOrganizedIntoOriginal(organized, originalTextureCanvas(target), layout, working.width, working.height);
 }
 
+function previewTextureDimension(target: ParsedTexture, replacement: Replacement) {
+  const working = workingTextureDimensions(target, replacement, 2048);
+  const largest = Math.max(working.width, working.height);
+  return Math.min(2048, Math.max(1024, largest));
+}
+
 function renderLiveTexture(canvas: HTMLCanvasElement, target: ParsedTexture, replacement: Replacement, transform: TextureTransform, uvSpace: UvSpace, layout?: UvOrganizerLayout) {
+  const previewSize = previewTextureDimension(target, replacement);
   if (uvSpace === "organized" && layout?.islands.length) {
-    const working = workingTextureDimensions(target, replacement, 384);
-    const organized = composeOrganizedTextureCanvas(target, replacement, transform, layout, 384);
-    const baked = bakeOrganizedIntoOriginal(organized, originalTextureCanvas(target), layout, working.width, working.height);
-    return copyCanvasInto(canvas, baked);
+    const organized = composeOrganizedTextureCanvas(target, replacement, transform, layout, previewSize);
+    return copyCanvasInto(canvas, organized);
   }
-  return renderComposedTexture(canvas, target, replacement, transform, 384);
+  return renderComposedTexture(canvas, target, replacement, transform, previewSize);
 }
 function drawObjUv(ctx: CanvasRenderingContext2D, model: BrowserLoadedModel, width: number, height: number, selectedTextureName?: string) {
   const wanted = textureKey(selectedTextureName);
@@ -418,6 +452,7 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const uvOverlayRef = useRef<HTMLCanvasElement | null>(null);
+  const baseStageRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ pointerId: number; x: number; y: number; startX: number; startY: number } | null>(null);
   const pendingTransformRef = useRef<TextureTransform | null>(null);
   const liveTransformRef = useRef<TextureTransform>(transform);
@@ -429,8 +464,22 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
   useEffect(() => { liveTransformRef.current = transform; drawStageRef.current(transform); }, [transform.x, transform.y, transform.scale]);
 
   useEffect(() => {
-    if (!texture) { uvOverlayRef.current = null; return; }
+    if (!texture) { uvOverlayRef.current = null; baseStageRef.current = null; return; }
     const size = hasOrganized ? { width: 640, height: 640 } : stageSize(texture, replacement);
+
+    const base = document.createElement("canvas");
+    base.width = size.width; base.height = size.height;
+    const baseCtx = base.getContext("2d");
+    if (baseCtx) {
+      for (let y = 0; y < size.height; y += 32) for (let x = 0; x < size.width; x += 32) {
+        baseCtx.fillStyle = ((x / 32 + y / 32) % 2) ? "#15191c" : "#0f1214";
+        baseCtx.fillRect(x, y, 32, 32);
+      }
+      if (hasOrganized && organizerLayout) baseCtx.drawImage(renderOriginalIntoOrganized(originalTextureCanvas(texture), organizerLayout, size.width), 0, 0, size.width, size.height);
+      else baseCtx.drawImage(originalTextureCanvas(texture), 0, 0, size.width, size.height);
+    }
+    baseStageRef.current = base;
+
     const overlay = document.createElement("canvas"); overlay.width = size.width; overlay.height = size.height;
     const ctx = overlay.getContext("2d"); if (!ctx) { uvOverlayRef.current = null; return; }
     if (hasOrganized && organizerLayout) drawOrganizedGuide(ctx, organizerLayout, size.width, size.height, selectedIslandId, false);
@@ -446,20 +495,16 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
       if (canvas.height !== size.height) canvas.height = size.height;
       const ctx = canvas.getContext("2d", { alpha: true }); if (!ctx) return;
       ctx.clearRect(0, 0, size.width, size.height);
+      const cachedBase = baseStageRef.current;
       const cell = 32;
       for (let y = 0; y < size.height; y += cell) for (let x = 0; x < size.width; x += cell) {
         ctx.fillStyle = ((x / cell + y / cell) % 2) ? "#15191c" : "#0f1214";
         ctx.fillRect(x, y, cell, cell);
       }
+      if (mode !== "uv" && cachedBase) ctx.drawImage(cachedBase, 0, 0, size.width, size.height);
       if (mode !== "uv") {
         try {
-          let base: HTMLCanvasElement;
-          if (hasOrganized && organizerLayout) base = renderOriginalIntoOrganized(originalTextureCanvas(texture), organizerLayout, size.width);
-          else {
-            base = document.createElement("canvas"); base.width = size.width; base.height = size.height;
-            base.getContext("2d")?.drawImage(originalTextureCanvas(texture), 0, 0, size.width, size.height);
-          }
-          ctx.drawImage(base, 0, 0, size.width, size.height);
+          const base = cachedBase;
           if (replacement) {
             const source = replacementTextureCanvas(replacement);
             const scale = Math.max(0.05, Math.min(6, next.scale || 1));
@@ -471,7 +516,8 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
               const composed = document.createElement("canvas"); composed.width = size.width; composed.height = size.height;
               const cctx = composed.getContext("2d");
               if (cctx) {
-                cctx.drawImage(base, 0, 0, size.width, size.height); cctx.drawImage(source, x, y, w, h);
+                if (base) cctx.drawImage(base, 0, 0, size.width, size.height);
+                cctx.drawImage(source, x, y, w, h);
                 ctx.save(); ctx.beginPath(); ctx.rect(size.width / 2, 0, size.width / 2, size.height); ctx.clip(); ctx.drawImage(composed, 0, 0); ctx.restore();
                 ctx.strokeStyle = "rgba(255,255,255,.62)"; ctx.setLineDash([8, 8]); ctx.beginPath(); ctx.moveTo(size.width / 2, 0); ctx.lineTo(size.width / 2, size.height); ctx.stroke(); ctx.setLineDash([]);
               }
@@ -554,9 +600,12 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   const organizerLayout = useMemo(() => buildUvOrganizerLayout(selectedUvMeshes), [selectedUvMeshes]);
   const organizerInfo = useMemo(() => layoutStats(organizerLayout), [organizerLayout]);
   const selectedUvSpace: UvSpace = selectedKey ? textureUvSpaces[selectedKey] || (organizerLayout.islands.length ? "organized" : "real") : "real";
+  const organizedPreviewUvs = useMemo(() => selectedUvSpace === "organized" ? buildOrganizedUvOverrides(organizerLayout, selectedUvMeshes) : undefined, [selectedUvSpace, organizerLayout, selectedUvMeshes]);
   const sourceYtd = useMemo(() => selectedTexture ? sourceEntryForTexture(entries, selectedTexture) : undefined, [entries, selectedTexture]);
   const effectiveMode: Exclude<PreviewMode, "auto"> = previewMode === "auto" ? (assets.some((asset) => asset.kind === "yft") ? "vehicle" : "clothing") : previewMode;
   const changedCount = Object.keys(replacements).length;
+  const canExportSelected = Boolean(selectedReplacement) || (selectedUvSpace === "organized" && organizerLayout.islands.length > 0);
+  const exportsPersistentUv = selectedUvSpace === "organized" && organizerLayout.islands.length > 0;
 
   useEffect(() => {
     const markKeepRecovery = () => { keepRecoveryRef.current = true; };
@@ -658,28 +707,104 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     const sourceName = baseName(sourceYtd.path).toLowerCase();
     const sameYtd = textures.filter((texture) => baseName(texture.sourceFileName || "").toLowerCase() === sourceName || (!texture.sourceFileName && sourceYtd));
     const candidates = exportScope === "selected" ? sameYtd.filter((texture) => textureId(texture) === selectedKey) : sameYtd;
-    const changes = candidates.flatMap((texture) => {
-      const key = textureId(texture); const replacement = replacements[key]; if (!replacement) return [];
+    const modelPatches = new Map<string, Map<string, { mesh: ParsedMesh; uvs: Float32Array }>>();
+    const changes: Array<{ texture: ParsedTexture; replacement: Replacement; targetWidth: number; targetHeight: number; space: UvSpace }> = [];
+
+    for (const texture of candidates) {
+      const key = textureId(texture);
+      const replacement = replacements[key];
+      if (exportScope === "changed" && !replacement) continue;
       let matched = matchingUvMeshes(organizerSourceMeshes, texture);
       if (!matched.length && browserUvMeshes.length && textures.length === 1) matched = browserUvMeshes;
       const layout = buildUvOrganizerLayout(matched);
       const space = textureUvSpaces[key] || (layout.islands.length ? "organized" : "real");
-      let canvas: HTMLCanvasElement;
-      if (space === "organized" && layout.islands.length) canvas = bakeOrganizedReplacement(texture, replacement, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM, layout, 4096);
-      else canvas = composeTextureCanvas(texture, replacement, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM);
+
+      if (space === "organized" && layout.islands.length) {
+        const size = organizedTextureOutputSize(texture, replacement);
+        const canvas = replacement
+          ? composeOrganizedTextureCanvas(texture, replacement, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM, layout, size)
+          : renderOriginalIntoOrganized(originalTextureCanvas(texture), layout, size);
+        const composed = replacementFromCanvas(canvas, replacement?.fileName || `${texture.name}-organized.png`);
+        changes.push({ texture, replacement: composed, targetWidth: canvas.width, targetHeight: canvas.height, space });
+
+        const uvOverrides = buildOrganizedUvOverrides(layout, matched);
+        for (const mesh of matched) {
+          const source = mesh.source;
+          const uvs = uvOverrides[mesh.id];
+          if (!source?.fileName || source.synthetic || !uvs) continue;
+          const ext = extOf(source.fileName);
+          if (ext !== "yft" && ext !== "ydd") continue;
+          const fileKey = baseName(source.fileName).toLowerCase();
+          const perFile = modelPatches.get(fileKey) || new Map();
+          perFile.set(mesh.id, { mesh, uvs });
+          modelPatches.set(fileKey, perFile);
+        }
+        continue;
+      }
+
+      if (!replacement) continue;
+      const canvas = composeTextureCanvas(texture, replacement, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM);
       const composed = replacementFromCanvas(canvas, replacement.fileName);
-      return [{ texture, replacement: composed, targetWidth: canvas.width, targetHeight: canvas.height, space }];
-    });
-    if (!changes.length) { setNotice(exportScope === "selected" ? "O slot selecionado ainda não foi alterado." : "Nenhum slot alterado neste YTD."); return; }
-    setExporting(true); setValidated(false); setNotice(`Reconstruindo ${changes.length} textura(s) no YTD · ${exportScope === "selected" ? "somente selecionada" : "somente alteradas"}…`);
+      changes.push({ texture, replacement: composed, targetWidth: canvas.width, targetHeight: canvas.height, space });
+    }
+
+    if (!changes.length) {
+      setNotice(exportScope === "selected" ? "O slot selecionado ainda não foi alterado e não há UV organizado para aplicar." : "Nenhum slot alterado neste YTD.");
+      return;
+    }
+
+    const wantsPersistentUv = changes.some((change) => change.space === "organized");
+    if (wantsPersistentUv && !modelPatches.size) {
+      setNotice("O UV organizado está pronto, mas este asset não expôs offsets seguros de YFT/YDD para gravar a UV no arquivo do carro.");
+      return;
+    }
+
+    setExporting(true); setValidated(false);
+    setNotice(wantsPersistentUv ? "Reconstruindo YTD e gravando o UV organizado no arquivo do veículo…" : `Reconstruindo ${changes.length} textura(s) no YTD…`);
     try {
       const rebuilt = rebuildYtd(sourceYtd.bytes, changes.map(({ texture, replacement, targetWidth, targetHeight }) => ({ name: texture.name, rgba: replacement.rgba, width: replacement.width, height: replacement.height, targetWidth, targetHeight })));
-      const owned = rebuilt.slice(); const validationFile = new File([owned.buffer as ArrayBuffer], baseName(sourceYtd.path), { type: "application/octet-stream" }); const reparsed = await parseRageFile(validationFile);
-      for (const { texture, targetWidth, targetHeight } of changes) { const check = reparsed.textures.find((item) => item.name.toLowerCase() === texture.name.toLowerCase()); if (!check) throw new Error(`Validação falhou: ${texture.name} sumiu do YTD.`); if (check.width !== targetWidth || check.height !== targetHeight) throw new Error(`Validação falhou: ${texture.name} deveria sair em ${targetWidth}×${targetHeight}, mas voltou como ${check.width}×${check.height}.`); }
-      setValidated(true); setNotice(`Validado: ${changes.length} slot(s) reconstruído(s). ${reparsed.textures.length - changes.length} textura(s) permaneceram preservadas no YTD.`);
-      const downloadBytes = rebuilt.slice(); await downloadBlobWithCredits(new Blob([downloadBytes.buffer as ArrayBuffer], { type: "application/octet-stream" }), baseName(sourceYtd.path), "textureeditor");
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Falha ao reconstruir o YTD."); }
-    finally { setExporting(false); }
+      const owned = rebuilt.slice();
+      const validationFile = new File([owned.buffer as ArrayBuffer], baseName(sourceYtd.path), { type: "application/octet-stream" });
+      const reparsed = await parseRageFile(validationFile);
+      for (const { texture, targetWidth, targetHeight } of changes) {
+        const check = reparsed.textures.find((item) => item.name.toLowerCase() === texture.name.toLowerCase());
+        if (!check) throw new Error(`Validação falhou: ${texture.name} sumiu do YTD.`);
+        if (check.width !== targetWidth || check.height !== targetHeight) throw new Error(`Validação falhou: ${texture.name} deveria sair em ${targetWidth}×${targetHeight}, mas voltou como ${check.width}×${check.height}.`);
+      }
+
+      if (wantsPersistentUv && modelPatches.size) {
+        const zip = new JSZip();
+        zip.file(baseName(sourceYtd.path), rebuilt);
+        let patchedModels = 0;
+        for (const [fileKey, patchMap] of modelPatches) {
+          const entry = entries.find((item) => baseName(item.path).toLowerCase() === fileKey);
+          if (!entry) continue;
+          const patches = [...patchMap.values()].map(({ mesh, uvs }) => ({ meshId: mesh.id, source: mesh.source!, uvs }));
+          if (!patches.length) continue;
+          const patched = patchDrawableUvs(entry.bytes, patches);
+          const checkFile = new File([patched.slice().buffer as ArrayBuffer], baseName(entry.path), { type: "application/octet-stream" });
+          await parseRageFile(checkFile);
+          zip.file(baseName(entry.path), patched);
+          patchedModels += 1;
+        }
+        if (!patchedModels) throw new Error("Não foi possível gravar a UV organizada em nenhum YFT/YDD do veículo.");
+        zip.file("ATLAS_UV_README.txt", "UV organizado aplicado ao modelo e ao YTD. Use os dois arquivos juntos no resource FiveM.\n");
+        const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
+        const stem = baseName(sourceYtd.path).replace(/\.ytd$/i, "");
+        await downloadBlobWithCredits(blob, `${stem}-UV-ORGANIZADO.zip`, "textureeditor");
+        setValidated(true);
+        setNotice(`Validado: YTD + ${patchedModels} arquivo(s) YFT/YDD exportados com o UV organizado gravado de verdade.`);
+      } else {
+        const downloadBytes = rebuilt.slice();
+        await downloadBlobWithCredits(new Blob([downloadBytes.buffer as ArrayBuffer], { type: "application/octet-stream" }), baseName(sourceYtd.path), "textureeditor");
+        setValidated(true);
+        setNotice(`Validado: ${changes.length} slot(s) reconstruído(s). As demais texturas foram preservadas.`);
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Falha ao reconstruir o asset.");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const downloadOrganizedGuide = () => {
@@ -715,7 +840,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     void loadSources(combined);
   };
 
-  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureName={selectedTexture?.name} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={effectiveMode} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.02} showroom/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
+  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureName={selectedTexture?.name} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={effectiveMode} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} uvOverrides={organizedPreviewUvs} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.02} showroom/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
 
   return <ToolShell title="TEXTURE STUDIO" badge="LIVE" onBack={onBack} status="YTD / UV / 3D">
     <input ref={sourceInputRef} hidden type="file" multiple accept=".zip,.oiv,.rpf,.yft,.ydd,.ytd,.ydr,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp,.meta,.xml" onChange={(event: React.ChangeEvent<HTMLInputElement>) => { const files = Array.from(event.target.files || []); if (files.length) void loadSources(files); event.currentTarget.value = ""; }}/>
@@ -777,9 +902,9 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
           </section>
 
           <section className="atlas-texture-export">
-            <div><Check size={14}/><span><b>Exportação seletiva</b><small>O YTD continua válido; somente os slots escolhidos são reconstruídos. Todos os demais bytes/texturas são preservados.</small></span></div>
+            <div><Check size={14}/><span><b>{exportsPersistentUv ? "Exportação UV persistente" : "Exportação seletiva"}</b><small>{exportsPersistentUv ? "O Atlas grava o UV organizado no YFT/YDD e gera o YTD correspondente. Os dois arquivos precisam ser usados juntos." : "Somente os slots escolhidos são reconstruídos; as demais texturas são preservadas."}</small></span></div>
             <label className="atlas-texture-export-scope"><span>ALTERAR NO YTD</span><select value={exportScope} onChange={(event: React.ChangeEvent<HTMLSelectElement>) => setExportScope(event.target.value as ExportScope)}><option value="selected">Somente slot selecionado</option><option value="changed">Todos os slots alterados</option></select></label>
-            <button className="tool-primary" disabled={(exportScope === "selected" ? !selectedReplacement : !changedCount) || !sourceYtd || exporting} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={15}/> : <Check size={15}/>} {exporting ? "Validando…" : exportScope === "selected" ? "Gerar YTD · selecionado" : `Gerar YTD · ${changedCount} alterados`}</button>
+            <button className="tool-primary" disabled={(exportScope === "selected" ? !canExportSelected : !changedCount) || !sourceYtd || exporting} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={15}/> : <Check size={15}/>} {exporting ? "Validando…" : exportsPersistentUv && exportScope === "selected" ? "Exportar YTD + YFT/YDD" : exportScope === "selected" ? "Gerar YTD · selecionado" : `Gerar YTD · ${changedCount} alterados`}</button>
             {validated && <small><Check size={11}/> Reimportado e validado pelo parser ATLAS.</small>}
           </section>
           <details className="atlas-texture-files"><summary>Arquivos salvos</summary><UploadedFileLibrary compact title="Biblioteca" onOpen={openLibraryFile}/></details>

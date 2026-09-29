@@ -45,7 +45,15 @@ export function BrowserObjectPreview({ model, textureCanvas, textureName, textur
     const texture = textureCanvas ? new THREE.CanvasTexture(textureCanvas) : null;
     const wantedTexture = textureKey(textureName);
     liveTextureRef.current = texture;
-    if (texture) { texture.colorSpace = THREE.SRGBColorSpace; texture.flipY = false; texture.needsUpdate = true; }
+    if (texture) {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.flipY = false;
+      texture.generateMipmaps = true;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      texture.needsUpdate = true;
+    }
     root.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
       node.geometry = node.geometry.clone();

@@ -14,7 +14,8 @@ const checks = [
   ['drag no longer pushes React state every frame', tex.includes('drawStageRef.current(next)') && !tex.includes('setLiveTransform(next)')],
   ['organized editor uses lighter 640 canvas', tex.includes('width: 640, height: 640')],
   ['right organizer UI is simplified', tex.includes('atlas-uv-organizer-simple') && !tex.includes('atlas-uv-island-list">')],
-  ['UV download is clean without labels', tex.includes('drawOrganizedPrintableUv') && tex.includes('drawOrganizedGuide(ctx, layout, width, height, selectedIslandId, false)')],
+  ['UV download is clean without labels', tex.includes('drawOrganizedPrintableUv') && !tex.includes('ctx.fillText(island.label')],
+  ['organized UV can be written into YFT/YDD', tex.includes('patchDrawableUvs') && uv.includes('buildOrganizedUvOverrides')],
 ];
 let ok=0;
 for(const [name, pass] of checks){ console.log(pass?'PASS ':'FAIL ', name); if(pass) ok++; }
