@@ -698,7 +698,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     const ctx = canvas.getContext("2d"); if (!ctx) return;
     ctx.fillStyle = "#090c0e"; ctx.fillRect(0, 0, size, size);
     if (organizerLayout.islands.length) {
-      drawOrganizedPrintableUv(ctx, organizerLayout, size, size, selectedIsland?.id);
+      drawOrganizedPrintableUv(ctx, organizerLayout, size, size, selectedIslandId || undefined);
       triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-uvmap.png`);
       setNotice(`UVMap organizado baixado.`);
       return;

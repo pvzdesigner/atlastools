@@ -1,0 +1,6 @@
+ATLAS v8.30.1
+
+Build fix:
+- Corrigida referência órfã selectedIsland em components/texture-replacer.tsx.
+- O download do UVMap agora usa selectedIslandId diretamente.
+- Nenhuma mudança de lógica em preview, UV Organizer, bake ou export YTD.
