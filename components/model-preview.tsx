@@ -257,7 +257,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       const normalMap = textureDomain === "ped" && !neutral && !blenderSolid ? findTexture(pedSlots?.normal?.name, "linear") : undefined;
       const specularMap = textureDomain === "ped" && !neutral && !blenderSolid ? findTexture(pedSlots?.specular?.name, "linear") : undefined;
       const surface = textureDomain === "vehicle" ? vehicleSurfaceHint(mesh) : { isGlass: false, isWheel: false, isTire: false, isBody: false };
-      const mapLooksPlaceholder = Boolean(diffuseSource) && (diffuseSource.width <= 16 || diffuseSource.height <= 16 || /(^blank$|placeholder|dummy|default)/i.test(diffuseSource.name));
+      const mapLooksPlaceholder = diffuseSource ? (diffuseSource.width <= 16 || diffuseSource.height <= 16 || /(^blank$|placeholder|dummy|default)/i.test(diffuseSource.name)) : false;
       const baseColor = blenderSolid ? 0x969ba1 : neutral ? 0xaeb5bf : (map && !mapLooksPlaceholder ? 0xffffff : MATERIAL_COLORS[index % MATERIAL_COLORS.length]);
       const material = referencesLive && liveTextureUnlit && map
         ? new THREE.MeshBasicMaterial({ color: 0xffffff, map, side: textureDomain === "ped" ? THREE.FrontSide : THREE.DoubleSide, wireframe, transparent: xray, opacity: xray ? 0.34 : 1, depthWrite: !xray })

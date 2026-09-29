@@ -1,0 +1,6 @@
+ATLAS v8.29.2 - TypeScript Render Fix
+
+Corrigido TS18048 em components/model-preview.tsx.
+A detecção de textura placeholder agora usa narrowing explícito:
+  diffuseSource ? (...) : false
+Isso preserva o renderer de alta qualidade da v8.29.1 sem acessar propriedades de um ParsedTexture possivelmente undefined.
