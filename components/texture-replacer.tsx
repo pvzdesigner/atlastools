@@ -359,8 +359,13 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
   const dragRef = useRef<{ pointerId: number; x: number; y: number; startX: number; startY: number } | null>(null);
   const pendingTransformRef = useRef<TextureTransform | null>(null);
   const moveFrameRef = useRef<number | null>(null);
+  const [liveTransform, setLiveTransform] = useState<TextureTransform>(transform);
   const uvMeshes = useMemo(() => matchingUvMeshes(meshes, texture), [meshes, texture]);
   const hasOrganized = uvSpace === "organized" && !!organizerLayout?.islands.length;
+
+  useEffect(() => {
+    setLiveTransform(transform);
+  }, [transform.x, transform.y, transform.scale]);
 
   useEffect(() => {
     if (!texture) { uvOverlayRef.current = null; return; }
@@ -395,10 +400,12 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
         ctx.drawImage(base, 0, 0, size.width, size.height);
         if (replacement) {
           const source = replacementTextureCanvas(replacement);
-          const scale = Math.max(0.05, Math.min(6, transform.scale || 1));
+          const scale = Math.max(0.05, Math.min(6, liveTransform.scale || 1));
           const w = size.width * scale, h = size.height * scale;
-          const x = (size.width - w) / 2 + transform.x * size.width;
-          const y = (size.height - h) / 2 + transform.y * size.height;
+          const x = (size.width - w) / 2 + liveTransform.x * size.width;
+          const y = (size.height - h) / 2 + liveTransform.y * size.height;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
           if (showOriginal) {
             const composed = document.createElement("canvas"); composed.width = size.width; composed.height = size.height;
             const cctx = composed.getContext("2d");
@@ -414,12 +421,12 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
     if (mode !== "texture") {
       const overlay = uvOverlayRef.current; if (overlay) ctx.drawImage(overlay, 0, 0, size.width, size.height);
     }
-  }, [texture, replacement, mode, showOriginal, transform, hasOrganized, organizerLayout, uvMeshes, selectedIslandId]);
+  }, [texture, replacement, mode, showOriginal, liveTransform, hasOrganized, organizerLayout, uvMeshes, selectedIslandId]);
 
   const pointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (!replacement || mode === "uv") return;
     const canvas = ref.current; if (!canvas) return;
-    dragRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: transform.x, startY: transform.y };
+    dragRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: liveTransform.x, startY: liveTransform.y };
     canvas.setPointerCapture(event.pointerId);
   };
   const pointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -427,16 +434,23 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
     const rect = canvas.getBoundingClientRect();
     const dx = (event.clientX - drag.x) / Math.max(1, rect.width);
     const dy = (event.clientY - drag.y) / Math.max(1, rect.height);
-    pendingTransformRef.current = { ...transform, x: Math.max(-3, Math.min(3, drag.startX + dx)), y: Math.max(-3, Math.min(3, drag.startY + dy)) };
+    pendingTransformRef.current = { ...liveTransform, x: Math.max(-3, Math.min(3, drag.startX + dx)), y: Math.max(-3, Math.min(3, drag.startY + dy)) };
     if (moveFrameRef.current == null) moveFrameRef.current = requestAnimationFrame(() => {
-      moveFrameRef.current = null; const next = pendingTransformRef.current; pendingTransformRef.current = null; if (next) onTransformChange(next);
+      moveFrameRef.current = null;
+      const next = pendingTransformRef.current;
+      if (next) setLiveTransform(next);
     });
   };
   const pointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = ref.current;
     if (dragRef.current?.pointerId === event.pointerId) {
-      const pending = pendingTransformRef.current; pendingTransformRef.current = null; if (pending) onTransformChange(pending);
-      dragRef.current = null; try { canvas?.releasePointerCapture(event.pointerId); } catch {}
+      let finalTransform = pendingTransformRef.current;
+      pendingTransformRef.current = null;
+      if (!finalTransform) finalTransform = liveTransform;
+      setLiveTransform(finalTransform);
+      onTransformChange(finalTransform);
+      dragRef.current = null;
+      try { canvas?.releasePointerCapture(event.pointerId); } catch {}
     }
   };
   useEffect(() => () => { if (moveFrameRef.current != null) cancelAnimationFrame(moveFrameRef.current); }, []);
@@ -450,7 +464,7 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
 }
 
 export function TextureReplacer({ onBack }: { onBack: () => void }) {
-  const sourceInputRef = useRef<HTMLInputElement>(null); const replacementInputRef = useRef<HTMLInputElement>(null); const recoveryAttemptedRef = useRef(false); const pendingRecoveryRef = useRef<Array<{ id: string; file: File }>>([]);
+  const sourceInputRef = useRef<HTMLInputElement>(null); const replacementInputRef = useRef<HTMLInputElement>(null); const recoveryAttemptedRef = useRef(false); const pendingRecoveryRef = useRef<Array<{ id: string; file: File }>>([]); const keepRecoveryRef = useRef(false);
   const [entries, setEntries] = useState<ResourceEntry[]>([]); const [assets, setAssets] = useState<ParsedAsset[]>([]); const [sourceFiles, setSourceFiles] = useState<File[]>([]); const [browserModel, setBrowserModel] = useState<BrowserLoadedModel | null>(null);
   const [selectedTextureId, setSelectedTextureId] = useState(""); const [replacements, setReplacements] = useState<Record<string, Replacement>>({}); const [replacementFiles, setReplacementFiles] = useState<Record<string, File>>({}); const [previewCanvases, setPreviewCanvases] = useState<Record<string, HTMLCanvasElement>>({}); const [previewRevision, setPreviewRevision] = useState(0); const previewFrameRef = useRef<number | null>(null); const [textureTransforms, setTextureTransforms] = useState<Record<string, TextureTransform>>({}); const [transformsLoaded, setTransformsLoaded] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("auto"); const [stageMode, setStageMode] = useState<StageMode>("texture-uv"); const [zoom, setZoom] = useState(72); const [showOriginal, setShowOriginal] = useState(false); const [previewExpanded, setPreviewExpanded] = useState(false);
@@ -479,6 +493,25 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   const sourceYtd = useMemo(() => selectedTexture ? sourceEntryForTexture(entries, selectedTexture) : undefined, [entries, selectedTexture]);
   const effectiveMode: Exclude<PreviewMode, "auto"> = previewMode === "auto" ? (assets.some((asset) => asset.kind === "yft") ? "vehicle" : "clothing") : previewMode;
   const changedCount = Object.keys(replacements).length;
+
+  useEffect(() => {
+    const markKeepRecovery = () => { keepRecoveryRef.current = true; };
+    window.addEventListener("beforeunload", markKeepRecovery);
+    window.addEventListener("pagehide", markKeepRecovery);
+    return () => {
+      window.removeEventListener("beforeunload", markKeepRecovery);
+      window.removeEventListener("pagehide", markKeepRecovery);
+      if (!keepRecoveryRef.current) {
+        void clearWorkspaceFiles("texture-replacer-source").catch(() => undefined);
+        void clearWorkspaceFiles("texture-replacer-replacements").catch(() => undefined);
+        try {
+          window.localStorage.removeItem("atlas:texture-studio:selected");
+          window.localStorage.removeItem("atlas:texture-studio:replacement-ids");
+          window.localStorage.removeItem("atlas:texture-studio:transforms:v1");
+        } catch {}
+      }
+    };
+  }, []);
 
   const loadSources = async (files: File[]) => {
     setLoading(true); setValidated(false); setNotice("Lendo modelo, UVs e dicionários de textura…");
@@ -628,7 +661,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     void loadSources(combined);
   };
 
-  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={effectiveMode} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" ambient={1.08}/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
+  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={effectiveMode} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.08}/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
 
   return <ToolShell title="TEXTURE STUDIO" badge="LIVE" onBack={onBack} status="YTD / UV / 3D">
     <input ref={sourceInputRef} hidden type="file" multiple accept=".zip,.oiv,.rpf,.yft,.ydd,.ytd,.ydr,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp,.meta,.xml" onChange={(event: React.ChangeEvent<HTMLInputElement>) => { const files = Array.from(event.target.files || []); if (files.length) void loadSources(files); event.currentTarget.value = ""; }}/>
