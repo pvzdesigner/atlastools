@@ -11,6 +11,7 @@ export type UvTriangle = {
   materialName: string;
   uv: [UvPoint, UvPoint, UvPoint];
   positions?: [[number, number, number], [number, number, number], [number, number, number]];
+  organized?: [OrganizedPoint, OrganizedPoint, OrganizedPoint];
 };
 
 export type UvIsland = {
@@ -21,6 +22,7 @@ export type UvIsland = {
   label: string;
   meshNames: string[];
   centroid3d?: [number, number, number];
+  zone?: "top" | "left" | "right" | "front" | "rear" | "misc";
 };
 
 export type UvOrganizerLayout = {
@@ -201,13 +203,119 @@ function packBounds(bounds: ReturnType<typeof computeBounds>[], padding = 0.016)
   return bounds.map((_, index) => byIndex.get(index) || { index, x: padding, y: padding, width: 0.1, height: 0.1, rotated: false });
 }
 
+type LayoutZone = "top" | "left" | "right" | "front" | "rear" | "misc";
+
+function classifyZone(triangles: UvTriangle[], bounds3d?: { min: [number, number, number]; max: [number, number, number] }): LayoutZone {
+  const c = centroid3d(triangles);
+  if (!c || !bounds3d) return "misc";
+  let ax = 0, ay = 0, az = 0, areaSum = 0;
+  for (const tri of triangles) {
+    if (!tri.positions) continue;
+    const [a, b, c3] = tri.positions;
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c3[0] - a[0], vy = c3[1] - a[1], vz = c3[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const mag = Math.hypot(nx, ny, nz);
+    if (mag < EPS) continue;
+    ax += Math.abs(nx) * mag; ay += Math.abs(ny) * mag; az += Math.abs(nz) * mag; areaSum += mag;
+  }
+  const span = bounds3d.max.map((v, i) => Math.max(EPS, v - bounds3d.min[i])) as [number, number, number];
+  const px = (c[0] - bounds3d.min[0]) / span[0];
+  const py = (c[1] - bounds3d.min[1]) / span[1];
+  const pz = (c[2] - bounds3d.min[2]) / span[2];
+  if (areaSum > EPS) {
+    if (az >= ax * 0.9 && az >= ay * 0.9) return "top";
+    if (ax >= ay && ax >= az * 0.82) return px <= 0.5 ? "left" : "right";
+    if (ay >= ax && ay >= az * 0.82) return py <= 0.5 ? "front" : "rear";
+  }
+  if (pz > 0.72) return "top";
+  if (px < 0.42) return "left";
+  if (px > 0.58) return "right";
+  if (py < 0.35) return "front";
+  if (py > 0.65) return "rear";
+  return "misc";
+}
+
+const ZONE_RECTS: Record<LayoutZone, { x: number; y: number; width: number; height: number }> = {
+  front: { x: 0.03, y: 0.04, width: 0.19, height: 0.23 },
+  top: { x: 0.25, y: 0.04, width: 0.50, height: 0.25 },
+  rear: { x: 0.78, y: 0.04, width: 0.19, height: 0.23 },
+  left: { x: 0.03, y: 0.34, width: 0.45, height: 0.30 },
+  right: { x: 0.52, y: 0.34, width: 0.45, height: 0.30 },
+  misc: { x: 0.03, y: 0.70, width: 0.94, height: 0.25 },
+};
+
+function projectPoint(zone: LayoutZone, point: [number, number, number]): [number, number] {
+  if (zone === "top") return [point[0], point[1]];
+  if (zone === "left") return [point[1], point[2]];
+  if (zone === "right") return [-point[1], point[2]];
+  if (zone === "front") return [point[0], point[2]];
+  if (zone === "rear") return [-point[0], point[2]];
+  return [point[0], point[1]];
+}
+
+function assignProjectedLayout(groups: UvTriangle[][], zones: LayoutZone[]) {
+  const zoneGroups = new Map<LayoutZone, number[]>();
+  zones.forEach((zone, index) => { const list = zoneGroups.get(zone) || []; list.push(index); zoneGroups.set(zone, list); });
+  const packed: PackedBox[] = new Array(groups.length);
+  for (const zone of ["top", "front", "rear", "left", "right", "misc"] as LayoutZone[]) {
+    const indices = zoneGroups.get(zone) || [];
+    if (!indices.length) continue;
+    const rect = ZONE_RECTS[zone];
+    const projected = new Map<number, Array<[number, number]>>();
+    let minA = Infinity, minB = Infinity, maxA = -Infinity, maxB = -Infinity;
+    for (const index of indices) {
+      const pts: Array<[number, number]> = [];
+      for (const tri of groups[index]) {
+        if (!tri.positions) continue;
+        for (const p of tri.positions) {
+          const xy = projectPoint(zone, p);
+          pts.push(xy);
+          minA = Math.min(minA, xy[0]); minB = Math.min(minB, xy[1]);
+          maxA = Math.max(maxA, xy[0]); maxB = Math.max(maxB, xy[1]);
+        }
+      }
+      projected.set(index, pts);
+    }
+    const has3d = Number.isFinite(minA) && Number.isFinite(minB) && maxA > minA && maxB > minB;
+    if (!has3d) continue;
+    const spanA = Math.max(EPS, maxA - minA), spanB = Math.max(EPS, maxB - minB);
+    const innerW = rect.width * 0.94, innerH = rect.height * 0.88;
+    const scale = Math.min(innerW / spanA, innerH / spanB);
+    const usedW = spanA * scale, usedH = spanB * scale;
+    const offsetX = rect.x + (rect.width - usedW) * 0.5;
+    const offsetY = rect.y + (rect.height - usedH) * 0.5;
+    for (const index of indices) {
+      for (const tri of groups[index]) {
+        if (!tri.positions) continue;
+        tri.organized = tri.positions.map((p) => {
+          const xy = projectPoint(zone, p);
+          const x = offsetX + (xy[0] - minA) * scale;
+          const y = offsetY + usedH - (xy[1] - minB) * scale;
+          return [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))] as OrganizedPoint;
+        }) as [OrganizedPoint, OrganizedPoint, OrganizedPoint];
+      }
+      const pts = groups[index].flatMap((tri) => tri.organized || []);
+      if (pts.length) {
+        const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+        const x = Math.min(...xs), y = Math.min(...ys), x2 = Math.max(...xs), y2 = Math.max(...ys);
+        packed[index] = { index, x, y, width: Math.max(0.005, x2 - x), height: Math.max(0.005, y2 - y), rotated: false };
+      }
+    }
+  }
+  return packed;
+}
+
 export function buildUvOrganizerLayout(meshes: ParsedMesh[], padding = 0.016): UvOrganizerLayout {
   const triangles = extractUvTriangles(meshes);
   if (!triangles.length) return { islands: [], padding, utilization: 0, triangleCount: 0 };
-  const groups = splitIslands(triangles);
+  const groups = splitIslands(triangles).sort((a, b) => computeBounds(b).width * computeBounds(b).height - computeBounds(a).width * computeBounds(a).height);
   const bounds = groups.map(computeBounds);
-  const packed = packBounds(bounds, padding);
   const g3d = global3dBounds(triangles);
+  const zones = groups.map((group) => classifyZone(group, g3d));
+  const projected = g3d ? assignProjectedLayout(groups, zones) : [];
+  const fallback = packBounds(bounds, padding);
+  const packed = bounds.map((_, index) => projected[index] || fallback[index]);
   const islands: UvIsland[] = groups.map((group, index) => ({
     id: `island-${index + 1}`,
     triangles: group,
@@ -216,6 +324,7 @@ export function buildUvOrganizerLayout(meshes: ParsedMesh[], padding = 0.016): U
     label: chooseLabel(group, index, g3d),
     meshNames: Array.from(new Set(group.flatMap((t) => [t.meshName, t.drawableName]).filter(Boolean))),
     centroid3d: centroid3d(group),
+    zone: zones[index],
   }));
   const utilization = islands.reduce((sum, island) => sum + island.packed.width * island.packed.height, 0);
   return { islands, padding, utilization, triangleCount: triangles.length };

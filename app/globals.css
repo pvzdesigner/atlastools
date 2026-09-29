@@ -3558,3 +3558,35 @@ img,svg,canvas{max-width:100%}
 .atlas-texture-export-scope select:focus{border-color:rgba(255,104,70,.52)}
 @media(max-width:1250px){.atlas-texture-canvas-head-v2>small{display:none}.atlas-uv-space-tabs button{padding-inline:6px;font-size:6px}}
 @media(max-width:980px){.atlas-texture-canvas-head-v2{height:auto;min-height:42px;flex-wrap:wrap;padding-block:7px}.atlas-uv-space-tabs{order:3;width:100%}.atlas-uv-space-tabs button{flex:1;justify-content:center}.atlas-uv-island-list{max-height:220px}}
+
+/* v8.29.4 Texture Studio UI/UX tightening */
+.atlas-texture-layout{grid-template-columns:clamp(220px,15vw,252px) minmax(420px,1fr) clamp(320px,23vw,390px)}
+.atlas-texture-right{padding:10px 10px 14px;gap:10px}
+.atlas-texture-selected,.atlas-texture-export,.atlas-uv-organizer-panel{border-radius:12px}
+.atlas-texture-selected>button,.atlas-texture-export>button,.atlas-uv-organizer-actions button{min-height:38px}
+.atlas-uv-organizer-actions{grid-template-columns:1fr}
+.atlas-uv-island-list{grid-template-columns:1fr 1fr;max-height:184px}
+.atlas-texture-transform-grid{grid-template-columns:1fr 1fr}
+.atlas-texture-canvas-head{gap:10px}
+.atlas-texture-canvas-head-v2{flex-wrap:wrap}
+.atlas-texture-canvas-head-v2>span{min-width:220px}
+@media(max-width:1380px){
+  .atlas-texture-layout{grid-template-columns:220px minmax(370px,1fr) 320px}
+  .atlas-uv-island-list{grid-template-columns:1fr}
+}
+
+/* v8.30.0 Texture Studio PRO */
+.atlas-texture-layout{grid-template-columns:clamp(218px,14.5vw,250px) minmax(430px,1fr) clamp(330px,22vw,390px)}
+.atlas-texture-right{padding:10px;gap:10px;overflow:auto}
+.atlas-uv-organizer-simple{gap:9px}
+.atlas-uv-organizer-simple .atlas-uv-organizer-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.atlas-texture-files{border:1px solid #273036;border-radius:11px;background:#0e1315;overflow:hidden}
+.atlas-texture-files>summary{height:38px;padding:0 11px;display:flex;align-items:center;cursor:pointer;color:#9aa4a8;font:800 7px/1 var(--font-mono),monospace;letter-spacing:.06em;list-style:none}
+.atlas-texture-files>summary::-webkit-details-marker{display:none}
+.atlas-texture-files[open]>summary{border-bottom:1px solid #273036;color:#d9dfe1}
+.atlas-texture-files .uploaded-file-library{border:0!important;border-radius:0!important}
+.atlas-texture-mini-preview>div{height:clamp(170px,23vh,220px)}
+.atlas-texture-stage-scroll{padding:20px}
+.atlas-texture-stage-scroll canvas{box-shadow:0 24px 70px rgba(0,0,0,.3)}
+@media(max-width:1400px){.atlas-texture-layout{grid-template-columns:210px minmax(390px,1fr) 325px}.atlas-uv-organizer-simple .atlas-uv-organizer-actions{grid-template-columns:1fr}}
+@media(max-width:1180px){.atlas-texture-layout{grid-template-columns:200px minmax(360px,1fr) 300px}.atlas-texture-right{padding:8px}.atlas-texture-mini-preview>div{height:160px}}

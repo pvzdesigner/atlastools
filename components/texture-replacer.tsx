@@ -10,6 +10,7 @@ import type { ParsedAsset, ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { decodeTextureReplacement } from "@/lib/ped-studio/replacement";
 import { downloadBlobWithCredits } from "@/lib/credits/client";
 import { choosePrimaryVehicleYft } from "@/lib/vehicle/primary-resource";
+import { analyzeVehicleMeshes, normalizeVehicleWheels } from "@/lib/vehicle/classifier";
 import { disposeModel, loadBrowserModel, type BrowserLoadedModel } from "@/lib/browser-model";
 import { saveUploadedFiles } from "@/lib/browser/upload-library";
 import { ModelPreview } from "./model-preview";
@@ -18,7 +19,7 @@ import { ToolShell } from "./tool-shell";
 import { UploadedFileLibrary } from "./uploaded-file-library";
 import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
 import { clearWorkspaceFiles, loadWorkspaceFiles, saveWorkspaceFiles } from "@/lib/browser/session-files";
-import { buildUvOrganizerLayout, layoutStats, type UvOrganizerLayout } from "@/lib/texture/uv-organizer";
+import { buildUvOrganizerLayout, layoutStats, originalUvToPacked, type UvOrganizerLayout } from "@/lib/texture/uv-organizer";
 import { bakeOrganizedIntoOriginal, drawOrganizedGuide, renderOriginalIntoOrganized } from "@/lib/texture/uv-bake";
 
 type PreviewMode = "auto" | "vehicle" | "clothing" | "ped";
@@ -34,13 +35,51 @@ function sourceEntryForTexture(entries: ResourceEntry[], texture: ParsedTexture)
   if (source) { const exact = ytds.find((entry) => baseName(entry.path).toLowerCase() === source); if (exact) return exact; }
   return ytds.length === 1 ? ytds[0] : undefined;
 }
+function vehicleYftStem(value?: string) { return baseName(value || "").toLowerCase().replace(/_hi\.yft$/i, "").replace(/\.yft$/i, ""); }
+function sameResource(a?: string, b?: string) { return Boolean(a && b && baseName(a).toLowerCase() === baseName(b).toLowerCase()); }
+function physicsChildInfo(mesh: ParsedMesh) { const match = /physics(\d+)_child(\d+)_/i.exec(mesh.drawableName || ""); return match ? { physicsLod: Math.max(1, Number(match[1]) || 1), childIndex: Math.max(0, (Number(match[2]) || 1) - 1) } : null; }
+function isWheelLikeMesh(mesh: ParsedMesh) { const value = `${mesh.name} ${mesh.materialName} ${mesh.textureName || ""} ${(mesh.textureNames || []).join(" ")} ${mesh.drawableName || ""}`.toLowerCase(); return /(wheel|rim|tire|tyre|brake|disc|rotor|caliper|hub|spoke)/.test(value); }
+function vehiclePartScore(mesh: ParsedMesh) { const value = `${mesh.name} ${mesh.materialName} ${mesh.textureName || ""} ${(mesh.textureNames || []).join(" ")} ${mesh.drawableName || ""}`.toLowerCase(); let score = Math.log2(Math.max(2, mesh.indices.length)); if (/(body|shell|door|bonnet|hood|roof|bumper|fender|quarter|boot|trunk|chassis)/.test(value)) score += 20; if (/(glass|window|wheel|tire|tyre|interior|seat|light|lamp|plate|badge|logo|exhaust)/.test(value)) score -= 15; return score; }
+
 function meshesForPreview(assets: ParsedAsset[], entries: ResourceEntry[], mode: PreviewMode): ParsedMesh[] {
   const yfts = assets.filter((asset) => asset.kind === "yft");
   const ydds = assets.filter((asset) => asset.kind === "ydd");
   if (mode === "vehicle" || (mode === "auto" && yfts.length)) {
-    const primary = choosePrimaryVehicleYft(entries); const primaryName = baseName(primary?.path || "").toLowerCase();
-    const asset = yfts.find((item) => item.fileName.toLowerCase() === primaryName) || yfts[0];
-    return asset?.drawables.flatMap((drawable) => drawable.meshes) || [];
+    const primary = choosePrimaryVehicleYft(entries);
+    const primaryStem = vehicleYftStem(primary?.path);
+    const pool = primaryStem ? yfts.filter((asset) => vehicleYftStem(asset.fileName) === primaryStem) : yfts;
+    const candidates = (pool.length ? pool : yfts).map((asset) => {
+      const meshes = asset.drawables.flatMap((drawable) => drawable.meshes).filter((mesh) => mesh.lod === 0 && !physicsChildInfo(mesh));
+      const triangles = meshes.reduce((sum, mesh) => sum + Math.floor(mesh.indices.length / 3), 0);
+      const hiBonus = /_hi\.yft$/i.test(asset.fileName) ? Math.max(50_000, triangles * 0.08) : 0;
+      return { asset, score: triangles + meshes.length * 1500 + hiBonus };
+    }).sort((a, b) => b.score - a.score);
+    const chosen = candidates[0]?.asset || yfts[0];
+    if (!chosen) return [];
+    const all = chosen.drawables.flatMap((drawable) => drawable.meshes);
+    const renderable = all.filter((mesh) => {
+      const physics = physicsChildInfo(mesh);
+      if (!physics) return true;
+      if (!isWheelLikeMesh(mesh)) return false;
+      // Low-poly wheel PhysicsChildren are usually collision proxies (the grey
+      // diamonds/blocks), not the visible rim/tyre. Keep only detailed wheel geometry.
+      return Math.floor(mesh.indices.length / 3) >= 40;
+    });
+    const sorted = [...renderable].sort((a, b) => a.lod - b.lod || vehiclePartScore(b) - vehiclePartScore(a));
+    const lod0 = sorted.filter((mesh) => mesh.lod === 0);
+    const base = lod0.length ? lod0 : sorted;
+    const merged = [...base];
+    const seen = new Set(merged.map((mesh) => mesh.id));
+    const wheelPool = sorted.filter((mesh) => isWheelLikeMesh(mesh) && (!physicsChildInfo(mesh) || Math.floor(mesh.indices.length / 3) >= 40));
+    const analysis = analyzeVehicleMeshes(wheelPool);
+    const detected = new Set(analysis.wheels.map((wheel) => wheel.meshId));
+    for (const mesh of wheelPool) if ((isWheelLikeMesh(mesh) || detected.has(mesh.id)) && !seen.has(mesh.id)) { merged.push(mesh); seen.add(mesh.id); }
+    const normalized = normalizeVehicleWheels(wheelPool, analysis.wheels, analysis.bounds);
+    for (const slot of ["frontLeft", "frontRight", "rearLeft", "rearRight"] as const) {
+      const wheel = normalized[slot] as (ParsedMesh & { previewOnly?: boolean }) | undefined;
+      if (wheel?.previewOnly && !seen.has(wheel.id)) { merged.push(wheel); seen.add(wheel.id); }
+    }
+    return merged.filter((mesh) => !physicsChildInfo(mesh) || isWheelLikeMesh(mesh));
   }
   return ydds.flatMap((asset) => asset.drawables.flatMap((drawable) => drawable.meshes));
 }
@@ -240,6 +279,29 @@ function drawParsedUv(ctx: CanvasRenderingContext2D, meshes: ParsedMesh[], width
   drawUvBoundary(ctx, triangles, width, height);
 }
 
+function drawOrganizedPrintableUv(ctx: CanvasRenderingContext2D, layout: UvOrganizerLayout, width: number, height: number, selectedIslandId?: string) {
+  ctx.save();
+  ctx.fillStyle = "#f2f4f5";
+  for (const island of layout.islands) {
+    const selected = island.id === selectedIslandId;
+    for (const tri of island.triangles) {
+      const points = tri.uv.map((p, index) => {
+        const packed = tri.organized?.[index] || originalUvToPacked(island, p);
+        return [packed[0] * width, packed[1] * height] as [number, number];
+      }) as [[number, number], [number, number], [number, number]];
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      ctx.lineTo(points[1][0], points[1][1]);
+      ctx.lineTo(points[2][0], points[2][1]);
+      ctx.closePath();
+      ctx.fillStyle = selected ? "#ffffff" : "#eff2f3";
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+  drawOrganizedGuide(ctx, layout, width, height, selectedIslandId, false);
+}
+
 function browserMaterialNames(node: any): string[] {
   const materials: any[] = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
   const names: string[] = [];
@@ -316,12 +378,12 @@ function bakeOrganizedReplacement(target: ParsedTexture, replacement: Replacemen
 
 function renderLiveTexture(canvas: HTMLCanvasElement, target: ParsedTexture, replacement: Replacement, transform: TextureTransform, uvSpace: UvSpace, layout?: UvOrganizerLayout) {
   if (uvSpace === "organized" && layout?.islands.length) {
-    const working = workingTextureDimensions(target, replacement, 512);
-    const organized = composeOrganizedTextureCanvas(target, replacement, transform, layout, 512);
+    const working = workingTextureDimensions(target, replacement, 384);
+    const organized = composeOrganizedTextureCanvas(target, replacement, transform, layout, 384);
     const baked = bakeOrganizedIntoOriginal(organized, originalTextureCanvas(target), layout, working.width, working.height);
     return copyCanvasInto(canvas, baked);
   }
-  return renderComposedTexture(canvas, target, replacement, transform, 512);
+  return renderComposedTexture(canvas, target, replacement, transform, 384);
 }
 function drawObjUv(ctx: CanvasRenderingContext2D, model: BrowserLoadedModel, width: number, height: number, selectedTextureName?: string) {
   const wanted = textureKey(selectedTextureName);
@@ -345,7 +407,7 @@ function drawObjUv(ctx: CanvasRenderingContext2D, model: BrowserLoadedModel, wid
 
 function stageSize(texture: ParsedTexture, replacement?: Replacement) {
   const working = workingTextureDimensions(texture, replacement, 4096);
-  const max = 1024;
+  const max = 768;
   const scale = Math.min(1, max / Math.max(1, working.width), max / Math.max(1, working.height));
   return { width: Math.max(64, Math.round(working.width * scale)), height: Math.max(64, Math.round(working.height * scale)) };
 }
@@ -358,75 +420,76 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
   const uvOverlayRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ pointerId: number; x: number; y: number; startX: number; startY: number } | null>(null);
   const pendingTransformRef = useRef<TextureTransform | null>(null);
+  const liveTransformRef = useRef<TextureTransform>(transform);
+  const drawStageRef = useRef<(next: TextureTransform) => void>(() => undefined);
   const moveFrameRef = useRef<number | null>(null);
-  const [liveTransform, setLiveTransform] = useState<TextureTransform>(transform);
   const uvMeshes = useMemo(() => matchingUvMeshes(meshes, texture), [meshes, texture]);
   const hasOrganized = uvSpace === "organized" && !!organizerLayout?.islands.length;
 
-  useEffect(() => {
-    setLiveTransform(transform);
-  }, [transform.x, transform.y, transform.scale]);
+  useEffect(() => { liveTransformRef.current = transform; drawStageRef.current(transform); }, [transform.x, transform.y, transform.scale]);
 
   useEffect(() => {
     if (!texture) { uvOverlayRef.current = null; return; }
-    const size = hasOrganized ? { width: 900, height: 900 } : stageSize(texture, replacement);
+    const size = hasOrganized ? { width: 640, height: 640 } : stageSize(texture, replacement);
     const overlay = document.createElement("canvas"); overlay.width = size.width; overlay.height = size.height;
     const ctx = overlay.getContext("2d"); if (!ctx) { uvOverlayRef.current = null; return; }
-    if (hasOrganized && organizerLayout) drawOrganizedGuide(ctx, organizerLayout, size.width, size.height, selectedIslandId, true);
+    if (hasOrganized && organizerLayout) drawOrganizedGuide(ctx, organizerLayout, size.width, size.height, selectedIslandId, false);
     else drawParsedUv(ctx, uvMeshes, size.width, size.height);
     uvOverlayRef.current = overlay;
   }, [texture, replacement, uvMeshes, hasOrganized, organizerLayout, selectedIslandId]);
 
   useEffect(() => {
-    const canvas = ref.current; if (!canvas || !texture) return;
-    const size = hasOrganized ? { width: 900, height: 900 } : stageSize(texture, replacement);
-    canvas.width = size.width; canvas.height = size.height;
-    const ctx = canvas.getContext("2d"); if (!ctx) return;
-    ctx.clearRect(0, 0, size.width, size.height);
-    const cell = 32;
-    for (let y = 0; y < size.height; y += cell) for (let x = 0; x < size.width; x += cell) {
-      ctx.fillStyle = ((x / cell + y / cell) % 2) ? "#15191c" : "#0f1214";
-      ctx.fillRect(x, y, cell, cell);
-    }
-
-    if (mode !== "uv") {
-      try {
-        let base: HTMLCanvasElement;
-        if (hasOrganized && organizerLayout) base = renderOriginalIntoOrganized(originalTextureCanvas(texture), organizerLayout, size.width);
-        else {
-          base = document.createElement("canvas"); base.width = size.width; base.height = size.height;
-          base.getContext("2d")?.drawImage(originalTextureCanvas(texture), 0, 0, size.width, size.height);
-        }
-        ctx.drawImage(base, 0, 0, size.width, size.height);
-        if (replacement) {
-          const source = replacementTextureCanvas(replacement);
-          const scale = Math.max(0.05, Math.min(6, liveTransform.scale || 1));
-          const w = size.width * scale, h = size.height * scale;
-          const x = (size.width - w) / 2 + liveTransform.x * size.width;
-          const y = (size.height - h) / 2 + liveTransform.y * size.height;
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = "high";
-          if (showOriginal) {
-            const composed = document.createElement("canvas"); composed.width = size.width; composed.height = size.height;
-            const cctx = composed.getContext("2d");
-            if (cctx) {
-              cctx.drawImage(base, 0, 0, size.width, size.height); cctx.drawImage(source, x, y, w, h);
-              ctx.save(); ctx.beginPath(); ctx.rect(size.width / 2, 0, size.width / 2, size.height); ctx.clip(); ctx.drawImage(composed, 0, 0); ctx.restore();
-              ctx.strokeStyle = "rgba(255,255,255,.62)"; ctx.setLineDash([8, 8]); ctx.beginPath(); ctx.moveTo(size.width / 2, 0); ctx.lineTo(size.width / 2, size.height); ctx.stroke(); ctx.setLineDash([]);
-            }
-          } else ctx.drawImage(source, x, y, w, h);
-        }
-      } catch {}
-    }
-    if (mode !== "texture") {
-      const overlay = uvOverlayRef.current; if (overlay) ctx.drawImage(overlay, 0, 0, size.width, size.height);
-    }
-  }, [texture, replacement, mode, showOriginal, liveTransform, hasOrganized, organizerLayout, uvMeshes, selectedIslandId]);
+    const draw = (next: TextureTransform) => {
+      const canvas = ref.current; if (!canvas || !texture) return;
+      const size = hasOrganized ? { width: 640, height: 640 } : stageSize(texture, replacement);
+      if (canvas.width !== size.width) canvas.width = size.width;
+      if (canvas.height !== size.height) canvas.height = size.height;
+      const ctx = canvas.getContext("2d", { alpha: true }); if (!ctx) return;
+      ctx.clearRect(0, 0, size.width, size.height);
+      const cell = 32;
+      for (let y = 0; y < size.height; y += cell) for (let x = 0; x < size.width; x += cell) {
+        ctx.fillStyle = ((x / cell + y / cell) % 2) ? "#15191c" : "#0f1214";
+        ctx.fillRect(x, y, cell, cell);
+      }
+      if (mode !== "uv") {
+        try {
+          let base: HTMLCanvasElement;
+          if (hasOrganized && organizerLayout) base = renderOriginalIntoOrganized(originalTextureCanvas(texture), organizerLayout, size.width);
+          else {
+            base = document.createElement("canvas"); base.width = size.width; base.height = size.height;
+            base.getContext("2d")?.drawImage(originalTextureCanvas(texture), 0, 0, size.width, size.height);
+          }
+          ctx.drawImage(base, 0, 0, size.width, size.height);
+          if (replacement) {
+            const source = replacementTextureCanvas(replacement);
+            const scale = Math.max(0.05, Math.min(6, next.scale || 1));
+            const w = size.width * scale, h = size.height * scale;
+            const x = (size.width - w) / 2 + next.x * size.width;
+            const y = (size.height - h) / 2 + next.y * size.height;
+            ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+            if (showOriginal) {
+              const composed = document.createElement("canvas"); composed.width = size.width; composed.height = size.height;
+              const cctx = composed.getContext("2d");
+              if (cctx) {
+                cctx.drawImage(base, 0, 0, size.width, size.height); cctx.drawImage(source, x, y, w, h);
+                ctx.save(); ctx.beginPath(); ctx.rect(size.width / 2, 0, size.width / 2, size.height); ctx.clip(); ctx.drawImage(composed, 0, 0); ctx.restore();
+                ctx.strokeStyle = "rgba(255,255,255,.62)"; ctx.setLineDash([8, 8]); ctx.beginPath(); ctx.moveTo(size.width / 2, 0); ctx.lineTo(size.width / 2, size.height); ctx.stroke(); ctx.setLineDash([]);
+              }
+            } else ctx.drawImage(source, x, y, w, h);
+          }
+        } catch {}
+      }
+      if (mode !== "texture") { const overlay = uvOverlayRef.current; if (overlay) ctx.drawImage(overlay, 0, 0, size.width, size.height); }
+    };
+    drawStageRef.current = draw;
+    draw(liveTransformRef.current);
+  }, [texture, replacement, mode, showOriginal, hasOrganized, organizerLayout, uvMeshes, selectedIslandId]);
 
   const pointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (!replacement || mode === "uv") return;
     const canvas = ref.current; if (!canvas) return;
-    dragRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: liveTransform.x, startY: liveTransform.y };
+    const current = liveTransformRef.current;
+    dragRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: current.x, startY: current.y };
     canvas.setPointerCapture(event.pointerId);
   };
   const pointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -434,20 +497,22 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
     const rect = canvas.getBoundingClientRect();
     const dx = (event.clientX - drag.x) / Math.max(1, rect.width);
     const dy = (event.clientY - drag.y) / Math.max(1, rect.height);
-    pendingTransformRef.current = { ...liveTransform, x: Math.max(-3, Math.min(3, drag.startX + dx)), y: Math.max(-3, Math.min(3, drag.startY + dy)) };
+    pendingTransformRef.current = { ...liveTransformRef.current, x: Math.max(-3, Math.min(3, drag.startX + dx)), y: Math.max(-3, Math.min(3, drag.startY + dy)) };
     if (moveFrameRef.current == null) moveFrameRef.current = requestAnimationFrame(() => {
       moveFrameRef.current = null;
       const next = pendingTransformRef.current;
-      if (next) setLiveTransform(next);
+      if (!next) return;
+      liveTransformRef.current = next;
+      drawStageRef.current(next);
     });
   };
   const pointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = ref.current;
     if (dragRef.current?.pointerId === event.pointerId) {
-      let finalTransform = pendingTransformRef.current;
+      const finalTransform = pendingTransformRef.current || liveTransformRef.current;
       pendingTransformRef.current = null;
-      if (!finalTransform) finalTransform = liveTransform;
-      setLiveTransform(finalTransform);
+      liveTransformRef.current = finalTransform;
+      drawStageRef.current(finalTransform);
       onTransformChange(finalTransform);
       dragRef.current = null;
       try { canvas?.releasePointerCapture(event.pointerId); } catch {}
@@ -488,7 +553,6 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   }, [organizerSourceMeshes, selectedTexture, browserUvMeshes, textures.length]);
   const organizerLayout = useMemo(() => buildUvOrganizerLayout(selectedUvMeshes), [selectedUvMeshes]);
   const organizerInfo = useMemo(() => layoutStats(organizerLayout), [organizerLayout]);
-  const selectedIsland = useMemo(() => organizerLayout.islands.find((island) => island.id === selectedIslandId), [organizerLayout, selectedIslandId]);
   const selectedUvSpace: UvSpace = selectedKey ? textureUvSpaces[selectedKey] || (organizerLayout.islands.length ? "organized" : "real") : "real";
   const sourceYtd = useMemo(() => selectedTexture ? sourceEntryForTexture(entries, selectedTexture) : undefined, [entries, selectedTexture]);
   const effectiveMode: Exclude<PreviewMode, "auto"> = previewMode === "auto" ? (assets.some((asset) => asset.kind === "yft") ? "vehicle" : "clothing") : previewMode;
@@ -623,19 +687,9 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     const size = 2048; const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
     ctx.fillStyle = "#090c0e"; ctx.fillRect(0, 0, size, size);
-    drawOrganizedGuide(ctx, organizerLayout, size, size, undefined, true);
-    triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-uv-organizado-geral.png`);
-    setNotice("Guia UV organizado baixado com as ilhas rotuladas.");
-  };
-
-  const downloadSelectedIslandGuide = () => {
-    if (!selectedTexture || !selectedIsland) { setNotice("Selecione uma ilha UV para baixar um guia específico, como lateral-direita ou capô."); return; }
-    const size = 2048; const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
-    const ctx = canvas.getContext("2d"); if (!ctx) return;
-    ctx.fillStyle = "#090c0e"; ctx.fillRect(0, 0, size, size);
-    drawOrganizedGuide(ctx, organizerLayout, size, size, selectedIsland.id, true);
-    triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-${fileSlug(selectedIsland.label)}.png`);
-    setNotice(`Guia baixado: ${selectedIsland.label}.`);
+    drawOrganizedPrintableUv(ctx, organizerLayout, size, size);
+    triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-uv-organizado.png`);
+    setNotice("UV organizado baixado em modo limpo.");
   };
 
   const downloadCurrentUvMap = () => {
@@ -644,9 +698,9 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     const ctx = canvas.getContext("2d"); if (!ctx) return;
     ctx.fillStyle = "#090c0e"; ctx.fillRect(0, 0, size, size);
     if (organizerLayout.islands.length) {
-      drawOrganizedGuide(ctx, organizerLayout, size, size, selectedIsland?.id, true);
-      triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-${fileSlug(selectedIsland?.label || "uvmap-organizado")}.png`);
-      setNotice(`UVMap baixado${selectedIsland ? ` · ${selectedIsland.label}` : ""}.`);
+      drawOrganizedPrintableUv(ctx, organizerLayout, size, size, selectedIsland?.id);
+      triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-uvmap.png`);
+      setNotice(`UVMap organizado baixado.`);
       return;
     }
     drawParsedUv(ctx, selectedUvMeshes, size, size);
@@ -661,7 +715,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     void loadSources(combined);
   };
 
-  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={effectiveMode} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.08}/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
+  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureName={selectedTexture?.name} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={effectiveMode} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.02} showroom/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
 
   return <ToolShell title="TEXTURE STUDIO" badge="LIVE" onBack={onBack} status="YTD / UV / 3D">
     <input ref={sourceInputRef} hidden type="file" multiple accept=".zip,.oiv,.rpf,.yft,.ydd,.ytd,.ydr,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp,.meta,.xml" onChange={(event: React.ChangeEvent<HTMLInputElement>) => { const files = Array.from(event.target.files || []); if (files.length) void loadSources(files); event.currentTarget.value = ""; }}/>
@@ -695,7 +749,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
               <button className={selectedUvSpace === "real" ? "active" : ""} onClick={() => { if (!selectedKey) return; setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "real" })); setSelectedIslandId(""); }}><ScanLine size={12}/> UV REAL</button>
               <button disabled={!organizerLayout.islands.length} className={selectedUvSpace === "organized" ? "active organized" : ""} onClick={() => { if (!selectedKey || !organizerLayout.islands.length) return; setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "organized" })); }}><Sparkles size={12}/> UV ORGANIZADO</button>
             </div>
-            <small>{selectedUvSpace === "organized" ? `${organizerInfo.islandCount} ilhas · ${organizerInfo.triangleCount.toLocaleString("pt-BR")} tris` : `${selectedUvMeshes.length} mesh(es) usando este slot`}</small>
+            <small>{selectedUvSpace === "organized" ? `layout carroceria · ${organizerInfo.triangleCount.toLocaleString("pt-BR")} tris` : `${selectedUvMeshes.length} mesh(es) usando este slot`}</small>
           </div>
           <TextureUvStage texture={selectedTexture} replacement={selectedReplacement} meshes={organizerSourceMeshes} mode={stageMode} zoom={zoom} showOriginal={showOriginal} transform={selectedTransform} uvSpace={selectedUvSpace} organizerLayout={organizerLayout} selectedIslandId={selectedIslandId} onTransformChange={(next) => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: next })); setValidated(false); }}/>
           <div className="atlas-texture-canvas-foot"><span>{selectedUvSpace === "organized" ? "UV Organizer: edite no mapa limpo; o ATLAS faz o bake de volta para a UV real no YTD." : "UV real do material/slot selecionado · sem misturar LODs ou outras texturas."}</span><b>{notice}</b></div>
@@ -714,13 +768,11 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
             {selectedReplacement && <><div className="atlas-texture-transform"><div><span><Move size={12}/> POSIÇÃO</span><button type="button" onClick={() => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: DEFAULT_TEXTURE_TRANSFORM })); }}>Resetar</button></div><div className="atlas-texture-transform-grid"><label>X<input type="number" step="1" value={Math.round(selectedTransform.x * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const x = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, x } })); }}/><em>%</em></label><label>Y<input type="number" step="1" value={Math.round(selectedTransform.y * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const y = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, y } })); }}/><em>%</em></label></div><label className="atlas-texture-scale"><span>Escala <b>{Math.round(selectedTransform.scale * 100)}%</b></span><input type="range" min="10" max="300" step="1" value={Math.round(selectedTransform.scale * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const scale = Number(event.target.value) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, scale } })); }}/></label><small>{selectedUvSpace === "organized" ? "A arte é posicionada no UV organizado e será projetada de volta ao UV real no export." : "Arraste a textura diretamente no canvas para posicionar sobre a UV real."}</small></div><button className="secondary" onClick={removeReplacement}>Restaurar original</button></>}
           </section>
 
-          <section className="atlas-uv-organizer-panel">
-            <div className="atlas-uv-organizer-title"><span><Sparkles size={13}/> UV SMART ORGANIZER</span><b>{organizerInfo.islandCount} ilhas</b></div>
+          <section className="atlas-uv-organizer-panel atlas-uv-organizer-simple">
+            <div className="atlas-uv-organizer-title"><span><Sparkles size={13}/> UV ORGANIZER</span><b>AUTO</b></div>
             {organizerLayout.islands.length ? <>
-              <div className="atlas-uv-organizer-actions"><button className={selectedUvSpace === "organized" ? "active" : ""} onClick={() => { if (!selectedKey) return; setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "organized" })); }}><Sparkles size={12}/> Usar organizado</button><button onClick={downloadOrganizedGuide}><Download size={12}/> Baixar guia geral</button><button onClick={downloadSelectedIslandGuide} disabled={!selectedIsland}><Download size={12}/> Baixar seleção</button></div>
-              <small>Ilhas conectadas são separadas, escaladas proporcionalmente e empacotadas em uma folha limpa. O modelo original não é alterado.</small>
-              <div className="atlas-uv-island-list">{organizerLayout.islands.slice(0, 32).map((island) => <button key={island.id} className={selectedIslandId === island.id ? "active" : ""} onClick={() => { setSelectedIslandId((current) => current === island.id ? "" : island.id); if (selectedKey) setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "organized" })); }}><span>{island.label}</span><small>{island.triangles.length} tris</small></button>)}</div>
-              {organizerLayout.islands.length > 32 && <small>+ {organizerLayout.islands.length - 32} ilhas menores agrupadas no guia.</small>}
+              <small>Organiza a carroceria por visão superior, laterais, frente e traseira, mantendo as peças próximas como um template de plotagem.</small>
+              <div className="atlas-uv-organizer-actions"><button className={selectedUvSpace === "organized" ? "active" : ""} onClick={() => { if (!selectedKey) return; setSelectedIslandId(""); setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "organized" })); }}><Sparkles size={12}/> Usar UV organizado</button><button onClick={downloadOrganizedGuide}><Download size={12}/> Baixar UV limpo</button></div>
             </> : <small>Este slot não possui uma UV comprovadamente vinculada. O ATLAS não usa UV de outras texturas como fallback.</small>}
           </section>
 
@@ -730,7 +782,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
             <button className="tool-primary" disabled={(exportScope === "selected" ? !selectedReplacement : !changedCount) || !sourceYtd || exporting} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={15}/> : <Check size={15}/>} {exporting ? "Validando…" : exportScope === "selected" ? "Gerar YTD · selecionado" : `Gerar YTD · ${changedCount} alterados`}</button>
             {validated && <small><Check size={11}/> Reimportado e validado pelo parser ATLAS.</small>}
           </section>
-          <UploadedFileLibrary compact title="Arquivos salvos" onOpen={openLibraryFile}/>
+          <details className="atlas-texture-files"><summary>Arquivos salvos</summary><UploadedFileLibrary compact title="Biblioteca" onOpen={openLibraryFile}/></details>
         </aside>
       </div>
     </div>}

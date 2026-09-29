@@ -5,6 +5,13 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { BrowserLoadedModel } from "@/lib/browser-model";
 
+function textureKey(value?: string | null) { return value?.toLowerCase().replace(/\.[^.]+$/, "").trim() || ""; }
+
+function materialTextureNames(source: any): string[] {
+  const candidates = [source?.name, source?.map?.name, source?.map?.userData?.name];
+  return candidates.filter((value): value is string => typeof value === "string" && value.length > 0);
+}
+
 function surfaceFlags(text: string) {
   const value = text.toLowerCase();
   return {
@@ -14,7 +21,7 @@ function surfaceFlags(text: string) {
   };
 }
 
-export function BrowserObjectPreview({ model, textureCanvas, textureRevision = 0, expanded = false }: { model: BrowserLoadedModel; textureCanvas?: HTMLCanvasElement | null; textureRevision?: number; expanded?: boolean }) {
+export function BrowserObjectPreview({ model, textureCanvas, textureName, textureRevision = 0, expanded = false }: { model: BrowserLoadedModel; textureCanvas?: HTMLCanvasElement | null; textureName?: string; textureRevision?: number; expanded?: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const liveTextureRef = useRef<THREE.CanvasTexture | null>(null);
   useEffect(() => {
@@ -36,13 +43,16 @@ export function BrowserObjectPreview({ model, textureCanvas, textureRevision = 0
 
     const root = model.object.clone(true);
     const texture = textureCanvas ? new THREE.CanvasTexture(textureCanvas) : null;
+    const wantedTexture = textureKey(textureName);
     liveTextureRef.current = texture;
     if (texture) { texture.colorSpace = THREE.SRGBColorSpace; texture.flipY = false; texture.needsUpdate = true; }
     root.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
       node.geometry = node.geometry.clone();
       const source = Array.isArray(node.material) ? node.material[0] : node.material;
-      const hint = `${node.name || ""} ${(source && "name" in source && typeof source.name === "string") ? source.name : ""}`;
+      const names = materialTextureNames(source);
+      const matchesWanted = !!wantedTexture && names.some((name) => textureKey(name) === wantedTexture);
+      const hint = `${node.name || ""} ${names.join(" ")} ${(source && "name" in source && typeof source.name === "string") ? source.name : ""}`;
       const surface = surfaceFlags(hint);
       let material: THREE.Material;
       if (surface.isGlass) {
@@ -51,10 +61,15 @@ export function BrowserObjectPreview({ model, textureCanvas, textureRevision = 0
         material = new THREE.MeshStandardMaterial({ color: 0x181b1f, metalness: 0.04, roughness: 0.94, side: THREE.DoubleSide });
       } else if (surface.isWheel) {
         material = new THREE.MeshStandardMaterial({ color: 0xaab2ba, metalness: 0.88, roughness: 0.24, side: THREE.DoubleSide });
-      } else {
-        const standard = new THREE.MeshStandardMaterial({ color: 0xf3f1ed, roughness: 0.58, metalness: 0.1, side: THREE.DoubleSide });
-        if (texture) { standard.map = texture; standard.color.set(0xffffff); }
+      } else if (texture && (matchesWanted || !wantedTexture)) {
+        const standard = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.54, metalness: 0.12, side: THREE.DoubleSide });
+        standard.map = texture;
         material = standard;
+      } else if (source instanceof THREE.MeshStandardMaterial || source instanceof THREE.MeshPhysicalMaterial) {
+        material = source.clone();
+        material.side = THREE.DoubleSide;
+      } else {
+        material = new THREE.MeshStandardMaterial({ color: 0xf3f1ed, roughness: 0.62, metalness: 0.08, side: THREE.DoubleSide });
       }
       if (source && "transparent" in source && source.transparent) { (material as THREE.Material & { transparent?: boolean; opacity?: number }).transparent = true; (material as THREE.Material & { opacity?: number }).opacity = source.opacity; }
       node.material = material;
@@ -76,6 +91,8 @@ export function BrowserObjectPreview({ model, textureCanvas, textureRevision = 0
     controls.update();
 
     let raf = 0;
+    let lastFrame = 0;
+    const targetFrameMs = 1000 / 30;
     const resize = () => {
       const rect = host.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
@@ -84,13 +101,13 @@ export function BrowserObjectPreview({ model, textureCanvas, textureRevision = 0
       camera.updateProjectionMatrix();
     };
     const observer = new ResizeObserver(resize); observer.observe(host); resize();
-    const render = () => { controls.update(); renderer.render(scene, camera); raf = requestAnimationFrame(render); }; render();
+    const render = (time = 0) => { if (time - lastFrame >= targetFrameMs) { lastFrame = time; controls.update(); renderer.render(scene, camera); } raf = requestAnimationFrame(render); }; render();
     return () => {
       cancelAnimationFrame(raf); observer.disconnect(); controls.dispose();
       root.traverse((node) => { if (node instanceof THREE.Mesh) { node.geometry.dispose(); (Array.isArray(node.material) ? node.material : [node.material]).forEach((m) => m.dispose()); } });
       texture?.dispose(); liveTextureRef.current = null; renderer.dispose(); renderer.domElement.remove();
     };
-  }, [model, textureCanvas]);
+  }, [model, textureCanvas, textureName]);
   useEffect(() => { if (liveTextureRef.current) liveTextureRef.current.needsUpdate = true; }, [textureRevision]);
   return <div ref={hostRef} className={`browser-object-preview ${expanded ? "expanded" : ""}`}/>;
 }

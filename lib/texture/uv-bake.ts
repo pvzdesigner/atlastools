@@ -45,6 +45,12 @@ function packedPixel(island: UvIsland, point: [number, number], width: number, h
   return [packed[0] * width, packed[1] * height];
 }
 
+function organizedPixel(island: UvIsland, tri: UvIsland["triangles"][number], vertex: number, width: number, height: number): Point {
+  const point = tri.organized?.[vertex];
+  if (point) return [point[0] * width, point[1] * height];
+  return packedPixel(island, tri.uv[vertex], width, height);
+}
+
 export function renderOriginalIntoOrganized(source: HTMLCanvasElement, layout: UvOrganizerLayout, size = 1024) {
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -57,7 +63,7 @@ export function renderOriginalIntoOrganized(source: HTMLCanvasElement, layout: U
   for (const island of layout.islands) {
     for (const tri of island.triangles) {
       const src = tri.uv.map((p) => originalPixel(p, source.width, source.height)) as [Point, Point, Point];
-      const dst = tri.uv.map((p) => packedPixel(island, p, size, size)) as [Point, Point, Point];
+      const dst = [0, 1, 2].map((vertex) => organizedPixel(island, tri, vertex, size, size)) as [Point, Point, Point];
       mapTriangle(ctx, source, src, dst);
     }
   }
@@ -75,7 +81,7 @@ export function bakeOrganizedIntoOriginal(organized: HTMLCanvasElement, original
   ctx.drawImage(original, 0, 0, canvas.width, canvas.height);
   for (const island of layout.islands) {
     for (const tri of island.triangles) {
-      const src = tri.uv.map((p) => packedPixel(island, p, organized.width, organized.height)) as [Point, Point, Point];
+      const src = [0, 1, 2].map((vertex) => organizedPixel(island, tri, vertex, organized.width, organized.height)) as [Point, Point, Point];
       const dst = tri.uv.map((p) => originalPixel(p, canvas.width, canvas.height)) as [Point, Point, Point];
       mapTriangle(ctx, organized, src, dst);
     }
@@ -94,7 +100,7 @@ export function drawOrganizedGuide(ctx: CanvasRenderingContext2D, layout: UvOrga
     const edges = new Map<string, { a: Point; b: Point; count: number }>();
     const key = (p: Point) => `${Math.round(p[0] * 10000)},${Math.round(p[1] * 10000)}`;
     for (const tri of island.triangles) {
-      const points = tri.uv.map((p) => packedPixel(island, p, width, height)) as [Point, Point, Point];
+      const points = [0, 1, 2].map((vertex) => organizedPixel(island, tri, vertex, width, height)) as [Point, Point, Point];
       const add = (a: Point, b: Point) => { const ka = key(a), kb = key(b), k = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`; const e = edges.get(k); if (e) e.count += 1; else edges.set(k, { a, b, count: 1 }); };
       add(points[0], points[1]); add(points[1], points[2]); add(points[2], points[0]);
     }

@@ -43,7 +43,7 @@ export type ModelPreviewCameraMemory = {
   lastCommandId: number;
 };
 
-export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorVisuals, selectedFaces, hiddenIds, onPick, neutral = false, blenderSolid = false, framing = "default", wireframe = false, textureOverrides, uvOverrides, liveTextureCanvas, liveTextureName, liveTextureCanvases, liveTextureMeshIds, liveTextureFlipY = true, liveTextureUnlit = false, liveTextureRevision, textureDomain, autoRotate = false, xray = false, showGrid = true, showBoundingBoxes = false, showPivots = false, cameraCommand, cameraMemory, viewportQuality = "balanced", maxFps = 60, ambient = 1, mannequin = false, handReference = false, paintOn3d = false, onSurfaceUv, selectionTint = true }: { meshes: ParsedMesh[]; textures: ParsedTexture[]; selectedIds?: Set<string>; armoredIds?: Set<string>; armorVisuals?: Record<string, "original" | "light" | "dark">; selectedFaces?: Record<string, number[]>; hiddenIds?: Set<string>; onPick?: (id: string, hit?: ModelPreviewPick) => void; neutral?: boolean; blenderSolid?: boolean; framing?: "default" | "vehicle" | "ped"; wireframe?: boolean; textureOverrides?: Record<string, TextureOverride>; uvOverrides?: Record<string, Float32Array>; liveTextureCanvas?: HTMLCanvasElement | null; liveTextureName?: string; liveTextureCanvases?: Record<string, HTMLCanvasElement>; liveTextureMeshIds?: Set<string>; liveTextureFlipY?: boolean; liveTextureUnlit?: boolean; liveTextureRevision?: number; textureDomain?: TextureDomain; autoRotate?: boolean; xray?: boolean; showGrid?: boolean; showBoundingBoxes?: boolean; showPivots?: boolean; cameraCommand?: ModelPreviewCommand; cameraMemory?: MutableRefObject<ModelPreviewCameraMemory | null>; viewportQuality?: ViewportQuality; maxFps?: 30 | 60 | 0; ambient?: number; mannequin?: boolean; handReference?: boolean; paintOn3d?: boolean; onSurfaceUv?: (u: number, v: number, phase: "start" | "move" | "end", meshId?: string) => void; selectionTint?: boolean }) {
+export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorVisuals, selectedFaces, hiddenIds, onPick, neutral = false, blenderSolid = false, framing = "default", wireframe = false, textureOverrides, uvOverrides, liveTextureCanvas, liveTextureName, liveTextureCanvases, liveTextureMeshIds, liveTextureFlipY = true, liveTextureUnlit = false, liveTextureRevision, textureDomain, autoRotate = false, xray = false, showGrid = true, showBoundingBoxes = false, showPivots = false, cameraCommand, cameraMemory, viewportQuality = "balanced", maxFps = 60, ambient = 1, showroom = false, mannequin = false, handReference = false, paintOn3d = false, onSurfaceUv, selectionTint = true }: { meshes: ParsedMesh[]; textures: ParsedTexture[]; selectedIds?: Set<string>; armoredIds?: Set<string>; armorVisuals?: Record<string, "original" | "light" | "dark">; selectedFaces?: Record<string, number[]>; hiddenIds?: Set<string>; onPick?: (id: string, hit?: ModelPreviewPick) => void; neutral?: boolean; blenderSolid?: boolean; framing?: "default" | "vehicle" | "ped"; wireframe?: boolean; textureOverrides?: Record<string, TextureOverride>; uvOverrides?: Record<string, Float32Array>; liveTextureCanvas?: HTMLCanvasElement | null; liveTextureName?: string; liveTextureCanvases?: Record<string, HTMLCanvasElement>; liveTextureMeshIds?: Set<string>; liveTextureFlipY?: boolean; liveTextureUnlit?: boolean; liveTextureRevision?: number; textureDomain?: TextureDomain; autoRotate?: boolean; xray?: boolean; showGrid?: boolean; showBoundingBoxes?: boolean; showPivots?: boolean; cameraCommand?: ModelPreviewCommand; cameraMemory?: MutableRefObject<ModelPreviewCameraMemory | null>; viewportQuality?: ViewportQuality; maxFps?: 30 | 60 | 0; ambient?: number; showroom?: boolean; mannequin?: boolean; handReference?: boolean; paintOn3d?: boolean; onSurfaceUv?: (u: number, v: number, phase: "start" | "move" | "end", meshId?: string) => void; selectionTint?: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const meshObjectsRef = useRef(new Map<string, THREE.Mesh>());
   const onPickRef = useRef(onPick);
@@ -124,7 +124,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, meshes.length > 80 ? Math.min(1.15, qualityRatio) : qualityRatio));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = blenderSolid ? 1.1 : 1.28;
+    renderer.toneMappingExposure = blenderSolid ? 1.1 : showroom ? 1.18 : 1.28;
     container.appendChild(renderer.domElement);
     rendererDomRef.current = renderer.domElement;
 
@@ -133,14 +133,14 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     controls.dampingFactor = 0.07;
     controls.screenSpacePanning = true;
 
-    scene.add(new THREE.HemisphereLight(0xffffff, blenderSolid ? 0x4a4d52 : 0x1a2026, (blenderSolid ? 2.0 : 2.85) * Math.max(0.15, ambient)));
-    const key = new THREE.DirectionalLight(0xffffff, blenderSolid ? 2.5 : 3.9);
+    scene.add(new THREE.HemisphereLight(0xffffff, blenderSolid ? 0x4a4d52 : showroom ? 0x111820 : 0x1a2026, (blenderSolid ? 2.0 : showroom ? 2.45 : 2.85) * Math.max(0.15, ambient)));
+    const key = new THREE.DirectionalLight(0xffffff, blenderSolid ? 2.5 : showroom ? 3.45 : 3.9);
     key.position.set(3, 5, 4);
     scene.add(key);
-    const fill = new THREE.DirectionalLight(0xbcd2ff, blenderSolid ? 1.0 : 1.55);
+    const fill = new THREE.DirectionalLight(showroom ? 0xd8e5ff : 0xbcd2ff, blenderSolid ? 1.0 : showroom ? 1.75 : 1.55);
     fill.position.set(-2.5, 3, 2.5);
     scene.add(fill);
-    const rim = new THREE.DirectionalLight(blenderSolid ? 0xdfe5ec : 0xff704f, blenderSolid ? 1.25 : 2.35);
+    const rim = new THREE.DirectionalLight(blenderSolid ? 0xdfe5ec : 0xff704f, blenderSolid ? 1.25 : showroom ? 1.65 : 2.35);
     rim.position.set(-4, 1, -3);
     scene.add(rim);
 
@@ -314,17 +314,31 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
                     opacity: xray ? 0.34 : 1,
                     depthWrite: !xray,
                   })
-                : new THREE.MeshStandardMaterial({
-                    color: baseColor,
-                    map: mapLooksPlaceholder && !surface.isBody ? null : (map || null),
-                    metalness: blenderSolid ? 0.0 : neutral ? 0.03 : 0.12,
-                    roughness: blenderSolid ? 0.64 : neutral ? 0.86 : 0.58,
-                    side: THREE.DoubleSide,
-                    wireframe,
-                    transparent: xray,
-                    opacity: xray ? 0.34 : 1,
-                    depthWrite: !xray,
-                  });
+                : showroom && surface.isBody
+                  ? new THREE.MeshPhysicalMaterial({
+                      color: baseColor,
+                      map: mapLooksPlaceholder ? null : (map || null),
+                      metalness: 0.16,
+                      roughness: 0.38,
+                      clearcoat: 0.82,
+                      clearcoatRoughness: 0.16,
+                      side: THREE.DoubleSide,
+                      wireframe,
+                      transparent: xray,
+                      opacity: xray ? 0.34 : 1,
+                      depthWrite: !xray,
+                    })
+                  : new THREE.MeshStandardMaterial({
+                      color: baseColor,
+                      map: mapLooksPlaceholder && !surface.isBody ? null : (map || null),
+                      metalness: blenderSolid ? 0.0 : neutral ? 0.03 : 0.12,
+                      roughness: blenderSolid ? 0.64 : neutral ? 0.86 : 0.58,
+                      side: THREE.DoubleSide,
+                      wireframe,
+                      transparent: xray,
+                      opacity: xray ? 0.34 : 1,
+                      depthWrite: !xray,
+                    });
       const skeletonBuild = buildMeshSkeleton(mesh);
       const object: THREE.Mesh = skeletonBuild
         ? new THREE.SkinnedMesh(geometry, material)
@@ -531,7 +545,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [meshes, textures, neutral, blenderSolid, framing, textureDomain, autoRotate, viewportQuality, maxFps, ambient, mannequin, handReference, liveTextureCanvas, liveTextureName, liveTextureCanvases, liveTextureMeshIds, liveTextureFlipY, liveTextureUnlit, manualLiveTextureUpdates, cameraMemory]);
+  }, [meshes, textures, neutral, blenderSolid, framing, textureDomain, autoRotate, viewportQuality, maxFps, ambient, showroom, mannequin, handReference, liveTextureCanvas, liveTextureName, liveTextureCanvases, liveTextureMeshIds, liveTextureFlipY, liveTextureUnlit, manualLiveTextureUpdates, cameraMemory]);
 
   useEffect(() => {
     saveCameraState.current();

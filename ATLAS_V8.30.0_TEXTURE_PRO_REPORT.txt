@@ -1,0 +1,24 @@
+ATLAS v8.30.0 — Texture Studio PRO
+
+Principais mudanças:
+- Preview de veículo reaproveita a seleção de malhas do Vehicle Studio.
+- PhysicsChildren/collision proxies deixam de aparecer como blocos nas rodas.
+- Rodas visíveis usam análise/normalização do veículo; proxies low-poly são descartados.
+- Novo modo de render Showroom para carroceria, iluminação e clearcoat melhores.
+- UV Organizer agora projeta a geometria 3D por regiões (topo, laterais, frente, traseira), preservando a forma geral do carro em vez de espalhar dezenas de ilhas.
+- Bake organizado -> UV original continua funcionando usando as coordenadas projetadas por triângulo.
+- Download do UVMap é limpo, sem rótulos/especificações.
+- Painel direito simplificado; lista de dezenas de ilhas removida.
+- Biblioteca de arquivos ficou recolhível.
+- Drag de textura não faz setState React a cada frame: canvas desenha imperativamente e só confirma a transformação ao soltar o mouse.
+- Canvas organizado reduzido para edição fluida, export continua em alta resolução.
+
+Validações executadas:
+- security scan: PASS
+- UI regression: 13/13 PASS
+- Texture Studio regression legado: 24/24 PASS
+- Texture Studio PRO regression: 11/11 PASS
+- uv-organizer + uv-bake TypeScript strict: PASS
+- sintaxe/transpile dos arquivos modificados: PASS
+
+Observação: next build completo não foi executado porque a instalação local de dependências expirou neste ambiente.
