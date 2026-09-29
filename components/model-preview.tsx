@@ -10,6 +10,15 @@ import { pedTextureSlotsForMesh } from "@/lib/ped-studio/texture-binding";
 
 const MATERIAL_COLORS = [0xff6846, 0xe7e6df, 0x86a7a1, 0xd3ad68, 0x8f8dff, 0x6f797f];
 
+function vehicleSurfaceHint(mesh: ParsedMesh) {
+  const text = `${mesh.name} ${mesh.drawableName} ${mesh.materialName} ${mesh.textureName || ""} ${(mesh.textureNames || []).join(" ")}`.toLowerCase();
+  const isGlass = /(glass|window|windscreen|windshield|parabrisa|vidro)/.test(text);
+  const isWheel = /(wheel|rim|roda|caliper|brake|freio|hub)/.test(text);
+  const isTire = /(tire|tyre|pneu)/.test(text);
+  const isBody = /(body|shell|door|hood|bonnet|roof|bumper|fender|trunk|quarter|carroceria|porta|cap[oô]|teto|lateral|para-?choque)/.test(text);
+  return { isGlass, isWheel, isTire, isBody };
+}
+
 export type TextureOverride = { data: Uint8Array; width: number; height: number };
 export type ModelPreviewPick = { faceIndex?: number; additive?: boolean; range?: boolean };
 export type ModelPreviewCommand = {
@@ -115,7 +124,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, meshes.length > 80 ? Math.min(1.15, qualityRatio) : qualityRatio));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = blenderSolid ? 1.1 : 1.28;
     container.appendChild(renderer.domElement);
     rendererDomRef.current = renderer.domElement;
 
@@ -124,11 +133,14 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     controls.dampingFactor = 0.07;
     controls.screenSpacePanning = true;
 
-    scene.add(new THREE.HemisphereLight(0xffffff, blenderSolid ? 0x4a4d52 : 0x222832, (blenderSolid ? 2.0 : 2.4) * Math.max(0.15, ambient)));
-    const key = new THREE.DirectionalLight(0xffffff, blenderSolid ? 2.5 : 3.4);
+    scene.add(new THREE.HemisphereLight(0xffffff, blenderSolid ? 0x4a4d52 : 0x1a2026, (blenderSolid ? 2.0 : 2.85) * Math.max(0.15, ambient)));
+    const key = new THREE.DirectionalLight(0xffffff, blenderSolid ? 2.5 : 3.9);
     key.position.set(3, 5, 4);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(blenderSolid ? 0xdfe5ec : 0xff704f, blenderSolid ? 1.25 : 2.1);
+    const fill = new THREE.DirectionalLight(0xbcd2ff, blenderSolid ? 1.0 : 1.55);
+    fill.position.set(-2.5, 3, 2.5);
+    scene.add(fill);
+    const rim = new THREE.DirectionalLight(blenderSolid ? 0xdfe5ec : 0xff704f, blenderSolid ? 1.25 : 2.35);
     rim.position.set(-4, 1, -3);
     scene.add(rim);
 
@@ -188,6 +200,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
         texture.minFilter = THREE.LinearFilter;
         texture.magFilter = THREE.LinearFilter;
         texture.generateMipmaps = false;
+        texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
         texture.needsUpdate = true;
         textureCache.set(cacheKey, texture);
         return texture;
@@ -239,10 +252,13 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       const diffuseName = pedSlots?.diffuse?.name || resolvedName || mesh.textureName || textureCandidates[0];
       const referencesLive = Boolean(liveKey) && (liveTextureMeshIds?.has(mesh.id) || [diffuseName, ...textureCandidates].some((name) => textureKey(name) === liveKey));
       const displayTextureName = referencesLive && liveTextureName ? liveTextureName : diffuseName;
+      const diffuseSource = textures.find((item) => textureKey(item.name) === textureKey(displayTextureName));
       const map = neutral || blenderSolid ? undefined : findTexture(displayTextureName, "srgb");
       const normalMap = textureDomain === "ped" && !neutral && !blenderSolid ? findTexture(pedSlots?.normal?.name, "linear") : undefined;
       const specularMap = textureDomain === "ped" && !neutral && !blenderSolid ? findTexture(pedSlots?.specular?.name, "linear") : undefined;
-      const baseColor = blenderSolid ? 0x969ba1 : neutral ? 0xaeb5bf : (map ? 0xffffff : MATERIAL_COLORS[index % MATERIAL_COLORS.length]);
+      const surface = textureDomain === "vehicle" ? vehicleSurfaceHint(mesh) : { isGlass: false, isWheel: false, isTire: false, isBody: false };
+      const mapLooksPlaceholder = Boolean(diffuseSource) && (diffuseSource.width <= 16 || diffuseSource.height <= 16 || /(^blank$|placeholder|dummy|default)/i.test(diffuseSource.name));
+      const baseColor = blenderSolid ? 0x969ba1 : neutral ? 0xaeb5bf : (map && !mapLooksPlaceholder ? 0xffffff : MATERIAL_COLORS[index % MATERIAL_COLORS.length]);
       const material = referencesLive && liveTextureUnlit && map
         ? new THREE.MeshBasicMaterial({ color: 0xffffff, map, side: textureDomain === "ped" ? THREE.FrontSide : THREE.DoubleSide, wireframe, transparent: xray, opacity: xray ? 0.34 : 1, depthWrite: !xray })
         : textureDomain === "ped"
@@ -259,10 +275,56 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
               opacity: xray ? 0.34 : 1,
               depthWrite: !xray,
             })
-          : new THREE.MeshStandardMaterial({
-              color: baseColor, map: map || null, metalness: blenderSolid ? 0.0 : neutral ? 0.03 : 0.08, roughness: blenderSolid ? 0.64 : neutral ? 0.86 : 0.72,
-              side: THREE.DoubleSide, wireframe, transparent: xray, opacity: xray ? 0.34 : 1, depthWrite: !xray,
-            });
+          : surface.isGlass
+            ? new THREE.MeshPhysicalMaterial({
+                color: map && !mapLooksPlaceholder ? 0xffffff : 0xc9d4dc,
+                map: mapLooksPlaceholder ? null : (map || null),
+                metalness: 0,
+                roughness: 0.12,
+                transmission: 0.72,
+                transparent: true,
+                opacity: xray ? 0.24 : 0.4,
+                clearcoat: 1,
+                clearcoatRoughness: 0.08,
+                side: THREE.DoubleSide,
+                wireframe,
+                depthWrite: false,
+              })
+            : surface.isTire
+              ? new THREE.MeshStandardMaterial({
+                  color: 0x181b1f,
+                  map: null,
+                  metalness: 0.06,
+                  roughness: 0.92,
+                  side: THREE.DoubleSide,
+                  wireframe,
+                  transparent: xray,
+                  opacity: xray ? 0.34 : 1,
+                  depthWrite: !xray,
+                })
+              : surface.isWheel
+                ? new THREE.MeshStandardMaterial({
+                    color: 0x9ba3aa,
+                    map: mapLooksPlaceholder ? null : (map || null),
+                    metalness: 0.86,
+                    roughness: 0.28,
+                    side: THREE.DoubleSide,
+                    wireframe,
+                    transparent: xray,
+                    opacity: xray ? 0.34 : 1,
+                    depthWrite: !xray,
+                  })
+                : new THREE.MeshStandardMaterial({
+                    color: baseColor,
+                    map: mapLooksPlaceholder && !surface.isBody ? null : (map || null),
+                    metalness: blenderSolid ? 0.0 : neutral ? 0.03 : 0.12,
+                    roughness: blenderSolid ? 0.64 : neutral ? 0.86 : 0.58,
+                    side: THREE.DoubleSide,
+                    wireframe,
+                    transparent: xray,
+                    opacity: xray ? 0.34 : 1,
+                    depthWrite: !xray,
+                  });
       const skeletonBuild = buildMeshSkeleton(mesh);
       const object: THREE.Mesh = skeletonBuild
         ? new THREE.SkinnedMesh(geometry, material)

@@ -1,0 +1,15 @@
+ATLAS v8.29.1 - Render Quality + UVMap Download
+
+Implementado:
+- Preview 3D em qualidade alta no Texture Studio.
+- Materiais de preview melhorados para vidro, rodas e pneus de veículos.
+- Placeholder textures pequenas/blank deixam de poluir partes não-carroceria.
+- Texturas do preview com anisotropic filtering.
+- Botão "Baixar UVMap" no slot selecionado.
+- Download do guia UV organizado geral.
+- Download por ilha UV selecionada com nome amigável (ex.: lateral-direita).
+
+Arquivos alterados:
+- components/model-preview.tsx
+- components/texture-replacer.tsx
+- package.json

@@ -51,6 +51,27 @@ function textureKey(value?: string) {
   return (value || "").trim().replace(/^.*[\\/]/, "").replace(/\.(dds|png|jpg|jpeg|webp|bmp|tga)$/i, "").toLowerCase();
 }
 
+function fileSlug(value?: string) {
+  return (value || "uvmap")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "uvmap";
+}
+
+function triggerCanvasDownload(canvas: HTMLCanvasElement, fileName: string) {
+  canvas.toBlob((blob) => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, "image/png");
+}
+
 function matchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
   if (!texture) return [] as ParsedMesh[];
   const wanted = textureKey(texture.name);
@@ -453,6 +474,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   }, [organizerSourceMeshes, selectedTexture, browserUvMeshes, textures.length]);
   const organizerLayout = useMemo(() => buildUvOrganizerLayout(selectedUvMeshes), [selectedUvMeshes]);
   const organizerInfo = useMemo(() => layoutStats(organizerLayout), [organizerLayout]);
+  const selectedIsland = useMemo(() => organizerLayout.islands.find((island) => island.id === selectedIslandId), [organizerLayout, selectedIslandId]);
   const selectedUvSpace: UvSpace = selectedKey ? textureUvSpaces[selectedKey] || (organizerLayout.islands.length ? "organized" : "real") : "real";
   const sourceYtd = useMemo(() => selectedTexture ? sourceEntryForTexture(entries, selectedTexture) : undefined, [entries, selectedTexture]);
   const effectiveMode: Exclude<PreviewMode, "auto"> = previewMode === "auto" ? (assets.some((asset) => asset.kind === "yft") ? "vehicle" : "clothing") : previewMode;
@@ -569,10 +591,34 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     const ctx = canvas.getContext("2d"); if (!ctx) return;
     ctx.fillStyle = "#090c0e"; ctx.fillRect(0, 0, size, size);
     drawOrganizedGuide(ctx, organizerLayout, size, size, undefined, true);
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = `${selectedTexture.name}-uv-organizado.png`; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }, "image/png");
+    triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-uv-organizado-geral.png`);
+    setNotice("Guia UV organizado baixado com as ilhas rotuladas.");
+  };
+
+  const downloadSelectedIslandGuide = () => {
+    if (!selectedTexture || !selectedIsland) { setNotice("Selecione uma ilha UV para baixar um guia específico, como lateral-direita ou capô."); return; }
+    const size = 2048; const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
+    const ctx = canvas.getContext("2d"); if (!ctx) return;
+    ctx.fillStyle = "#090c0e"; ctx.fillRect(0, 0, size, size);
+    drawOrganizedGuide(ctx, organizerLayout, size, size, selectedIsland.id, true);
+    triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-${fileSlug(selectedIsland.label)}.png`);
+    setNotice(`Guia baixado: ${selectedIsland.label}.`);
+  };
+
+  const downloadCurrentUvMap = () => {
+    if (!selectedTexture) { setNotice("Selecione um slot para baixar o UVMap."); return; }
+    const size = 2048; const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
+    const ctx = canvas.getContext("2d"); if (!ctx) return;
+    ctx.fillStyle = "#090c0e"; ctx.fillRect(0, 0, size, size);
+    if (organizerLayout.islands.length) {
+      drawOrganizedGuide(ctx, organizerLayout, size, size, selectedIsland?.id, true);
+      triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-${fileSlug(selectedIsland?.label || "uvmap-organizado")}.png`);
+      setNotice(`UVMap baixado${selectedIsland ? ` · ${selectedIsland.label}` : ""}.`);
+      return;
+    }
+    drawParsedUv(ctx, selectedUvMeshes, size, size);
+    triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-uv-real.png`);
+    setNotice("UV real baixado para o slot selecionado.");
   };
 
   const openLibraryFile = (file: File) => {
@@ -582,7 +628,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     void loadSources(combined);
   };
 
-  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={effectiveMode} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} showGrid={false} selectionTint={false}/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
+  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={effectiveMode} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" ambient={1.08}/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
 
   return <ToolShell title="TEXTURE STUDIO" badge="LIVE" onBack={onBack} status="YTD / UV / 3D">
     <input ref={sourceInputRef} hidden type="file" multiple accept=".zip,.oiv,.rpf,.yft,.ydd,.ytd,.ydr,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp,.meta,.xml" onChange={(event: React.ChangeEvent<HTMLInputElement>) => { const files = Array.from(event.target.files || []); if (files.length) void loadSources(files); event.currentTarget.value = ""; }}/>
@@ -631,13 +677,14 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
             <span>SLOT SELECIONADO</span><strong>{selectedTexture?.name}</strong>
             <small>{selectedTexture ? `${selectedTexture.width}×${selectedTexture.height}${selectedWorkingSize?.upscaled ? ` → ${selectedWorkingSize.width}×${selectedWorkingSize.height}` : ""} · ${selectedTexture.formatName} · ${selectedTexture.mipLevels} mip(s)` : "—"}</small>
             <button onClick={() => replacementInputRef.current?.click()}><UploadCloud size={15}/>{selectedReplacement ? "Trocar esta textura" : "Colocar textura"}</button>
+            <button className="secondary" onClick={downloadCurrentUvMap}><Download size={15}/>Baixar UVMap</button>
             {selectedReplacement && <><div className="atlas-texture-transform"><div><span><Move size={12}/> POSIÇÃO</span><button type="button" onClick={() => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: DEFAULT_TEXTURE_TRANSFORM })); }}>Resetar</button></div><div className="atlas-texture-transform-grid"><label>X<input type="number" step="1" value={Math.round(selectedTransform.x * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const x = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, x } })); }}/><em>%</em></label><label>Y<input type="number" step="1" value={Math.round(selectedTransform.y * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const y = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, y } })); }}/><em>%</em></label></div><label className="atlas-texture-scale"><span>Escala <b>{Math.round(selectedTransform.scale * 100)}%</b></span><input type="range" min="10" max="300" step="1" value={Math.round(selectedTransform.scale * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const scale = Number(event.target.value) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, scale } })); }}/></label><small>{selectedUvSpace === "organized" ? "A arte é posicionada no UV organizado e será projetada de volta ao UV real no export." : "Arraste a textura diretamente no canvas para posicionar sobre a UV real."}</small></div><button className="secondary" onClick={removeReplacement}>Restaurar original</button></>}
           </section>
 
           <section className="atlas-uv-organizer-panel">
             <div className="atlas-uv-organizer-title"><span><Sparkles size={13}/> UV SMART ORGANIZER</span><b>{organizerInfo.islandCount} ilhas</b></div>
             {organizerLayout.islands.length ? <>
-              <div className="atlas-uv-organizer-actions"><button className={selectedUvSpace === "organized" ? "active" : ""} onClick={() => { if (!selectedKey) return; setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "organized" })); }}><Sparkles size={12}/> Usar organizado</button><button onClick={downloadOrganizedGuide}><Download size={12}/> Baixar guia</button></div>
+              <div className="atlas-uv-organizer-actions"><button className={selectedUvSpace === "organized" ? "active" : ""} onClick={() => { if (!selectedKey) return; setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "organized" })); }}><Sparkles size={12}/> Usar organizado</button><button onClick={downloadOrganizedGuide}><Download size={12}/> Baixar guia geral</button><button onClick={downloadSelectedIslandGuide} disabled={!selectedIsland}><Download size={12}/> Baixar seleção</button></div>
               <small>Ilhas conectadas são separadas, escaladas proporcionalmente e empacotadas em uma folha limpa. O modelo original não é alterado.</small>
               <div className="atlas-uv-island-list">{organizerLayout.islands.slice(0, 32).map((island) => <button key={island.id} className={selectedIslandId === island.id ? "active" : ""} onClick={() => { setSelectedIslandId((current) => current === island.id ? "" : island.id); if (selectedKey) setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "organized" })); }}><span>{island.label}</span><small>{island.triangles.length} tris</small></button>)}</div>
               {organizerLayout.islands.length > 32 && <small>+ {organizerLayout.islands.length - 32} ilhas menores agrupadas no guia.</small>}
