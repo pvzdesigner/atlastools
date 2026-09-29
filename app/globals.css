@@ -3527,3 +3527,34 @@ img,svg,canvas{max-width:100%}
 .atlas-texture-transform-grid input::-webkit-inner-spin-button{opacity:.25}.atlas-texture-transform-grid em{font-style:normal;color:#59656a;text-align:right}
 .atlas-texture-scale{display:grid;gap:6px}.atlas-texture-scale>span{display:flex;justify-content:space-between;color:#707d83;font-size:7px}.atlas-texture-scale>span b{color:#cbd2d4}.atlas-texture-scale input{width:100%;accent-color:#ff6846}
 .atlas-texture-transform>small{color:#657278!important;font-size:7px!important;line-height:1.45}
+
+/* ATLAS v8.29 - UV Organizer */
+.atlas-texture-canvas-head-v2{gap:10px;min-width:0}
+.atlas-texture-canvas-head-v2>span{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.atlas-texture-canvas-head-v2>small{flex:0 0 auto;white-space:nowrap}
+.atlas-uv-space-tabs{display:flex;align-items:center;gap:4px;padding:3px;border:1px solid #273137;border-radius:8px;background:#080c0e}
+.atlas-uv-space-tabs button{height:26px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:#657178;display:flex;align-items:center;gap:5px;font:800 6.5px/1 var(--font-mono),monospace;letter-spacing:.04em;cursor:pointer}
+.atlas-uv-space-tabs button:hover:not(:disabled){color:#d8dfe1;background:#12181b}
+.atlas-uv-space-tabs button.active{color:#e9edee;background:#182025;box-shadow:inset 0 0 0 1px #313d43}
+.atlas-uv-space-tabs button.organized{color:#ff9a82;background:rgba(255,104,70,.08);box-shadow:inset 0 0 0 1px rgba(255,104,70,.38)}
+.atlas-uv-space-tabs button:disabled{opacity:.32;cursor:not-allowed}
+.atlas-uv-organizer-panel{border:1px solid #273036;border-radius:11px;background:#0e1315;padding:10px;display:grid;gap:8px}
+.atlas-uv-organizer-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.atlas-uv-organizer-title>span{display:flex;align-items:center;gap:6px;color:#ff8d73;font:800 7px/1 var(--font-mono),monospace;letter-spacing:.07em}
+.atlas-uv-organizer-title>b{padding:4px 6px;border-radius:6px;background:#141a1d;color:#7d898e;font:800 6.5px/1 var(--font-mono),monospace}
+.atlas-uv-organizer-panel>small{color:#69767c;font-size:7px;line-height:1.48}
+.atlas-uv-organizer-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.atlas-uv-organizer-actions button{min-height:30px;border:1px solid #2b353a;border-radius:7px;background:#090d0f;color:#849096;display:flex;align-items:center;justify-content:center;gap:5px;font:750 7px/1 var(--font-mono),monospace;cursor:pointer}
+.atlas-uv-organizer-actions button:hover,.atlas-uv-organizer-actions button.active{border-color:rgba(255,104,70,.42);color:#ff9a82;background:rgba(255,104,70,.07)}
+.atlas-uv-island-list{max-height:150px;overflow:auto;display:grid;grid-template-columns:1fr 1fr;gap:5px;padding-right:2px;overscroll-behavior:contain}
+.atlas-uv-island-list button{min-width:0;min-height:34px;padding:6px 7px;border:1px solid #283136;border-radius:7px;background:#090d0f;color:#89959a;text-align:left;display:grid;gap:3px;cursor:pointer}
+.atlas-uv-island-list button:hover{border-color:#39464c;color:#d2d9db}
+.atlas-uv-island-list button.active{border-color:rgba(255,190,76,.58);background:rgba(255,190,76,.06);color:#ffd36d}
+.atlas-uv-island-list span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:7px;font-weight:750}
+.atlas-uv-island-list small{font:650 6px/1 var(--font-mono),monospace;color:#5f6b71}
+.atlas-texture-export-scope{display:grid;gap:5px}
+.atlas-texture-export-scope>span{color:#6e7b80;font:800 6.5px/1 var(--font-mono),monospace;letter-spacing:.06em}
+.atlas-texture-export-scope select{width:100%;height:32px;border:1px solid #2b353a;border-radius:7px;background:#090d0f;color:#aeb8bc;padding:0 8px;font:700 7px/1 var(--font-mono),monospace;outline:none}
+.atlas-texture-export-scope select:focus{border-color:rgba(255,104,70,.52)}
+@media(max-width:1250px){.atlas-texture-canvas-head-v2>small{display:none}.atlas-uv-space-tabs button{padding-inline:6px;font-size:6px}}
+@media(max-width:980px){.atlas-texture-canvas-head-v2{height:auto;min-height:42px;flex-wrap:wrap;padding-block:7px}.atlas-uv-space-tabs{order:3;width:100%}.atlas-uv-space-tabs button{flex:1;justify-content:center}.atlas-uv-island-list{max-height:220px}}

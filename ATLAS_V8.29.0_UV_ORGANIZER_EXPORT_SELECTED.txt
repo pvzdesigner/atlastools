@@ -1,0 +1,43 @@
+ATLAS FiveM Tools v8.29.0
+Texture Studio — UV Smart Organizer + Bake + Exportação Seletiva
+
+IMPLEMENTADO
+- UV REAL e UV ORGANIZADO como espaços de edição separados.
+- Detecção de ilhas UV por conectividade de ARESTAS (evita unir partes só porque compartilham um ponto/coordenada).
+- Separação por mesh para impedir colisão entre ilhas sobrepostas de objetos diferentes.
+- Empacotamento proporcional automático das ilhas em uma folha 0..1 limpa, com rotação de 90 graus quando melhora o encaixe.
+- Labels heurísticos para partes reconhecíveis (capô, teto, porta, porta-malas, para-choque, lateral, etc.) e fallback Parte N.
+- Lista lateral das ilhas com seleção/destaque visual.
+- Download do guia UV organizado em PNG.
+- Textura pode ser movida e escalada diretamente no UV organizado.
+- Preview 3D recebe uma versão BAKED para a UV real; o modelo não precisa ter a UV alterada.
+- Exportação faz bake triângulo-a-triângulo do canvas organizado para o UV original.
+- O YFT/YDD não é modificado pelo Organizer; a compatibilidade é mantida no YTD.
+- Modo REAL continua disponível para texturas que já foram desenhadas no UV original.
+- Persistência do espaço UV escolhido por slot após F5.
+
+EXPORTAÇÃO
+- Padrão: Somente slot selecionado.
+- Opcional: Todos os slots alterados do mesmo YTD.
+- Texturas não escolhidas são preservadas no YTD.
+- YTD reconstruído continua usando o validador/reparser do ATLAS.
+- Slots pequenos continuam podendo crescer para manter logos/textos nítidos.
+
+PERFORMANCE
+- Drag continua limitado por requestAnimationFrame.
+- Preview Three.js usa canvas estável; não recria a cena a cada movimento.
+- Layout do UV Organizer é memoizado enquanto o slot/modelo não muda.
+- Bake pesado é feito em preview reduzido durante edição e resolução final só na exportação.
+
+VALIDAÇÕES EXECUTADAS
+- UV Organizer (módulos puros) TypeScript strict: PASS.
+- Teste sintético: 2 ilhas separadas -> 2 ilhas empacotadas, coordenadas dentro de 0..1: PASS.
+- Texture Studio regression: 24/24 PASS.
+- UI regression: 13/13 PASS.
+- Security scan: PASS.
+- Syntax scan: 131 arquivos TS/TSX, 0 erros.
+- Semantic stub check do Texture Studio: PASS.
+
+LIMITAÇÃO DESTE AMBIENTE
+- npm ci não concluiu por timeout de rede do ambiente, então o next build completo não foi executado localmente.
+- As mudanças específicas foram validadas sintática/semanticamente e os módulos do Organizer passaram typecheck strict isolado.
