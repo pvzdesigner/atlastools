@@ -1,0 +1,12 @@
+ATLAS v8.31.2 · FiveM Safe Texture Export
+
+Correção crítica:
+- Removida a reescrita automática de UV nos YFT/YDD.
+- UV Organizer agora é somente espaço de edição e faz bake de volta para a UV nativa.
+- Preview organizado mostra o resultado bakeado na UV real, igual ao que será exportado.
+- Export preserva dimensões, formato e quantidade de mipmaps do slot original.
+- Não cresce/realoca a página GPU do YTD no modo padrão.
+- Quando o upload é um resource/ZIP, gera pacote com todos os YFT/YDD/metas originais byte-a-byte e somente o YTD selecionado reconstruído.
+
+Motivo:
+OpenIV pode aceitar resources RSC7 modificados que o streaming GTA/FiveM não interpreta da mesma forma. A estratégia anterior (Copy UV persistente + livery 4K dentro do YTD original) foi removida do fluxo padrão por segurança.

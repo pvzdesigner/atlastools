@@ -4,14 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, Eye, EyeOff, FileImage, Layers3, LoaderCircle, Maximize2, Minimize2, Move, RefreshCcw, RotateCcw, ScanLine, Sparkles, UploadCloud } from "lucide-react";
 import { collectResourceEntries, baseName, extOf, type ResourceEntry } from "@/lib/resource/files";
 import { parseRageFile, parseUploads, readableBytes } from "@/lib/rage/client";
-import { patchDrawableUvs, rebuildYtd } from "@/lib/rage/resource-rebuild";
+import { rebuildYtd } from "@/lib/rage/resource-rebuild";
 import { decodeTexture } from "@/lib/rage/texture";
 import type { ParsedAsset, ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { decodeTextureReplacement } from "@/lib/ped-studio/replacement";
 import { downloadBlobWithCredits } from "@/lib/credits/client";
 import { choosePrimaryVehicleYft } from "@/lib/vehicle/primary-resource";
 import { analyzeVehicleMeshes, normalizeVehicleWheels } from "@/lib/vehicle/classifier";
-import { liverySlotFromTextureName, patchCarvariationsMetaForLivery, patchVehiclesMetaForLivery } from "@/lib/vehicle/livery-meta";
 import { disposeModel, loadBrowserModel, type BrowserLoadedModel } from "@/lib/browser-model";
 import { saveUploadedFiles } from "@/lib/browser/upload-library";
 import { ModelPreview } from "./model-preview";
@@ -20,7 +19,7 @@ import { ToolShell } from "./tool-shell";
 import { UploadedFileLibrary } from "./uploaded-file-library";
 import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
 import { clearWorkspaceFiles, loadWorkspaceFiles, saveWorkspaceFiles } from "@/lib/browser/session-files";
-import { buildOrganizedUvOverrides, buildUvChannelCopyLayout, buildUvOrganizerLayout, detectUvChannelCopyPlan, layoutStats, originalUvToPacked, type UvOrganizerLayout } from "@/lib/texture/uv-organizer";
+import { buildUvChannelCopyLayout, buildUvOrganizerLayout, detectUvChannelCopyPlan, layoutStats, originalUvToPacked, type UvOrganizerLayout } from "@/lib/texture/uv-organizer";
 import { bakeOrganizedIntoOriginal, drawOrganizedGuide, renderOriginalIntoOrganized } from "@/lib/texture/uv-bake";
 import JSZip from "jszip";
 
@@ -121,16 +120,6 @@ function allMatchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
     const names = [mesh.textureName, mesh.material?.textureName, ...(mesh.textureNames || []), ...(mesh.textureReferences || []).map((ref) => ref.name)];
     return names.some((name) => textureKey(name) === wanted);
   }).filter((mesh) => !mesh.previewOnly && !mesh.source?.synthetic);
-}
-
-function organizedTextureOutputSize(texture: ParsedTexture, replacement?: Replacement) {
-  const largest = Math.max(texture.width, texture.height, replacement?.width || 0, replacement?.height || 0);
-  const isLivery = /(?:^|[_-])(?:sign|livery|wrap|skin)[_-]?\d*$/i.test(texture.name) || /(?:sign|livery|wrap|skin)/i.test(texture.name);
-  // Livery templates cover large body panels; export them at 4K while keeping
-  // the interactive preview lightweight. Other textures keep the conservative floor.
-  if (isLivery) return 4096;
-  const floor = largest <= 256 ? 2048 : largest <= 1024 ? 2048 : nextPowerOfTwo(largest);
-  return Math.min(4096, Math.max(1024, floor));
 }
 
 function matchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
@@ -405,9 +394,19 @@ function composeOrganizedTextureCanvas(target: ParsedTexture, replacement: Repla
 
 function bakeOrganizedReplacement(target: ParsedTexture, replacement: Replacement, transform: TextureTransform, layout: UvOrganizerLayout, maxDimension = 4096) {
   const working = workingTextureDimensions(target, replacement, maxDimension);
-  const organizerSize = Math.min(4096, Math.max(1024, working.width, working.height, Math.min(4096, Math.max(replacement.width, replacement.height))));
+  const organizerSize = Math.min(2048, Math.max(768, Math.min(2048, Math.max(replacement.width, replacement.height, working.width, working.height))));
   const organized = composeOrganizedTextureCanvas(target, replacement, transform, layout, organizerSize);
   return bakeOrganizedIntoOriginal(organized, originalTextureCanvas(target), layout, working.width, working.height);
+}
+
+function bakeOrganizedReplacementFiveMSafe(target: ParsedTexture, replacement: Replacement, transform: TextureTransform, layout: UvOrganizerLayout) {
+  const organizerSize = Math.min(2048, Math.max(1024, Math.min(2048, Math.max(replacement.width, replacement.height))));
+  const organized = composeOrganizedTextureCanvas(target, replacement, transform, layout, organizerSize);
+  return bakeOrganizedIntoOriginal(organized, originalTextureCanvas(target), layout, target.width, target.height);
+}
+
+function composeTextureCanvasFiveMSafe(target: ParsedTexture, replacement: Replacement, transform: TextureTransform) {
+  return renderComposedTexture(document.createElement("canvas"), target, replacement, transform, Math.max(target.width, target.height));
 }
 
 function previewTextureDimension(target: ParsedTexture, replacement: Replacement) {
@@ -419,8 +418,11 @@ function previewTextureDimension(target: ParsedTexture, replacement: Replacement
 function renderLiveTexture(canvas: HTMLCanvasElement, target: ParsedTexture, replacement: Replacement, transform: TextureTransform, uvSpace: UvSpace, layout?: UvOrganizerLayout) {
   const previewSize = previewTextureDimension(target, replacement);
   if (uvSpace === "organized" && layout?.islands.length) {
-    const organized = composeOrganizedTextureCanvas(target, replacement, transform, layout, previewSize);
-    return copyCanvasInto(canvas, organized);
+    // IMPORTANT: the vehicle keeps its native UV. The organizer is only an editing
+    // space; preview the baked texture against the original target UV so the viewport
+    // matches OpenIV/FiveM instead of pretending the model itself was remapped.
+    const baked = bakeOrganizedReplacement(target, replacement, transform, layout, Math.min(1024, previewSize));
+    return copyCanvasInto(canvas, baked);
   }
   return renderComposedTexture(canvas, target, replacement, transform, previewSize);
 }
@@ -592,7 +594,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   const selectedKey = selectedTexture ? textureId(selectedTexture) : "";
   const selectedReplacement = selectedTexture ? replacements[selectedKey] : undefined;
   const selectedTransform = selectedKey ? textureTransforms[selectedKey] || DEFAULT_TEXTURE_TRANSFORM : DEFAULT_TEXTURE_TRANSFORM;
-  const selectedWorkingSize = selectedTexture ? workingTextureDimensions(selectedTexture, selectedReplacement, 4096) : null;
+  const selectedWorkingSize = selectedTexture ? { width: selectedTexture.width, height: selectedTexture.height, upscaled: false } : null;
   const selectedCanvas = selectedTexture ? previewCanvases[selectedTexture.name.toLowerCase()] || null : null;
   const previewMeshes = useMemo(() => meshesForPreview(assets, entries, previewMode), [assets, entries, previewMode]);
   const allNativeMeshes = useMemo(() => assets.filter((asset) => asset.kind === "yft" || asset.kind === "ydd").flatMap((asset) => asset.drawables.flatMap((drawable) => drawable.meshes)), [assets]);
@@ -607,12 +609,10 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   const organizerLayout = useMemo(() => uvCopyPlan ? buildUvChannelCopyLayout(selectedUvMeshes, uvCopyPlan.sourceChannel) : buildUvOrganizerLayout(selectedUvMeshes), [selectedUvMeshes, uvCopyPlan]);
   const organizerInfo = useMemo(() => layoutStats(organizerLayout), [organizerLayout]);
   const selectedUvSpace: UvSpace = selectedKey ? textureUvSpaces[selectedKey] || (organizerLayout.islands.length ? "organized" : "real") : "real";
-  const organizedPreviewUvs = useMemo(() => selectedUvSpace === "organized" ? buildOrganizedUvOverrides(organizerLayout, selectedUvMeshes) : undefined, [selectedUvSpace, organizerLayout, selectedUvMeshes]);
   const sourceYtd = useMemo(() => selectedTexture ? sourceEntryForTexture(entries, selectedTexture) : undefined, [entries, selectedTexture]);
   const effectiveMode: Exclude<PreviewMode, "auto"> = previewMode === "auto" ? (assets.some((asset) => asset.kind === "yft") ? "vehicle" : "clothing") : previewMode;
   const changedCount = Object.keys(replacements).length;
-  const canExportSelected = Boolean(selectedReplacement) || (selectedUvSpace === "organized" && organizerLayout.islands.length > 0);
-  const exportsPersistentUv = selectedUvSpace === "organized" && organizerLayout.islands.length > 0;
+  const canExportSelected = Boolean(selectedReplacement);
   const uvChannelSummary = uvCopyPlan ? `ZModeler Copy UV#${uvCopyPlan.sourceChannel + 1} → UV#${uvCopyPlan.targetChannel + 1}` : (selectedUvMeshes[0]?.uvChannel != null ? `UV#${(selectedUvMeshes[0].uvChannel || 0) + 1}` : "UV automático");
 
   useEffect(() => {
@@ -662,8 +662,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
       const decoded = await decodeTextureReplacement(file); const next = { ...decoded, fileName: file.name }; const key = textureId(selectedTexture);
       setReplacements((current) => ({ ...current, [key]: next })); setTextureTransforms((current) => ({ ...current, [key]: current[key] || DEFAULT_TEXTURE_TRANSFORM }));
       const nextFiles = { ...replacementFiles, [key]: file }; setReplacementFiles(nextFiles); persistReplacementFiles(nextFiles); void saveUploadedFiles([file], "texture-editor").catch(() => undefined);
-      const working = workingTextureDimensions(selectedTexture, next, 4096);
-      setNotice(working.upscaled ? `${selectedTexture.name} recebeu ${file.name}. O slot ${selectedTexture.width}×${selectedTexture.height} será reconstruído em ${working.width}×${working.height} para não destruir detalhes.` : `${selectedTexture.name} recebeu ${file.name}. Resolução ${working.width}×${working.height} · ${selectedTexture.formatName}.`);
+      setNotice(`${selectedTexture.name} recebeu ${file.name}. FiveM Safe mantém ${selectedTexture.width}×${selectedTexture.height} · ${selectedTexture.formatName}; o preview usa resolução maior somente para edição.`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "Não foi possível ler a nova textura."); }
   };
   const removeReplacement = () => { if (!selectedTexture) return; const key = textureId(selectedTexture); setReplacements((current) => { const next = { ...current }; delete next[key]; return next; }); setPreviewCanvases((current) => { const next = { ...current }; delete next[selectedTexture.name.toLowerCase()]; return next; }); setTextureTransforms((current) => { const next = { ...current }; delete next[key]; return next; }); const nextFiles = { ...replacementFiles }; delete nextFiles[key]; setReplacementFiles(nextFiles); persistReplacementFiles(nextFiles); setValidated(false); };
@@ -715,142 +714,78 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     const sourceName = baseName(sourceYtd.path).toLowerCase();
     const sameYtd = textures.filter((texture) => baseName(texture.sourceFileName || "").toLowerCase() === sourceName || (!texture.sourceFileName && sourceYtd));
     const candidates = exportScope === "selected" ? sameYtd.filter((texture) => textureId(texture) === selectedKey) : sameYtd;
-    const modelPatches = new Map<string, Map<string, { mesh: ParsedMesh; uvs: Float32Array }>>();
     const changes: Array<{ texture: ParsedTexture; replacement: Replacement; targetWidth: number; targetHeight: number; space: UvSpace }> = [];
 
     for (const texture of candidates) {
       const key = textureId(texture);
       const replacement = replacements[key];
-      if (exportScope === "changed" && !replacement) continue;
+      if (!replacement) continue;
       let matched = matchingUvMeshes(organizerSourceMeshes, texture);
       if (!matched.length && browserUvMeshes.length && textures.length === 1) matched = browserUvMeshes;
       const copyPlan = browserUvMeshes.length ? null : detectUvChannelCopyPlan(matched);
       const layout = copyPlan ? buildUvChannelCopyLayout(matched, copyPlan.sourceChannel) : buildUvOrganizerLayout(matched);
       const space = textureUvSpaces[key] || (layout.islands.length ? "organized" : "real");
 
-      if (space === "organized" && layout.islands.length) {
-        const size = organizedTextureOutputSize(texture, replacement);
-        const canvas = replacement
-          ? composeOrganizedTextureCanvas(texture, replacement, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM, layout, size)
-          : renderOriginalIntoOrganized(originalTextureCanvas(texture), layout, size);
-        const composed = replacementFromCanvas(canvas, replacement?.fileName || `${texture.name}-organized.png`);
-        changes.push({ texture, replacement: composed, targetWidth: canvas.width, targetHeight: canvas.height, space });
-
-        if (copyPlan) {
-          // Exact ZModeler-style Copy UV: patch the livery/target UV channel on every
-          // matching YFT/YDD and every LOD using that mesh's own source UV channel.
-          // This keeps _hi, base LODs and tuning parts in sync with the same YTD.
-          const everyMatchedMesh = allMatchingUvMeshes(allNativeMeshes, texture);
-          for (const mesh of everyMatchedMesh) {
-            const source = mesh.source;
-            const sourceUv = (mesh.uvSets || []).find((set) => set.channel === copyPlan.sourceChannel);
-            if (!source?.fileName || source.synthetic || !sourceUv || sourceUv.uvs.length !== mesh.uvs.length) continue;
-            const ext = extOf(source.fileName);
-            if (ext !== "yft" && ext !== "ydd") continue;
-            const fileKey = baseName(source.fileName).toLowerCase();
-            const perFile = modelPatches.get(fileKey) || new Map();
-            perFile.set(mesh.id, { mesh, uvs: new Float32Array(sourceUv.uvs) });
-            modelPatches.set(fileKey, perFile);
-          }
-        } else {
-          // Fallback projection for assets without a dedicated livery channel.
-          const uvOverrides = buildOrganizedUvOverrides(layout, matched);
-          for (const mesh of matched) {
-            const source = mesh.source;
-            const uvs = uvOverrides[mesh.id];
-            if (!source?.fileName || source.synthetic || !uvs) continue;
-            const ext = extOf(source.fileName);
-            if (ext !== "yft" && ext !== "ydd") continue;
-            const fileKey = baseName(source.fileName).toLowerCase();
-            const perFile = modelPatches.get(fileKey) || new Map();
-            perFile.set(mesh.id, { mesh, uvs });
-            modelPatches.set(fileKey, perFile);
-          }
-        }
-        continue;
-      }
-
-      if (!replacement) continue;
-      const canvas = composeTextureCanvas(texture, replacement, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM);
+      // FiveM Safe: NEVER rewrite YFT/YDD UV channels. The clean organizer is a
+      // temporary authoring space; artwork is baked triangle-by-triangle back into
+      // the UV channel already used by the shader. This keeps every model byte intact.
+      const canvas = space === "organized" && layout.islands.length
+        ? bakeOrganizedReplacementFiveMSafe(texture, replacement, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM, layout)
+        : composeTextureCanvasFiveMSafe(texture, replacement, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM);
       const composed = replacementFromCanvas(canvas, replacement.fileName);
-      changes.push({ texture, replacement: composed, targetWidth: canvas.width, targetHeight: canvas.height, space });
+      changes.push({ texture, replacement: composed, targetWidth: texture.width, targetHeight: texture.height, space });
     }
 
     if (!changes.length) {
-      setNotice(exportScope === "selected" ? "O slot selecionado ainda não foi alterado e não há UV organizado para aplicar." : "Nenhum slot alterado neste YTD.");
-      return;
-    }
-
-    const wantsPersistentUv = changes.some((change) => change.space === "organized");
-    if (wantsPersistentUv && !modelPatches.size) {
-      setNotice("O UV organizado está pronto, mas este asset não expôs offsets seguros de YFT/YDD para gravar a UV no arquivo do carro.");
+      setNotice(exportScope === "selected" ? "O slot selecionado ainda não foi alterado." : "Nenhum slot alterado neste YTD.");
       return;
     }
 
     setExporting(true); setValidated(false);
-    setNotice(wantsPersistentUv ? "Reconstruindo YTD e gravando o UV organizado no arquivo do veículo…" : `Reconstruindo ${changes.length} textura(s) no YTD…`);
+    setNotice(`FiveM Safe: reconstruindo ${changes.length} textura(s) sem alterar YFT/YDD, resolução ou layout GPU…`);
     try {
-      const rebuilt = rebuildYtd(sourceYtd.bytes, changes.map(({ texture, replacement, targetWidth, targetHeight }) => ({ name: texture.name, rgba: replacement.rgba, width: replacement.width, height: replacement.height, targetWidth, targetHeight })));
-      const owned = rebuilt.slice();
-      const validationFile = new File([owned.buffer as ArrayBuffer], baseName(sourceYtd.path), { type: "application/octet-stream" });
+      const rebuilt = rebuildYtd(sourceYtd.bytes, changes.map(({ texture, replacement }) => ({
+        name: texture.name,
+        rgba: replacement.rgba,
+        width: replacement.width,
+        height: replacement.height,
+        // Keeping the exact native dimensions prevents GPU-page relocation. This is
+        // deliberately conservative because OpenIV accepting a grown RSC7 does not
+        // guarantee GTA/FiveM streaming it correctly.
+        targetWidth: texture.width,
+        targetHeight: texture.height,
+      })));
+
+      const validationFile = new File([rebuilt.slice().buffer as ArrayBuffer], baseName(sourceYtd.path), { type: "application/octet-stream" });
       const reparsed = await parseRageFile(validationFile);
-      for (const { texture, targetWidth, targetHeight } of changes) {
+      for (const { texture } of changes) {
         const check = reparsed.textures.find((item) => item.name.toLowerCase() === texture.name.toLowerCase());
         if (!check) throw new Error(`Validação falhou: ${texture.name} sumiu do YTD.`);
-        if (check.width !== targetWidth || check.height !== targetHeight) throw new Error(`Validação falhou: ${texture.name} deveria sair em ${targetWidth}×${targetHeight}, mas voltou como ${check.width}×${check.height}.`);
+        if (check.width !== texture.width || check.height !== texture.height) throw new Error(`FiveM Safe bloqueou mudança inesperada de resolução em ${texture.name}.`);
+        if (check.format !== texture.format) throw new Error(`FiveM Safe bloqueou mudança inesperada de formato em ${texture.name}.`);
+        if (check.mipLevels !== texture.mipLevels) throw new Error(`FiveM Safe bloqueou mudança inesperada de mipmaps em ${texture.name}.`);
       }
 
-      if (wantsPersistentUv && modelPatches.size) {
+      // When a full resource/ZIP was uploaded, export a drop-in package but keep
+      // every YFT/YDD and meta byte-for-byte unchanged. Only the selected YTD differs.
+      if (entries.length > 1) {
         const zip = new JSZip();
-        zip.file(baseName(sourceYtd.path), rebuilt);
-        let patchedModels = 0;
-        for (const [fileKey, patchMap] of modelPatches) {
-          const entry = entries.find((item) => baseName(item.path).toLowerCase() === fileKey);
-          if (!entry) continue;
-          const patches = [...patchMap.values()].map(({ mesh, uvs }) => ({ meshId: mesh.id, source: mesh.source!, uvs }));
-          if (!patches.length) continue;
-          const patched = patchDrawableUvs(entry.bytes, patches);
-          const checkFile = new File([patched.slice().buffer as ArrayBuffer], baseName(entry.path), { type: "application/octet-stream" });
-          await parseRageFile(checkFile);
-          zip.file(baseName(entry.path), patched);
-          patchedModels += 1;
+        const targetYtdName = baseName(sourceYtd.path).toLowerCase();
+        for (const entry of entries) {
+          const name = entry.path.replace(/^[/\\]+/, "");
+          if (baseName(entry.path).toLowerCase() === targetYtdName) zip.file(name, rebuilt);
+          else zip.file(name, entry.bytes);
         }
-        if (!patchedModels) throw new Error("Não foi possível gravar a UV organizada em nenhum YFT/YDD do veículo.");
-
-        // Keep the FiveM livery metadata aligned with the model/YTD export when
-        // the uploaded resource already contains the corresponding meta files.
-        const primaryVehicle = choosePrimaryVehicleYft(entries);
-        const modelName = vehicleYftStem(primaryVehicle?.path) || baseName(sourceYtd.path).replace(/\.ytd$/i, "");
-        const liveryTexture = changes.find((change) => /(?:^|[_-])(?:sign|livery)[_-]?\d+$/i.test(change.texture.name))?.texture.name || changes[0]?.texture.name || selectedTexture.name;
-        const liverySlot = liverySlotFromTextureName(liveryTexture);
-        const decoder = new TextDecoder("utf-8");
-        const vehiclesMeta = entries.find((entry) => baseName(entry.path).toLowerCase() === "vehicles.meta");
-        const variationsMeta = entries.find((entry) => baseName(entry.path).toLowerCase() === "carvariations.meta");
-        let metaNotes = "";
-        if (vehiclesMeta) {
-          const patchedMeta = patchVehiclesMetaForLivery(decoder.decode(vehiclesMeta.bytes), modelName);
-          zip.file("data/vehicles.meta", patchedMeta.xml);
-          metaNotes += `vehicles.meta: FLAG_HAS_LIVERY ${patchedMeta.changed ? "ativada" : "já presente"}.\n`;
-        }
-        if (variationsMeta) {
-          const patchedMeta = patchCarvariationsMetaForLivery(decoder.decode(variationsMeta.bytes), modelName, liverySlot);
-          zip.file("data/carvariations.meta", patchedMeta.xml);
-          metaNotes += `carvariations.meta: slot ${liverySlot} habilitado para ${liveryTexture}.\n`;
-        }
-        zip.file("ATLAS_UV_README.txt", `ATLAS Texture Studio PRO\n\nUV gravado no canal correto do shader em todos os YFT/YDD detectados.\nYTD: ${baseName(sourceYtd.path)}\nModelo: ${modelName}\nTextura: ${liveryTexture}\nSlot de livery: ${liverySlot}\n${uvCopyPlan ? `Método: Copy UV#${uvCopyPlan.sourceChannel + 1} -> UV#${uvCopyPlan.targetChannel + 1} (estilo ZModeler).` : "Método: UV Organizer projetado."}\n\n${metaNotes || "Metas não estavam presentes no upload; mantenha FLAG_HAS_LIVERY e habilite o slot correspondente em carvariations.meta."}\nUse YFT/YDD + YTD + metas exportados juntos no resource FiveM.\n`);
+        zip.file("ATLAS_FIVEM_SAFE.txt", `ATLAS Texture Studio · FiveM Safe\n\nSomente ${baseName(sourceYtd.path)} foi alterado.\nYFT/YDD: preservados byte-a-byte.\nResolução/formato/mipmaps do slot: preservados.\nUV Organizer: usado apenas como espaço de edição; a arte foi bakeada de volta para a UV original do shader.\n\nSlots reconstruídos:\n${changes.map((change) => `- ${change.texture.name} · ${change.texture.width}x${change.texture.height} · ${change.texture.formatName}`).join("\n")}\n\nSe a livery não aparecer no spawn, selecione a livery no servidor/mod menu. FLAG_HAS_LIVERY e carvariations continuam exatamente como estavam no resource enviado.\n`);
         const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
-        const stem = baseName(sourceYtd.path).replace(/\.ytd$/i, "");
-        await downloadBlobWithCredits(blob, `${stem}-UV-ORGANIZADO.zip`, "textureeditor");
-        setValidated(true);
-        setNotice(`Validado: YTD + ${patchedModels} arquivo(s) YFT/YDD exportados com o UV organizado gravado de verdade.`);
+        await downloadBlobWithCredits(blob, `${vehicleYftStem(choosePrimaryVehicleYft(entries)?.path) || baseName(sourceYtd.path).replace(/\.ytd$/i, "")}-FIVEM-SAFE.zip`, "textureeditor");
       } else {
-        const downloadBytes = rebuilt.slice();
-        await downloadBlobWithCredits(new Blob([downloadBytes.buffer as ArrayBuffer], { type: "application/octet-stream" }), baseName(sourceYtd.path), "textureeditor");
-        setValidated(true);
-        setNotice(`Validado: ${changes.length} slot(s) reconstruído(s). As demais texturas foram preservadas.`);
+        await downloadBlobWithCredits(new Blob([rebuilt.slice().buffer as ArrayBuffer], { type: "application/octet-stream" }), baseName(sourceYtd.path), "textureeditor");
       }
+      setValidated(true);
+      setNotice(`FiveM Safe validado: ${changes.length} slot(s) reconstruído(s); YFT/YDD e demais texturas preservados.`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Falha ao reconstruir o asset.");
+      setNotice(error instanceof Error ? error.message : "Falha ao reconstruir o YTD em modo FiveM Safe.");
     } finally {
       setExporting(false);
     }
@@ -889,7 +824,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     void loadSources(combined);
   };
 
-  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureName={selectedTexture?.name} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={effectiveMode} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} uvOverrides={organizedPreviewUvs} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.02} showroom/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
+  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureName={selectedTexture?.name} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={effectiveMode} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.02} showroom/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
 
   return <ToolShell title="TEXTURE STUDIO" badge="LIVE" onBack={onBack} status="YTD / UV / 3D">
     <input ref={sourceInputRef} hidden type="file" multiple accept=".zip,.oiv,.rpf,.yft,.ydd,.ytd,.ydr,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp,.meta,.xml" onChange={(event: React.ChangeEvent<HTMLInputElement>) => { const files = Array.from(event.target.files || []); if (files.length) void loadSources(files); event.currentTarget.value = ""; }}/>
@@ -926,7 +861,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
             <small>{selectedUvSpace === "organized" ? `layout carroceria · ${organizerInfo.triangleCount.toLocaleString("pt-BR")} tris` : `${selectedUvMeshes.length} mesh(es) · ${uvChannelSummary}`}</small>
           </div>
           <TextureUvStage texture={selectedTexture} replacement={selectedReplacement} meshes={organizerSourceMeshes} mode={stageMode} zoom={zoom} showOriginal={showOriginal} transform={selectedTransform} uvSpace={selectedUvSpace} organizerLayout={organizerLayout} selectedIslandId={selectedIslandId} onTransformChange={(next) => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: next })); setValidated(false); }}/>
-          <div className="atlas-texture-canvas-foot"><span>{selectedUvSpace === "organized" ? `${uvChannelSummary} · edite no mapa que será gravado no modelo.` : `${uvChannelSummary} · UV real do material/slot selecionado.`}</span><b>{notice}</b></div>
+          <div className="atlas-texture-canvas-foot"><span>{selectedUvSpace === "organized" ? `${uvChannelSummary} · edite no mapa; o Atlas faz bake para a UV original sem alterar o YFT.` : `${uvChannelSummary} · UV real do material/slot selecionado.`}</span><b>{notice}</b></div>
         </main>
 
         <aside className="atlas-texture-right">
@@ -939,21 +874,21 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
             <small>{selectedTexture ? `${selectedTexture.width}×${selectedTexture.height}${selectedWorkingSize?.upscaled ? ` → ${selectedWorkingSize.width}×${selectedWorkingSize.height}` : ""} · ${selectedTexture.formatName} · ${selectedTexture.mipLevels} mip(s)` : "—"}</small>
             <button onClick={() => replacementInputRef.current?.click()}><UploadCloud size={15}/>{selectedReplacement ? "Trocar esta textura" : "Colocar textura"}</button>
             <button className="secondary" onClick={downloadCurrentUvMap}><Download size={15}/>Baixar UVMap</button>
-            {selectedReplacement && <><div className="atlas-texture-transform"><div><span><Move size={12}/> POSIÇÃO</span><button type="button" onClick={() => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: DEFAULT_TEXTURE_TRANSFORM })); }}>Resetar</button></div><div className="atlas-texture-transform-grid"><label>X<input type="number" step="1" value={Math.round(selectedTransform.x * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const x = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, x } })); }}/><em>%</em></label><label>Y<input type="number" step="1" value={Math.round(selectedTransform.y * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const y = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, y } })); }}/><em>%</em></label></div><label className="atlas-texture-scale"><span>Escala <b>{Math.round(selectedTransform.scale * 100)}%</b></span><input type="range" min="10" max="300" step="1" value={Math.round(selectedTransform.scale * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const scale = Number(event.target.value) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, scale } })); }}/></label><small>{selectedUvSpace === "organized" ? "A arte é posicionada no UV organizado; no export o Atlas grava esse mesmo mapeamento no canal usado pelo shader do veículo." : "Arraste a textura diretamente no canvas para posicionar sobre a UV real."}</small></div><button className="secondary" onClick={removeReplacement}>Restaurar original</button></>}
+            {selectedReplacement && <><div className="atlas-texture-transform"><div><span><Move size={12}/> POSIÇÃO</span><button type="button" onClick={() => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: DEFAULT_TEXTURE_TRANSFORM })); }}>Resetar</button></div><div className="atlas-texture-transform-grid"><label>X<input type="number" step="1" value={Math.round(selectedTransform.x * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const x = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, x } })); }}/><em>%</em></label><label>Y<input type="number" step="1" value={Math.round(selectedTransform.y * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const y = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, y } })); }}/><em>%</em></label></div><label className="atlas-texture-scale"><span>Escala <b>{Math.round(selectedTransform.scale * 100)}%</b></span><input type="range" min="10" max="300" step="1" value={Math.round(selectedTransform.scale * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const scale = Number(event.target.value) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, scale } })); }}/></label><small>{selectedUvSpace === "organized" ? "A arte é posicionada no UV organizado; no export o Atlas faz bake de volta para a UV nativa sem alterar o YFT/YDD." : "Arraste a textura diretamente no canvas para posicionar sobre a UV real."}</small></div><button className="secondary" onClick={removeReplacement}>Restaurar original</button></>}
           </section>
 
           <section className="atlas-uv-organizer-panel atlas-uv-organizer-simple">
             <div className="atlas-uv-organizer-title"><span><Sparkles size={13}/> UV ORGANIZER</span><b>AUTO</b></div>
             {organizerLayout.islands.length ? <>
-              <small>{uvCopyPlan ? `Detectado canal de livery real: copia UV#${uvCopyPlan.sourceChannel + 1} → UV#${uvCopyPlan.targetChannel + 1} como o Copy UV do ZModeler e aplica em todos os LODs/peças compatíveis.` : "Organiza a carroceria por visão superior, laterais, frente e traseira quando o veículo não possui um canal de livery separado."}</small>
+              <small>{uvCopyPlan ? `Detectado canal de livery real: o editor usa UV#${uvCopyPlan.sourceChannel + 1} como guia e faz bake para UV#${uvCopyPlan.targetChannel + 1} sem reescrever o modelo.` : "Organiza a carroceria por visão superior, laterais, frente e traseira quando o veículo não possui um canal de livery separado."}</small>
               <div className="atlas-uv-organizer-actions"><button className={selectedUvSpace === "organized" ? "active" : ""} onClick={() => { if (!selectedKey) return; setSelectedIslandId(""); setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "organized" })); }}><Sparkles size={12}/> Usar UV organizado</button><button onClick={downloadOrganizedGuide}><Download size={12}/> Baixar UV limpo</button></div>
             </> : <small>Este slot não possui uma UV comprovadamente vinculada. O ATLAS não usa UV de outras texturas como fallback.</small>}
           </section>
 
           <section className="atlas-texture-export">
-            <div><Check size={14}/><span><b>{exportsPersistentUv ? "Exportação UV persistente" : "Exportação seletiva"}</b><small>{exportsPersistentUv ? "O Atlas grava o UV organizado no YFT/YDD e gera o YTD correspondente. Os dois arquivos precisam ser usados juntos." : "Somente os slots escolhidos são reconstruídos; as demais texturas são preservadas."}</small></span></div>
+            <div><Check size={14}/><span><b>FiveM Safe</b><small>O UV organizado é bakeado para a UV original. YFT/YDD não são alterados e o slot mantém resolução, formato e mipmaps nativos.</small></span></div>
             <label className="atlas-texture-export-scope"><span>ALTERAR NO YTD</span><select value={exportScope} onChange={(event: React.ChangeEvent<HTMLSelectElement>) => setExportScope(event.target.value as ExportScope)}><option value="selected">Somente slot selecionado</option><option value="changed">Todos os slots alterados</option></select></label>
-            <button className="tool-primary" disabled={(exportScope === "selected" ? !canExportSelected : !changedCount) || !sourceYtd || exporting} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={15}/> : <Check size={15}/>} {exporting ? "Validando…" : exportsPersistentUv && exportScope === "selected" ? "Exportar YTD + YFT/YDD" : exportScope === "selected" ? "Gerar YTD · selecionado" : `Gerar YTD · ${changedCount} alterados`}</button>
+            <button className="tool-primary" disabled={(exportScope === "selected" ? !canExportSelected : !changedCount) || !sourceYtd || exporting} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={15}/> : <Check size={15}/>} {exporting ? "Validando…" : exportScope === "selected" ? "Exportar FiveM Safe" : `Exportar ${changedCount} alterados`}</button>
             {validated && <small><Check size={11}/> Reimportado e validado pelo parser ATLAS.</small>}
           </section>
           <details className="atlas-texture-files"><summary>Arquivos salvos</summary><UploadedFileLibrary compact title="Biblioteca" onOpen={openLibraryFile}/></details>
