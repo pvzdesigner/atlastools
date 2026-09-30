@@ -18,7 +18,7 @@ import {
   Upload,
   Zap,
 } from "lucide-react";
-import { ATLAS_CREDIT_PACKS, ATLAS_PLAN_TIERS, ATLAS_PUBLIC_PLANS, planDurationLabel } from "@/lib/plans";
+import { ATLAS_CREDIT_PACKS, ATLAS_PLAN_TIERS, ATLAS_PUBLIC_PLANS } from "@/lib/plans";
 import { BrandMark } from "./brand-mark";
 import { ClerkAccountButton, ClerkGoogleSignIn } from "./clerk-auth-controls";
 import { LanguageSwitcher, useAtlasLanguage } from "./language-provider";
@@ -195,14 +195,11 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
           <p>{description}</p>
           <div className="atlas-clean-plan-perks">{perks[tier].map((perk) => <span key={perk}><Check size={13}/>{perk}</span>)}</div>
           <div className="atlas-clean-plan-options">
-            {(["30d", "90d", "365d"] as const).map((duration) => {
-              const option = options[duration];
-              return <a key={duration} href={discordUrl} target="_blank" rel="noreferrer">
-                <div><strong>{planDurationLabel(duration)}</strong><span><Coins size={11}/>{option.credits.toLocaleString(locale)} cr</span></div>
-                <b>R$ {money(option.price, locale)}</b>
-                <ArrowRight size={15}/>
-              </a>;
-            })}
+            <a href={discordUrl} target="_blank" rel="noreferrer">
+              <div><strong>1 mês</strong><span><Coins size={11}/>{options["30d"].credits.toLocaleString(locale)} cr</span></div>
+              <b>R$ {money(options["30d"].price, locale)}</b>
+              <ArrowRight size={15}/>
+            </a>
           </div>
           <footer><Check size={14}/> {t("fullWorkspace")}</footer>
         </article>)}

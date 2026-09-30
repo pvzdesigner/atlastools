@@ -320,22 +320,31 @@ function drawParsedUv(ctx: CanvasRenderingContext2D, meshes: ParsedMesh[], width
       triangles.push(points);
     }
   }
-  // Wireframe completo da UV real: todas as arestas trianguladas em cinza claro,
-  // com o contorno externo laranja somente como referência visual.
+
+  // UV wireframe é independente da resolução do YTD. Arestas compartilhadas são
+  // desenhadas uma única vez para evitar o "borrão branco" em slots 4x4/128x128.
+  const wireEdges = new Map<string, { a: [number, number]; b: [number, number] }>();
+  const pointKey = (point: [number, number]) => `${Math.round(point[0] * 100000)},${Math.round(point[1] * 100000)}`;
+  const addWireEdge = (a: [number, number], b: [number, number]) => {
+    const ka = pointKey(a), kb = pointKey(b);
+    const key = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+    if (!wireEdges.has(key)) wireEdges.set(key, { a, b });
+  };
+  for (const triangle of triangles) {
+    addWireEdge(triangle[0], triangle[1]);
+    addWireEdge(triangle[1], triangle[2]);
+    addWireEdge(triangle[2], triangle[0]);
+  }
+
   ctx.save();
-  ctx.strokeStyle = "rgba(238,242,245,.62)";
-  ctx.lineWidth = Math.max(.55, Math.min(width, height) / 1800);
+  ctx.strokeStyle = "rgba(232,238,242,.56)";
+  ctx.lineWidth = Math.max(.65, Math.min(width, height) / 2600);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   ctx.beginPath();
-  for (const triangle of triangles) {
-    const p0 = [triangle[0][0] * width, (1 - triangle[0][1]) * height] as const;
-    const p1 = [triangle[1][0] * width, (1 - triangle[1][1]) * height] as const;
-    const p2 = [triangle[2][0] * width, (1 - triangle[2][1]) * height] as const;
-    ctx.moveTo(p0[0], p0[1]);
-    ctx.lineTo(p1[0], p1[1]);
-    ctx.lineTo(p2[0], p2[1]);
-    ctx.lineTo(p0[0], p0[1]);
+  for (const edge of wireEdges.values()) {
+    ctx.moveTo(edge.a[0] * width, (1 - edge.a[1]) * height);
+    ctx.lineTo(edge.b[0] * width, (1 - edge.b[1]) * height);
   }
   ctx.stroke();
   ctx.restore();
@@ -420,11 +429,18 @@ function drawObjUv(ctx: CanvasRenderingContext2D, model: BrowserLoadedModel, wid
   drawUvBoundary(ctx, triangles, width, height);
 }
 
-function stageSize(texture: ParsedTexture, replacement?: Replacement) {
+function stageSize(texture: ParsedTexture, replacement: Replacement | undefined, mode: StageMode) {
+  // UV puro nunca deve herdar 4x4/128x128 do slot do YTD. Ele é um desenho da
+  // geometria e precisa de resolução própria para permanecer nítido no zoom.
+  if (mode === "uv") return { width: 2048, height: 2048 };
   const working = workingTextureDimensions(texture, replacement, 4096);
-  const max = 768;
-  const scale = Math.min(1, max / Math.max(1, working.width), max / Math.max(1, working.height));
-  return { width: Math.max(64, Math.round(working.width * scale)), height: Math.max(64, Math.round(working.height * scale)) };
+  const sourceMax = Math.max(1, working.width, working.height);
+  const targetMax = Math.max(1024, Math.min(1280, sourceMax));
+  const scale = targetMax / sourceMax;
+  return {
+    width: Math.max(256, Math.round(working.width * scale)),
+    height: Math.max(256, Math.round(working.height * scale)),
+  };
 }
 
 function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal, transform, onTransformChange, technical = false }: {
@@ -444,7 +460,7 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
 
   useEffect(() => {
     if (!texture) { uvOverlayRef.current = null; baseStageRef.current = null; return; }
-    const size = stageSize(texture, replacement);
+    const size = stageSize(texture, replacement, mode);
 
     const base = document.createElement("canvas");
     base.width = size.width; base.height = size.height;
@@ -462,12 +478,12 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
     const ctx = overlay.getContext("2d"); if (!ctx) { uvOverlayRef.current = null; return; }
     drawParsedUv(ctx, uvMeshes, size.width, size.height);
     uvOverlayRef.current = overlay;
-  }, [texture, replacement, uvMeshes, technical]);
+  }, [texture, replacement, uvMeshes, technical, mode]);
 
   useEffect(() => {
     const draw = (next: TextureTransform) => {
       const canvas = ref.current; if (!canvas || !texture) return;
-      const size = stageSize(texture, replacement);
+      const size = stageSize(texture, replacement, mode);
       if (canvas.width !== size.width) canvas.width = size.width;
       if (canvas.height !== size.height) canvas.height = size.height;
       const ctx = canvas.getContext("2d", { alpha: true }); if (!ctx) return;
@@ -753,13 +769,13 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
 
   const downloadCurrentUvMap = () => {
     if (!selectedTexture) { setNotice("Selecione um slot para baixar o UVMap."); return; }
-    const size = 2048; const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
+    const size = 4096; const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
     if (!selectedUvMeshes.length) { setNotice(`Nenhuma UV real vinculada ao slot ${selectedTexture.name}. O ATLAS não vai inventar um UVMap.`); return; }
     ctx.fillStyle = "#090c0e"; ctx.fillRect(0, 0, size, size);
     drawParsedUv(ctx, selectedUvMeshes, size, size);
     triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-uv-wireframe.png`);
-    setNotice("UV real com wireframe completo baixada.");
+    setNotice("UV real em 4096×4096 com wireframe nítido baixada.");
   };
 
   const openLibraryFile = (file: File) => {

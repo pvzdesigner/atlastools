@@ -1076,6 +1076,8 @@ export type DrawableUvPatch = {
   meshId: string;
   source: NonNullable<ParsedMesh["source"]>;
   uvs: Float32Array;
+  /** Explicit native UV channel to patch. Omit to patch the material-primary channel. */
+  channel?: number;
 };
 
 function floatToHalf(value: number) {
@@ -1111,10 +1113,14 @@ export function patchDrawableUvs(originalFile: Uint8Array, patches: DrawableUvPa
     const vertexDataOffset = source.vertexDataOffset;
     const vertexCount = source.vertexCount;
     const vertexStride = source.vertexStride;
-    const uvOffset = source.uvOffset;
-    const uvType = source.uvType;
+    const requestedSet = patch.channel == null ? undefined : source.uvSets?.find((set) => set.channel === patch.channel);
+    const uvOffset = requestedSet?.offset ?? source.uvOffset;
+    const uvType = requestedSet?.type ?? source.uvType;
     if (source.synthetic || vertexDataOffset == null || vertexCount == null || vertexStride == null || uvOffset == null || uvType == null) {
-      throw new Error(`${patch.meshId}: o parser não preservou offsets suficientes para editar UV com segurança.`);
+      throw new Error(`${patch.meshId}: o parser não preservou offsets suficientes para editar UV com segurança${patch.channel == null ? "." : ` no canal UV#${patch.channel + 1}.`}`);
+    }
+    if (patch.channel != null && !requestedSet && source.uvChannel !== patch.channel) {
+      throw new Error(`${patch.meshId}: UV#${patch.channel + 1} não existe no vertex layout nativo.`);
     }
     if (patch.uvs.length !== vertexCount * 2) throw new Error(`${patch.meshId}: UV possui ${patch.uvs.length / 2} vértices, esperado ${vertexCount}.`);
     if (vertexDataOffset < 0 || vertexDataOffset + vertexCount * vertexStride > data.byteLength) throw new Error(`${patch.meshId}: buffer de vértices fora do RSC7.`);
