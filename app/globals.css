@@ -3590,3 +3590,10 @@ img,svg,canvas{max-width:100%}
 .atlas-texture-stage-scroll canvas{box-shadow:0 24px 70px rgba(0,0,0,.3)}
 @media(max-width:1400px){.atlas-texture-layout{grid-template-columns:210px minmax(390px,1fr) 325px}.atlas-uv-organizer-simple .atlas-uv-organizer-actions{grid-template-columns:1fr}}
 @media(max-width:1180px){.atlas-texture-layout{grid-template-columns:200px minmax(360px,1fr) 300px}.atlas-texture-right{padding:8px}.atlas-texture-mini-preview>div{height:160px}}
+
+/* v8.31.5 - technical slot protection */
+.atlas-texture-slot-list em.technical{color:#e8b25d;background:rgba(232,178,93,.09);border-color:rgba(232,178,93,.3)}
+.atlas-texture-tech-warning{display:grid;gap:4px;padding:9px 10px;border:1px solid rgba(232,178,93,.28);border-radius:8px;background:rgba(232,178,93,.055)}
+.atlas-texture-tech-warning b{font:800 7px/1 var(--font-mono),monospace;letter-spacing:.08em;color:#e8b25d}
+.atlas-texture-tech-warning span{font-size:7px;line-height:1.45;color:#8d9598}
+.atlas-texture-selected>button:disabled{opacity:.42;cursor:not-allowed}

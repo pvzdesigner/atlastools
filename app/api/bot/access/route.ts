@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { adjustCreditsByAccessKey, adjustCreditsByDiscordId, adjustCreditWalletByDiscordId, durationLabel, getActiveAccessKeysByDiscordId, getCreditWalletBalance, issueAccessKey, listAccessKeys, planTierLabel, revokeAccess, revokeAccessKey } from "@/lib/auth/database";
+import { adjustCreditsByAccessKey, adjustCreditsByDiscordId, adjustCreditWalletByDiscordId, durationLabel, getActiveAccessKeysByDiscordId, getCreditWalletBalance, issueAccessKey, issueStockAccessKeysBatch, listAccessKeys, planTierLabel, revokeAccess, revokeAccessKey } from "@/lib/auth/database";
 
 export const runtime = "nodejs";
 
@@ -25,7 +25,8 @@ export async function POST(request: Request) {
   if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) return Response.json({ error: "Content-Type inválido." }, { status: 415 });
   try {
     const body = await request.json() as {
-      action?: "issue" | "status" | "revoke" | "revokeKey" | "list" | "credits" | "wallet";
+      action?: "issue" | "issueBatch" | "status" | "revoke" | "revokeKey" | "list" | "credits" | "wallet";
+      batches?: Array<{ planTier?: string; duration?: string; count?: number }>;
       discordUserId?: string;
       discordUsername?: string;
       clientName?: string;
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
       creditAmount?: number;
       credits?: number;
     };
-    const allowedActions = new Set(["issue", "status", "revoke", "revokeKey", "list", "credits", "wallet"]);
+    const allowedActions = new Set(["issue", "issueBatch", "status", "revoke", "revokeKey", "list", "credits", "wallet"]);
     if (!body.action || !allowedActions.has(body.action)) return Response.json({ error: "Ação inválida." }, { status: 400 });
     const discordUserId = String(body.discordUserId || "").trim();
     if (discordUserId && !/^\d{15,22}$/.test(discordUserId)) return Response.json({ error: "discordUserId inválido." }, { status: 400 });
@@ -66,6 +67,18 @@ export async function POST(request: Request) {
         createdAt: result.record.createdAt,
         activeCount: activeKeys.length,
       });
+    }
+
+    if (body.action === "issueBatch") {
+      const batches = Array.isArray(body.batches) ? body.batches.map((batch) => ({
+        planTier: String(batch.planTier || ""),
+        duration: String(batch.duration || ""),
+        count: Math.max(0, Math.min(1000, Math.trunc(Number(batch.count) || 0))),
+      })).filter((batch) => batch.count > 0) : [];
+      const total = batches.reduce((sum, batch) => sum + batch.count, 0);
+      if (!batches.length || total < 1 || total > 1000) return Response.json({ error: "O lote deve ter entre 1 e 1000 keys." }, { status: 400 });
+      const result = await issueStockAccessKeysBatch(batches);
+      return Response.json(result);
     }
 
     if (body.action === "status") {

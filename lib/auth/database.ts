@@ -363,6 +363,102 @@ export async function issueAccessKey(discordUserId: string, discordUsername: str
   return { accessKey, record: toRecord(rows[0]) };
 }
 
+export async function issueStockAccessKeysBatch(batches: Array<{ planTier: string; duration: string; count: number }>) {
+  await ensureAccessSchema();
+  const sql = getSql();
+  const normalizedBatches = batches.map((batch) => {
+    const planTier = normalizePlanTier(batch.planTier);
+    const durationCode = normalizeDuration(batch.duration);
+    const count = Math.max(0, Math.min(1000, Math.trunc(Number(batch.count) || 0)));
+    if (!(["basic", "pro", "titan"] as string[]).includes(planTier)) throw new Error(`Plano inválido para lote: ${batch.planTier}`);
+    if (!(["30d", "90d", "365d"] as string[]).includes(durationCode)) throw new Error(`Duração inválida para lote: ${batch.duration}`);
+    return { planTier, durationCode, count };
+  }).filter((batch) => batch.count > 0);
+  const total = normalizedBatches.reduce((sum, batch) => sum + batch.count, 0);
+  if (!total || total > 1000) throw new Error("O lote precisa ter entre 1 e 1000 keys.");
+
+  const generated: Array<{ accessKey: string; id: string; discordUserId: string; clientName: string; keyDigest: string; keyHint: string; durationCode: KeyDurationCode; planTier: AtlasPlanTier; credits: number; groupKey: string }> = [];
+  for (const batch of normalizedBatches) {
+    for (let index = 0; index < batch.count; index += 1) {
+      const accessKey = generateAccessKey();
+      const id = randomUUID();
+      const discordUserId = `stock:${randomUUID()}`;
+      const durationCode = batch.durationCode as KeyDurationCode;
+      const planTier = batch.planTier as AtlasPlanTier;
+      const credits = creditsForPlan(planTier, durationCode);
+      generated.push({
+        accessKey,
+        id,
+        discordUserId,
+        clientName: `Estoque ${planTierLabel(planTier)} · ${durationLabel(durationCode)}`,
+        keyDigest: hashAccessKey(accessKey),
+        keyHint: keyHint(accessKey),
+        durationCode,
+        planTier,
+        credits,
+        groupKey: `${planTier}:${durationCode}`,
+      });
+    }
+  }
+
+  const payload = JSON.stringify(generated.map((item) => ({
+    id: item.id,
+    discord_user_id: item.discordUserId,
+    discord_username: "stock_key",
+    client_name: item.clientName,
+    key_digest: item.keyDigest,
+    key_hint: item.keyHint,
+    duration_code: item.durationCode,
+    plan_tier: item.planTier,
+    credits_balance: item.credits,
+    credits_granted: item.credits,
+  })));
+  await sql`
+    INSERT INTO atlas_access_keys (
+      id, discord_user_id, discord_username, client_name, key_digest, key_hint,
+      active, session_version, duration_code, plan_tier, credits_balance, credits_granted, expires_at
+    )
+    SELECT id, discord_user_id, discord_username, client_name, key_digest, key_hint,
+      TRUE, 1, duration_code, plan_tier, credits_balance, credits_granted, NULL
+    FROM jsonb_to_recordset(${payload}::jsonb) AS x(
+      id text, discord_user_id text, discord_username text, client_name text,
+      key_digest text, key_hint text, duration_code text, plan_tier text,
+      credits_balance integer, credits_granted integer
+    )
+  `;
+
+  const txPayload = JSON.stringify(generated.filter((item) => item.credits >= 0).map((item) => ({
+    id: randomUUID(),
+    access_key_id: item.id,
+    discord_user_id: item.discordUserId,
+    delta: item.credits,
+    balance_after: item.credits,
+    reason: `stock:${item.planTier}:${item.durationCode}`,
+  })));
+  if (txPayload !== "[]") {
+    await sql`
+      INSERT INTO atlas_credit_transactions (id, access_key_id, discord_user_id, delta, balance_after, reason)
+      SELECT id, access_key_id, discord_user_id, delta, balance_after, reason
+      FROM jsonb_to_recordset(${txPayload}::jsonb) AS x(
+        id text, access_key_id text, discord_user_id text, delta integer, balance_after integer, reason text
+      )
+    `;
+  }
+
+  const groups = normalizedBatches.map((batch) => {
+    const groupKey = `${batch.planTier}:${batch.durationCode}`;
+    return {
+      planTier: batch.planTier,
+      planLabel: planTierLabel(batch.planTier as AtlasPlanTier),
+      durationCode: batch.durationCode,
+      durationLabel: durationLabel(batch.durationCode as KeyDurationCode),
+      credits: creditsForPlan(batch.planTier as AtlasPlanTier, batch.durationCode as KeyDurationCode),
+      keys: generated.filter((item) => item.groupKey === groupKey).map((item) => item.accessKey),
+    };
+  });
+  return { total, groups };
+}
+
 export async function ensureFreeAccessForClerkUser(clerkUserId: string, clientName = "Usuário ATLAS", referralCode?: string | null) {
   await ensureAccessSchema();
   const sql = getSql();
@@ -548,9 +644,10 @@ export async function bindAccessKeyToClerk(accessKey: string, clerkUserId: strin
     SET clerk_user_id = NULL, updated_at = NOW()
     WHERE clerk_user_id = ${clerkUserId} AND id <> ${record.id} AND key_hint <> 'FREE'
   `;
+  const expiresAtOnBind = record.discordUserId.startsWith("stock:") && !record.lastUsedAt && !record.expiresAt ? expirationFor(record.durationCode) : record.expiresAt;
   const rows = await sql`
     UPDATE atlas_access_keys
-    SET clerk_user_id = ${clerkUserId}, last_used_at = NOW(), updated_at = NOW()
+    SET clerk_user_id = ${clerkUserId}, expires_at = ${expiresAtOnBind}, last_used_at = NOW(), updated_at = NOW()
     WHERE id = ${record.id}
       AND active = TRUE
       AND (expires_at IS NULL OR expires_at > NOW())
