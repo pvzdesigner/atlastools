@@ -1,0 +1,8 @@
+ATLAS v8.31.3 - Real UV Wireframe
+
+- UV Organizer removido do Texture Studio.
+- Apenas UV real/nativa do slot selecionado.
+- Wireframe completo com todas as arestas trianguladas em cinza claro.
+- Contorno externo laranja mantido apenas como referência.
+- Download de UV gera o wireframe real em 2048x2048.
+- Exportação FiveM Safe continua sem alterar YFT/YDD.
