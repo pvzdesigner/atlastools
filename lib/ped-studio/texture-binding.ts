@@ -21,6 +21,7 @@ export type PedTextureBinding = {
 };
 
 function inferSlot(name: string, fallback?: ParsedTextureReference["slot"]): PedTextureSlot {
+  if (fallback === "livery") return "diffuse";
   if (fallback) return fallback;
   const lower = name.toLowerCase();
   if (/(^|[_\-.])(normal|norm|nrm|nm)([_\-.]|$)|_normal_/i.test(lower)) return "normal";

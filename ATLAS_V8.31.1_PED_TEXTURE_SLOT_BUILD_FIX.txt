@@ -1,0 +1,6 @@
+ATLAS v8.31.1 - Ped Texture Slot Build Fix
+
+Fix:
+- ParsedTextureSlot agora inclui "livery" por causa do novo ZModeler UV Engine.
+- O Ped Studio mantém seu domínio antigo e normaliza fallback "livery" para "diffuse".
+- Isso elimina o TS2322 em lib/ped-studio/texture-binding.ts sem alterar a lógica de livery de veículos.
