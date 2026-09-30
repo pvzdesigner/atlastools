@@ -16,14 +16,29 @@ export async function AtlasApp({ initialTool = null, initialClothingModule = "ca
 
   const clerkConfigured = isClerkConfigured();
   const accessConfigured = isAccessConfigured();
-  if (!clerkConfigured || !accessConfigured) {
-    return <AccessGate unavailable clerkConfigured={clerkConfigured} clerkSignedIn={false} />;
+
+  // Clerk e o sistema de licenças são dependências separadas.
+  // A landing não deve desativar o login Google só porque DATABASE_URL/KEY_PEPPER/SESSION_SECRET
+  // ainda não foram configurados. Primeiro autenticamos no Clerk; depois validamos o acesso ATLAS.
+  if (!clerkConfigured) {
+    return <AccessGate unavailable clerkConfigured={false} clerkSignedIn={false} unavailableReason="clerk" />;
+  }
+
+  let userId: string | null = null;
+  try {
+    ({ userId } = await auth());
+  } catch (error) {
+    console.error("ATLAS Clerk auth error", error);
+    return <AccessGate unavailable clerkConfigured clerkSignedIn={false} unavailableReason="clerk-runtime" />;
+  }
+
+  if (!userId) return <AccessGate clerkConfigured clerkSignedIn={false} />;
+
+  if (!accessConfigured) {
+    return <AccessGate unavailable clerkConfigured clerkSignedIn unavailableReason="access-config" />;
   }
 
   try {
-    const { userId } = await auth();
-    if (!userId) return <AccessGate clerkConfigured clerkSignedIn={false} />;
-
     let access = await getActiveAccessByClerkUserId(userId);
     if (!access) {
       const profile = await currentUser().catch(() => null);
@@ -52,6 +67,6 @@ export async function AtlasApp({ initialTool = null, initialClothingModule = "ca
     }} />;
   } catch (error) {
     console.error("ATLAS access check error", error);
-    return <AccessGate unavailable clerkConfigured clerkSignedIn={false} />;
+    return <AccessGate unavailable clerkConfigured clerkSignedIn unavailableReason="access-runtime" />;
   }
 }

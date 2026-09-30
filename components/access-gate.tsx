@@ -31,7 +31,9 @@ import { LandingArmorDemo, LandingCatalogDemo, LandingUvDemo, VehicleRealPreview
 const discordUrl = "https://discord.gg/BefrBmvtv6";
 const money = (value: number, locale: string) => value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function AccessGate({ unavailable = false, clerkConfigured = true, clerkSignedIn = false, needsKey = false }: { unavailable?: boolean; clerkConfigured?: boolean; clerkSignedIn?: boolean; needsKey?: boolean }) {
+type AccessUnavailableReason = "clerk" | "clerk-runtime" | "access-config" | "access-runtime";
+
+export function AccessGate({ unavailable = false, clerkConfigured = true, clerkSignedIn = false, needsKey = false, unavailableReason }: { unavailable?: boolean; clerkConfigured?: boolean; clerkSignedIn?: boolean; needsKey?: boolean; unavailableReason?: AccessUnavailableReason }) {
   const [accessKey, setAccessKey] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -92,7 +94,7 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
       <PillNav items={navItems} activeHref="#product" baseColor="#0d1113" pillColor="#151a1d" pillTextColor="#9ba4a8" hoveredPillTextColor="#ffffff" ease="power2.easeOut"/>
       <div className="atlas-clean-account">
         <LanguageSwitcher compact/>
-        {clerkSignedIn ? <ClerkAccountButton enabled={clerkConfigured}/> : <ClerkGoogleSignIn enabled={clerkConfigured && !unavailable} compact/>}
+        {clerkSignedIn ? <ClerkAccountButton enabled={clerkConfigured}/> : <ClerkGoogleSignIn enabled={clerkConfigured} compact/>}
       </div>
     </header>
 
@@ -105,7 +107,7 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
           <a href="#tools" className="primary">Explorar ferramentas <ArrowRight size={16}/></a>
           {clerkSignedIn
             ? <a href="#access" className="secondary"><KeyRound size={15}/> {t("linkKey")}</a>
-            : <span className="atlas-clean-google"><ClerkGoogleSignIn enabled={clerkConfigured && !unavailable}/></span>}
+            : <span className="atlas-clean-google"><ClerkGoogleSignIn enabled={clerkConfigured}/></span>}
         </div>
         <div className="atlas-clean-trust">
           <span><LockKeyhole size={14}/> {t("localFiles")}</span>
@@ -225,7 +227,23 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
       </div>
       <div className="atlas-clean-auth-panel">
         {unavailable ? <>
-          <div className="atlas-clean-key-icon"><LockKeyhole size={24}/></div><span>CONFIGURAÇÃO</span><h3>Login temporariamente indisponível</h3><p>{!clerkConfigured ? "Adicione as chaves do Clerk na Vercel para ativar o login Google." : "O banco/sistema de licenças ainda precisa ser configurado."}</p>
+          <div className="atlas-clean-key-icon"><LockKeyhole size={24}/></div>
+          <span>{unavailableReason === "access-config" || unavailableReason === "access-runtime" ? "ACESSO ATLAS" : "CONFIGURAÇÃO"}</span>
+          <h3>{clerkSignedIn ? "Conta Google conectada" : "Login temporariamente indisponível"}</h3>
+          <p>{
+            unavailableReason === "clerk"
+              ? "Configure NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY e CLERK_SECRET_KEY na Vercel para ativar o login Google."
+              : unavailableReason === "clerk-runtime"
+                ? "O Clerk está configurado, mas a autenticação falhou no servidor. Verifique as chaves e o domínio autorizado no painel do Clerk."
+                : unavailableReason === "access-config"
+                  ? "Seu Google já está conectado. Agora configure DATABASE_URL, KEY_PEPPER e SESSION_SECRET para liberar plano, créditos e keys."
+                  : unavailableReason === "access-runtime"
+                    ? "Seu Google já está conectado, mas o banco/sistema de licenças não respondeu. Verifique a DATABASE_URL e os logs da aplicação."
+                    : !clerkConfigured
+                      ? "Adicione as chaves do Clerk na Vercel para ativar o login Google."
+                      : "O sistema de acesso ainda precisa ser configurado."
+          }</p>
+          {clerkConfigured && !clerkSignedIn ? <ClerkGoogleSignIn enabled/> : null}
         </> : !clerkSignedIn ? <>
           <div className="atlas-clean-key-icon"><ShieldCheck size={24}/></div><span>CLERK AUTH</span><h3>{t("signInAtlas")}</h3><p>{t("signInText")}</p><ClerkGoogleSignIn enabled={clerkConfigured}/><small>{t("freeStart")}</small>
         </> : needsKey ? <>
