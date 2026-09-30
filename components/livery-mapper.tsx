@@ -77,6 +77,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
   const [assets, setAssets] = useState<ParsedAsset[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [sheetSize, setSheetSize] = useState(2048);
+  const [exportSize, setExportSize] = useState(2048);
   const [includeUnderside, setIncludeUnderside] = useState(false);
   const [search, setSearch] = useState("");
   const [artCanvas, setArtCanvas] = useState<HTMLCanvasElement | null>(null);
@@ -170,7 +171,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
     try {
       const canvas = await imageFileToCanvas(file, sheetSize);
       setArtCanvas(canvas);
-      setNotice(file.type === "image/png" ? `Arte carregada em ${sheetSize}×${sheetSize}. Agora é só gerar o YTD.` : `Arte convertida para ${sheetSize}×${sheetSize}. PNG é recomendado.`);
+      setNotice(file.type === "image/png" ? `Arte carregada em ${sheetSize}×${sheetSize}. Agora é só gerar o YTD em ${exportSize}×${exportSize}.` : `Arte convertida para ${sheetSize}×${sheetSize}. PNG é recomendado.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Falha ao carregar a arte.");
     }
@@ -224,8 +225,8 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
           const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
           // Keep the original texture dimensions. The Photoshop sheet is only a
           // clean editing coordinate system; it is inverse-baked back to the real UV.
-          const exportSize = Math.max(texture.width, texture.height, sheetSize, 2048);
-          return { name: texture.name, rgba: new Uint8Array(image.data), width: canvas.width, height: canvas.height, targetWidth: exportSize, targetHeight: exportSize };
+          const finalSize = Math.max(256, exportSize);
+          return { name: texture.name, rgba: new Uint8Array(image.data), width: canvas.width, height: canvas.height, targetWidth: finalSize, targetHeight: finalSize };
         });
         outputs.push({ path, bytes: rebuildYtd(original, replacements) });
       }
@@ -240,7 +241,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
         const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
         await downloadBlobWithCredits(blob, `${primaryStem || "vehicle"}-ytd-livery.zip`, "textureeditor");
       }
-      setNotice(`Pronto · ${bakedTriangles.toLocaleString("pt-BR")} triângulos reprojetados · ${outputs.length} YTD gerado(s) em alta resolução. Coloque o YTD no stream do carro.`);
+      setNotice(`Pronto · ${bakedTriangles.toLocaleString("pt-BR")} triângulos reprojetados · ${outputs.length} YTD gerado(s) em ${exportSize}×${exportSize}. Coloque o YTD no stream do carro.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Falha ao gerar o YTD.");
     } finally {
@@ -262,7 +263,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
 
       <div className="atlas-livery-paint-layout atlas-livery-sheet-layout">
         <main className="atlas-livery-sheet-main">
-          <div className="atlas-livery-sheet-toolbar"><div><b>UVMAP ORGANIZADA</b><span>{sheetSize}×{sheetSize} · {selectedMeshes.length} painéis · {triCount.toLocaleString("pt-BR")} tris</span></div><div><button onClick={() => guideRef.current && downloadCanvas(guideRef.current, `${primaryStem || "vehicle"}-uvmap-organizada.png`)}><Download size={13}/> Baixar UVMap</button><button className="tool-primary" onClick={() => artInput.current?.click()}><ImagePlus size={13}/> Enviar arte pronta</button></div></div>
+          <div className="atlas-livery-sheet-toolbar"><div><b>UVMAP ORGANIZADA</b><span>{sheetSize}×{sheetSize} edição · {exportSize}×{exportSize} exportação · {selectedMeshes.length} painéis · {triCount.toLocaleString("pt-BR")} tris</span></div><div><button onClick={() => guideRef.current && downloadCanvas(guideRef.current, `${primaryStem || "vehicle"}-uvmap-organizada.png`)}><Download size={13}/> Baixar UVMap</button><button className="tool-primary" onClick={() => artInput.current?.click()}><ImagePlus size={13}/> Enviar arte pronta</button></div></div>
           <div className="atlas-livery-sheet-canvas-wrap">
             <canvas ref={guideRef}/>
             {artCanvas && <canvas className="atlas-livery-art-overlay" ref={(node) => { if (!node) return; node.width = sheetSize; node.height = sheetSize; const ctx = node.getContext("2d"); ctx?.clearRect(0, 0, sheetSize, sheetSize); ctx?.drawImage(artCanvas, 0, 0); }}/>}          
@@ -273,7 +274,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
         <aside className="atlas-livery-live-side">
           <section className="atlas-livery-preview"><header><b>CARRO</b><span>PAINÉIS DETECTADOS</span></header><div><ModelPreview meshes={vehicleMeshes} textures={textures} selectedIds={selectedForPreview} framing="vehicle" textureDomain="vehicle" showGrid showroom viewportQuality="high" maxFps={30}/></div></section>
           <section><header><b>FLUXO</b><span>SEM UV BUGADA</span></header><p>1. O ATLAS cria uma folha em 6 vistas usando normal de cada triângulo, sem depender da UV bagunçada original.<br/>2. Você baixa o PNG e faz a arte no Photoshop.<br/>3. Envia o PNG pronto.<br/>4. O ATLAS bakeia triângulo por triângulo na textura original e entrega o YTD.</p></section>
-          <section><header><b>TEMPLATE</b><span>AJUSTES</span></header><label>Resolução<select value={sheetSize} onChange={(event) => setSheetSize(Number(event.target.value))}><option value={1024}>1024</option><option value={2048}>2048 · recomendado</option><option value={4096}>4096</option></select></label><label className="atlas-livery-check"><input type="checkbox" checked={includeUnderside} onChange={(event) => setIncludeUnderside(event.target.checked)}/> Incluir parte de baixo</label></section>
+          <section><header><b>TEMPLATE</b><span>AJUSTES</span></header><label>Resolução para editar<select value={sheetSize} onChange={(event) => setSheetSize(Number(event.target.value))}><option value={1024}>1024</option><option value={2048}>2048 · recomendado</option><option value={4096}>4096</option></select></label><label>Resolução final do YTD<select value={exportSize} onChange={(event) => setExportSize(Number(event.target.value))}><option value={1024}>1024</option><option value={2048}>2048 · recomendado</option><option value={4096}>4096</option></select></label><label className="atlas-livery-check"><input type="checkbox" checked={includeUnderside} onChange={(event) => setIncludeUnderside(event.target.checked)}/> Incluir parte de baixo</label></section>
           <section><header><b>PAINÉIS</b><span>{selectedIds.size}</span></header><label className="atlas-livery-search"><Search size={13}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Ajustar detecção…"/></label><div className="atlas-livery-panel-list atlas-livery-panel-list-compact">{visiblePanels.map((mesh) => <button key={mesh.id} className={selectedIds.has(mesh.id) ? "selected" : ""} onClick={() => togglePanel(mesh.id)}><span className="check">{selectedIds.has(mesh.id) && <Check size={11}/>}</span><span><b>{liveryPanelLabel(mesh)}</b><small>{mesh.name}</small></span></button>)}</div></section>
           <section className="atlas-livery-export"><header><b>GERAR YTD</b><span>{artCanvas ? "ARTE PRONTA" : "AGUARDANDO PNG"}</span></header><p>O YFT original fica intacto neste modo. O resultado é um YTD já alinhado ao UV real do carro.</p><button className="tool-primary" disabled={!artCanvas || exporting || !sheetPlan} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={14}/> : <FileImage size={14}/>} {exporting ? "Gerando YTD…" : "Baixar YTD pronto"}</button></section>
           <small className="atlas-livery-notice">{notice}</small>

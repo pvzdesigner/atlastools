@@ -163,26 +163,26 @@ export function drawPhotoshopLiveryGuide(canvas: HTMLCanvasElement, meshes: Pars
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
 
-  // View frames are subtle so they help orientation without getting in the way
-  // when the PNG is used as a Photoshop guide layer.
-  ctx.save();
-  ctx.lineWidth = Math.max(1, canvas.width / 2048);
-  ctx.strokeStyle = "rgba(255,255,255,.34)";
-  for (const [view, rect] of Object.entries(LIVERY_VIEW_RECTS) as Array<[LiverySheetView, Rect]>) {
-    if (view === "bottom" && !plan.includeUnderside) continue;
-    const x = rect.x * canvas.width;
-    const y = (1 - rect.y - rect.h) * canvas.height;
-    ctx.strokeRect(x, y, rect.w * canvas.width, rect.h * canvas.height);
-    if (options?.labels) {
-      ctx.fillStyle = "rgba(255,255,255,.72)";
+  // White printable body-template style: subtle guide areas, no orange frames.
+  if (options?.labels) {
+    ctx.save();
+    for (const [view, rect] of Object.entries(LIVERY_VIEW_RECTS) as Array<[LiverySheetView, Rect]>) {
+      if (view === "bottom" && !plan.includeUnderside) continue;
+      const x = rect.x * canvas.width;
+      const y = (1 - rect.y - rect.h) * canvas.height;
+      const w = rect.w * canvas.width;
+      const h = rect.h * canvas.height;
+      ctx.fillStyle = "rgba(255,255,255,.04)";
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = "rgba(255,255,255,.62)";
       ctx.font = `${Math.max(11, Math.round(canvas.width / 120))}px sans-serif`;
       ctx.fillText(view.toUpperCase(), x + 8, y + 18);
     }
+    ctx.restore();
   }
-  ctx.restore();
 
-  ctx.lineWidth = Math.max(0.65, canvas.width / 2800);
-  ctx.strokeStyle = "rgba(230,236,240,.72)";
+  // Fill every projected triangle with white, then draw a slightly thicker dark wireframe.
+  ctx.lineWidth = Math.max(1.1, canvas.width / 1900);
   for (const mesh of meshes) {
     const corner = plan.cornerUvs[mesh.id];
     if (!corner) continue;
@@ -196,6 +196,9 @@ export function drawPhotoshopLiveryGuide(canvas: HTMLCanvasElement, meshes: Pars
       ctx.lineTo(b[0] * canvas.width, (1 - b[1]) * canvas.height);
       ctx.lineTo(c[0] * canvas.width, (1 - c[1]) * canvas.height);
       ctx.closePath();
+      ctx.fillStyle = "rgba(255,255,255,.98)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(55,55,55,.92)";
       ctx.stroke();
     }
   }

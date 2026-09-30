@@ -453,6 +453,32 @@ function renderComposedTexture(canvas: HTMLCanvasElement, target: ParsedTexture,
   return canvas;
 }
 
+function renderPreviewOnlyTexture(canvas: HTMLCanvasElement, replacement: Replacement, transform: TextureTransform, maxDimension = 2048) {
+  const source = replacementTextureCanvas(replacement);
+  const sourceMax = Math.max(1, source.width, source.height);
+  const scaleCap = Math.min(1, maxDimension / sourceMax);
+  const width = Math.max(1, Math.round(source.width * scaleCap));
+  const height = Math.max(1, Math.round(source.height * scaleCap));
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas de preview indisponível.");
+  ctx.clearRect(0, 0, width, height);
+  const scale = Math.max(0.05, Math.min(6, transform.scale || 1));
+  const drawW = width * scale;
+  const drawH = height * scale;
+  const x = (width - drawW) / 2 + transform.x * width;
+  const y = (height - drawH) / 2 + transform.y * height;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(source, x, y, drawW, drawH);
+  return canvas;
+}
+
+function previewOnlyTextureCanvas(replacement: Replacement, transform: TextureTransform = DEFAULT_TEXTURE_TRANSFORM, maxDimension = 2048) {
+  return renderPreviewOnlyTexture(document.createElement("canvas"), replacement, transform, maxDimension);
+}
+
 function composeTextureCanvas(target: ParsedTexture, replacement: Replacement, transform: TextureTransform, maxDimension = Number.POSITIVE_INFINITY) {
   return renderComposedTexture(document.createElement("canvas"), target, replacement, transform, maxDimension);
 }
@@ -552,7 +578,7 @@ async function buildLiveryTemplatePackage(plan: LiveryRepackPlan, stem: string) 
 }
 
 function makePreviewCanvas(replacement: Replacement, target: ParsedTexture, transform: TextureTransform = DEFAULT_TEXTURE_TRANSFORM) {
-  return composeTextureCanvas(target, replacement, transform, 1024);
+  return renderPreviewOnlyTexture(document.createElement("canvas"), replacement, transform, 1024);
 }
 
 function TextureThumb({ texture, replacement, transform }: { texture: ParsedTexture; replacement?: Replacement; transform?: TextureTransform }) {
@@ -561,7 +587,7 @@ function TextureThumb({ texture, replacement, transform }: { texture: ParsedText
     const canvas = ref.current; if (!canvas) return; const ctx = canvas.getContext("2d"); if (!ctx) return;
     try {
       let temp: HTMLCanvasElement;
-      if (replacement) temp = composeTextureCanvas(texture, replacement, transform || DEFAULT_TEXTURE_TRANSFORM, 192);
+      if (replacement) temp = renderPreviewOnlyTexture(document.createElement("canvas"), replacement, transform || DEFAULT_TEXTURE_TRANSFORM, 192);
       else temp = originalTextureCanvas(texture);
       canvas.width = 58; canvas.height = 58; ctx.clearRect(0, 0, 58, 58); ctx.drawImage(temp, 0, 0, 58, 58);
     } catch { canvas.width = 58; canvas.height = 58; ctx.fillStyle = "#161a1d"; ctx.fillRect(0, 0, 58, 58); }
@@ -693,7 +719,10 @@ function previewTextureDimension(target: ParsedTexture, replacement: Replacement
 }
 
 function renderLiveTexture(canvas: HTMLCanvasElement, target: ParsedTexture, replacement: Replacement, transform: TextureTransform) {
-  return renderComposedTexture(canvas, target, replacement, transform, previewTextureDimension(target, replacement));
+  // Preview-only: show exactly the newly supplied texture. The original YTD is
+  // still used by export/rebuild, but must never visually sit underneath the
+  // replacement in the live editor.
+  return renderPreviewOnlyTexture(canvas, replacement, transform, previewTextureDimension(target, replacement));
 }
 function drawObjUv(ctx: CanvasRenderingContext2D, model: BrowserLoadedModel, width: number, height: number, selectedTextureName?: string) {
   const wanted = textureKey(selectedTextureName);
@@ -780,7 +809,7 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
         ctx.fillStyle = ((x / cell + y / cell) % 2) ? "#15191c" : "#0f1214";
         ctx.fillRect(x, y, cell, cell);
       }
-      if (mode !== "uv" && cachedBase) ctx.drawImage(cachedBase, 0, 0, size.width, size.height);
+      if (mode !== "uv" && cachedBase && (!replacement || showOriginal)) ctx.drawImage(cachedBase, 0, 0, size.width, size.height);
       if (mode !== "uv") {
         try {
           const base = cachedBase;
