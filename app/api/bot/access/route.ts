@@ -25,7 +25,7 @@ function botAccessFailure(error: unknown) {
   if (lower.includes("database_url") || lower.includes("postgres_url")) return { code: "DB_CONFIG", error: "Banco do ATLAS não configurado na Vercel." };
   if (lower.includes("connect") || lower.includes("fetch failed") || lower.includes("enotfound") || lower.includes("timeout")) return { code: "DB_OFFLINE", error: "Banco do ATLAS não respondeu. Tente novamente em alguns segundos." };
   if (lower.includes("permission") || lower.includes("privilege")) return { code: "DB_PERMISSION", error: "O usuário do banco não tem permissão para gravar keys." };
-  if (lower.includes("relation") || lower.includes("column")) return { code: "DB_SCHEMA", error: "Schema de keys desatualizado. Faça um redeploy para executar a migração automática." };
+  if (lower.includes("relation") || lower.includes("column")) return { code: "DB_SCHEMA", error: "A tabela principal de keys está incompleta e o banco recusou a correção automática." };
   if (lower.includes("key_pepper")) return { code: "KEY_PEPPER", error: "KEY_PEPPER inválido: configure pelo menos 32 caracteres na Vercel." };
   return { code: "KEY_INTERNAL", error: "Falha interna ao processar a key." };
 }

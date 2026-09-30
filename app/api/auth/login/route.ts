@@ -27,8 +27,11 @@ function safeAccessFailure(error: unknown) {
   if (lower.includes("connect") || lower.includes("fetch failed") || lower.includes("enotfound") || lower.includes("timeout")) {
     return "O banco de dados do ATLAS não respondeu. Tente novamente em alguns segundos.";
   }
-  if (lower.includes("permission") || lower.includes("privilege") || lower.includes("relation") || lower.includes("column")) {
-    return "O banco do ATLAS precisa concluir a migração automática de keys. Faça um redeploy e tente novamente.";
+  if (lower.includes("permission") || lower.includes("privilege")) {
+    return "A conexão do banco não tem permissão para atualizar a tabela principal de keys.";
+  }
+  if (lower.includes("relation") || lower.includes("column")) {
+    return "A tabela principal de keys está incompleta. O ATLAS tentou corrigir automaticamente, mas o banco recusou a atualização.";
   }
   return "Não foi possível vincular a key agora.";
 }

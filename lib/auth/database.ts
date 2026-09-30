@@ -84,10 +84,9 @@ export { planTierLabel };
 /**
  * Schema mínimo e isolado do sistema de keys.
  *
- * Antes da v8.36.1, /gerarkey e o vínculo no site dependiam da migração de
- * TODAS as tabelas do ATLAS (vendas, reviews, referrals, projects, RLS etc.).
- * Qualquer falha em uma tabela que não tinha relação com licença derrubava o
- * fluxo de keys inteiro. Agora o caminho crítico depende apenas destas tabelas.
+ * O caminho crítico de /gerarkey e do vínculo Google + key depende SOMENTE
+ * de atlas_access_keys. Auditoria de créditos, carteira e rate-limit são
+ * auxiliares e nunca podem derrubar uma emissão/vínculo válido.
  */
 function postgresErrorCode(error: unknown) {
   if (!error || typeof error !== "object") return "";
@@ -102,19 +101,68 @@ function isMissingSchemaError(error: unknown) {
 }
 
 async function verifyKeySchema(sql: SqlClient) {
+  // IMPORTANTE: o caminho crítico de licença valida SOMENTE a tabela de keys.
+  // Tabelas de auditoria, carteira e rate-limit são auxiliares e não podem impedir
+  // /gerarkey nem o vínculo Google + key quando estiverem ausentes/desatualizadas.
   await sql`SELECT id, discord_user_id, discord_username, client_name, clerk_user_id, key_digest, key_hint, active, session_version, duration_code, plan_tier, credits_balance, credits_granted, expires_at, created_at, updated_at, last_used_at FROM atlas_access_keys LIMIT 0`;
-  await sql`SELECT id, access_key_id, discord_user_id, delta, balance_after, reason, created_at FROM atlas_credit_transactions LIMIT 0`;
-  await sql`SELECT discord_user_id, balance, updated_at FROM atlas_credit_wallets LIMIT 0`;
-  await sql`SELECT id, discord_user_id, delta, balance_after, reason, created_at FROM atlas_wallet_transactions LIMIT 0`;
-  await sql`SELECT identity_digest, attempts, window_started, updated_at FROM atlas_login_attempts LIMIT 0`;
+}
+
+async function migrateCoreKeyTable(sql: SqlClient) {
+  await sql`
+    CREATE TABLE IF NOT EXISTS atlas_access_keys (
+      id TEXT PRIMARY KEY,
+      discord_user_id TEXT NOT NULL,
+      discord_username TEXT NOT NULL,
+      client_name TEXT,
+      clerk_user_id TEXT,
+      key_digest TEXT UNIQUE NOT NULL,
+      key_hint TEXT NOT NULL,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      session_version INTEGER NOT NULL DEFAULT 1,
+      duration_code TEXT NOT NULL DEFAULT 'lifetime',
+      plan_tier TEXT NOT NULL DEFAULT 'legacy',
+      credits_balance INTEGER NOT NULL DEFAULT -1,
+      credits_granted INTEGER NOT NULL DEFAULT -1,
+      expires_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_used_at TIMESTAMPTZ
+    )
+  `;
+
+  // Migração SOMENTE da tabela usada por emissão/vínculo. Nenhuma tabela auxiliar
+  // participa deste caminho.
+  await sql`ALTER TABLE atlas_access_keys DROP CONSTRAINT IF EXISTS atlas_access_keys_discord_user_id_key`;
+  await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS client_name TEXT`;
+  await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS clerk_user_id TEXT`;
+  await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 1`;
+  await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS duration_code TEXT NOT NULL DEFAULT 'lifetime'`;
+  await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'legacy'`;
+  await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS credits_balance INTEGER NOT NULL DEFAULT -1`;
+  await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS credits_granted INTEGER NOT NULL DEFAULT -1`;
+  await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
+  await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ`;
+  await sql`UPDATE atlas_access_keys SET client_name = COALESCE(NULLIF(BTRIM(discord_username), ''), 'Usuário ATLAS') WHERE client_name IS NULL OR BTRIM(client_name) = ''`;
+  await sql`ALTER TABLE atlas_access_keys ALTER COLUMN client_name SET NOT NULL`;
+
+  // Índices melhoram consulta, mas uma falta de privilégio para CREATE INDEX não deve
+  // derrubar uma tabela que já está funcional para leitura/escrita.
+  await bestEffortSchema("key digest index", () => sql`CREATE UNIQUE INDEX IF NOT EXISTS atlas_access_keys_digest_idx ON atlas_access_keys(key_digest)`);
+  await bestEffortSchema("key discord index", () => sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_discord_user_idx ON atlas_access_keys(discord_user_id)`);
+  await bestEffortSchema("key clerk index", () => sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_clerk_user_idx ON atlas_access_keys(clerk_user_id)`);
+  await bestEffortSchema("key active index", () => sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_active_user_idx ON atlas_access_keys(discord_user_id, active)`);
+  await bestEffortSchema("key expiry index", () => sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_expiry_idx ON atlas_access_keys(expires_at)`);
 }
 
 export function ensureKeySchema() {
   if (!keySchemaPromise) {
     keySchemaPromise = (async () => {
       const sql = getSql();
-      // Caminho normal de produção: se o schema já existe, não executa DDL.
-      // Isso evita quebrar keys em bancos cujo usuário runtime tem DML, mas não ALTER/CREATE.
+
+      // Fast-path: banco já tem a tabela principal atual. NÃO verifica tabelas de
+      // transações/wallet/rate-limit aqui; eram elas que faziam uma key válida cair
+      // na mensagem falsa de "migração automática".
       try {
         await verifyKeySchema(sql);
         return;
@@ -122,48 +170,34 @@ export function ensureKeySchema() {
         if (!isMissingSchemaError(error)) throw error;
       }
 
-      // Somente quando tabela/coluna realmente está faltando fazemos a migração automática.
-      await sql`
-        CREATE TABLE IF NOT EXISTS atlas_access_keys (
-          id TEXT PRIMARY KEY,
-          discord_user_id TEXT NOT NULL,
-          discord_username TEXT NOT NULL,
-          client_name TEXT,
-          clerk_user_id TEXT,
-          key_digest TEXT UNIQUE NOT NULL,
-          key_hint TEXT NOT NULL,
-          active BOOLEAN NOT NULL DEFAULT TRUE,
-          session_version INTEGER NOT NULL DEFAULT 1,
-          duration_code TEXT NOT NULL DEFAULT 'lifetime',
-          plan_tier TEXT NOT NULL DEFAULT 'legacy',
-          credits_balance INTEGER NOT NULL DEFAULT -1,
-          credits_granted INTEGER NOT NULL DEFAULT -1,
-          expires_at TIMESTAMPTZ,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          last_used_at TIMESTAMPTZ
-        )
-      `;
-      // Migração compatível com bancos de versões antigas.
-      await sql`ALTER TABLE atlas_access_keys DROP CONSTRAINT IF EXISTS atlas_access_keys_discord_user_id_key`;
-      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS client_name TEXT`;
-      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS clerk_user_id TEXT`;
-      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 1`;
-      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS duration_code TEXT NOT NULL DEFAULT 'lifetime'`;
-      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'legacy'`;
-      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS credits_balance INTEGER NOT NULL DEFAULT -1`;
-      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS credits_granted INTEGER NOT NULL DEFAULT -1`;
-      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`;
-      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
-      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ`;
-      await sql`UPDATE atlas_access_keys SET client_name = COALESCE(NULLIF(BTRIM(discord_username), ''), 'Usuário ATLAS') WHERE client_name IS NULL OR BTRIM(client_name) = ''`;
-      await sql`ALTER TABLE atlas_access_keys ALTER COLUMN client_name SET NOT NULL`;
-      await sql`CREATE UNIQUE INDEX IF NOT EXISTS atlas_access_keys_digest_idx ON atlas_access_keys(key_digest)`;
-      await sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_discord_user_idx ON atlas_access_keys(discord_user_id)`;
-      await sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_clerk_user_idx ON atlas_access_keys(clerk_user_id)`;
-      await sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_active_user_idx ON atlas_access_keys(discord_user_id, active)`;
-      await sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_expiry_idx ON atlas_access_keys(expires_at)`;
+      await migrateCoreKeyTable(sql);
+      // Confere o que realmente interessa ao fluxo de licença.
+      await verifyKeySchema(sql);
+    })().catch((error) => {
+      keySchemaPromise = null;
+      throw error;
+    });
+  }
+  return keySchemaPromise;
+}
 
+async function bestEffortSchema(label: string, task: () => Promise<unknown>) {
+  try {
+    await task();
+  } catch (error) {
+    console.warn(`ATLAS optional schema step failed: ${label}`, error instanceof Error ? error.message : "unknown");
+  }
+}
+
+/** Schema completo para recursos não críticos. Nunca deve quebrar /gerarkey. */
+export function ensureAccessSchema() {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      await ensureKeySchema();
+      const sql = getSql();
+
+      // Tabelas auxiliares ficam no schema completo. Se uma delas estiver ausente,
+      // isso não participa mais do caminho crítico de emitir/vincular uma key.
       await sql`
         CREATE TABLE IF NOT EXISTS atlas_credit_transactions (
           id TEXT PRIMARY KEY,
@@ -205,28 +239,6 @@ export function ensureKeySchema() {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
-    })().catch((error) => {
-      keySchemaPromise = null;
-      throw error;
-    });
-  }
-  return keySchemaPromise;
-}
-
-async function bestEffortSchema(label: string, task: () => Promise<unknown>) {
-  try {
-    await task();
-  } catch (error) {
-    console.warn(`ATLAS optional schema step failed: ${label}`, error instanceof Error ? error.message : "unknown");
-  }
-}
-
-/** Schema completo para recursos não críticos. Nunca deve quebrar /gerarkey. */
-export function ensureAccessSchema() {
-  if (!schemaPromise) {
-    schemaPromise = (async () => {
-      await ensureKeySchema();
-      const sql = getSql();
 
       await sql`
         CREATE TABLE IF NOT EXISTS atlas_sale_intents (
@@ -799,8 +811,19 @@ export async function listAccessKeys(limit = 200) {
 export async function getCreditWalletBalance(discordUserId: string) {
   await ensureKeySchema();
   const sql = getSql();
-  const rows = await sql`SELECT balance FROM atlas_credit_wallets WHERE discord_user_id = ${discordUserId} LIMIT 1` as unknown as Record<string, unknown>[];
-  return Math.max(0, Number(rows[0]?.balance || 0));
+  try {
+    const rows = await sql`SELECT balance FROM atlas_credit_wallets WHERE discord_user_id = ${discordUserId} LIMIT 1` as unknown as Record<string, unknown>[];
+    return Math.max(0, Number(rows[0]?.balance || 0));
+  } catch (error) {
+    const code = postgresErrorCode(error);
+    // A carteira de packs é complementar. Banco antigo pode ainda não ter essa tabela,
+    // e isso NÃO pode transformar uma /gerarkey já criada em erro 500.
+    if (isMissingSchemaError(error) || code === "42501") {
+      console.warn("ATLAS optional credit wallet unavailable; continuing with balance 0", error instanceof Error ? error.message : "unknown");
+      return 0;
+    }
+    throw error;
+  }
 }
 
 export async function adjustCreditWalletByDiscordId(discordUserId: string, mode: "add" | "remove" | "set", amount: number, reason = "wallet-adjust") {
