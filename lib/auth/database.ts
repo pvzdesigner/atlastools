@@ -39,11 +39,22 @@ export type AccessRecord = {
 };
 
 let sqlClient: SqlClient | null = null;
+let keySchemaPromise: Promise<void> | null = null;
 let schemaPromise: Promise<void> | null = null;
 
+function configuredDatabaseUrl() {
+  return (
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.POSTGRES_URL_NON_POOLING ||
+    process.env.NEON_DATABASE_URL ||
+    ""
+  ).trim();
+}
+
 function getSql() {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) throw new Error("DATABASE_URL não configurada.");
+  const databaseUrl = configuredDatabaseUrl();
+  if (!databaseUrl) throw new Error("DATABASE_URL/POSTGRES_URL não configurada.");
   if (!sqlClient) sqlClient = neon(databaseUrl);
   return sqlClient;
 }
@@ -70,10 +81,48 @@ function expirationFor(code: KeyDurationCode) {
 
 export { planTierLabel };
 
-export function ensureAccessSchema() {
-  if (!schemaPromise) {
-    schemaPromise = (async () => {
+/**
+ * Schema mínimo e isolado do sistema de keys.
+ *
+ * Antes da v8.36.1, /gerarkey e o vínculo no site dependiam da migração de
+ * TODAS as tabelas do ATLAS (vendas, reviews, referrals, projects, RLS etc.).
+ * Qualquer falha em uma tabela que não tinha relação com licença derrubava o
+ * fluxo de keys inteiro. Agora o caminho crítico depende apenas destas tabelas.
+ */
+function postgresErrorCode(error: unknown) {
+  if (!error || typeof error !== "object") return "";
+  return String((error as { code?: unknown }).code || "");
+}
+
+function isMissingSchemaError(error: unknown) {
+  const code = postgresErrorCode(error);
+  if (code === "42P01" || code === "42703") return true; // undefined_table / undefined_column
+  const message = error instanceof Error ? error.message.toLowerCase() : "";
+  return message.includes("does not exist") || message.includes("undefined table") || message.includes("undefined column");
+}
+
+async function verifyKeySchema(sql: SqlClient) {
+  await sql`SELECT id, discord_user_id, discord_username, client_name, clerk_user_id, key_digest, key_hint, active, session_version, duration_code, plan_tier, credits_balance, credits_granted, expires_at, created_at, updated_at, last_used_at FROM atlas_access_keys LIMIT 0`;
+  await sql`SELECT id, access_key_id, discord_user_id, delta, balance_after, reason, created_at FROM atlas_credit_transactions LIMIT 0`;
+  await sql`SELECT discord_user_id, balance, updated_at FROM atlas_credit_wallets LIMIT 0`;
+  await sql`SELECT id, discord_user_id, delta, balance_after, reason, created_at FROM atlas_wallet_transactions LIMIT 0`;
+  await sql`SELECT identity_digest, attempts, window_started, updated_at FROM atlas_login_attempts LIMIT 0`;
+}
+
+export function ensureKeySchema() {
+  if (!keySchemaPromise) {
+    keySchemaPromise = (async () => {
       const sql = getSql();
+      // Caminho normal de produção: se o schema já existe, não executa DDL.
+      // Isso evita quebrar keys em bancos cujo usuário runtime tem DML, mas não ALTER/CREATE.
+      try {
+        await verifyKeySchema(sql);
+        return;
+      } catch (error) {
+        if (!isMissingSchemaError(error)) throw error;
+      }
+
+      // Somente quando tabela/coluna realmente está faltando fazemos a migração automática.
       await sql`
         CREATE TABLE IF NOT EXISTS atlas_access_keys (
           id TEXT PRIMARY KEY,
@@ -95,20 +144,26 @@ export function ensureAccessSchema() {
           last_used_at TIMESTAMPTZ
         )
       `;
+      // Migração compatível com bancos de versões antigas.
       await sql`ALTER TABLE atlas_access_keys DROP CONSTRAINT IF EXISTS atlas_access_keys_discord_user_id_key`;
       await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS client_name TEXT`;
       await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS clerk_user_id TEXT`;
+      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 1`;
       await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS duration_code TEXT NOT NULL DEFAULT 'lifetime'`;
       await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'legacy'`;
       await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS credits_balance INTEGER NOT NULL DEFAULT -1`;
       await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS credits_granted INTEGER NOT NULL DEFAULT -1`;
       await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`;
-      await sql`UPDATE atlas_access_keys SET client_name = discord_username WHERE client_name IS NULL OR BTRIM(client_name) = ''`;
+      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
+      await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ`;
+      await sql`UPDATE atlas_access_keys SET client_name = COALESCE(NULLIF(BTRIM(discord_username), ''), 'Usuário ATLAS') WHERE client_name IS NULL OR BTRIM(client_name) = ''`;
       await sql`ALTER TABLE atlas_access_keys ALTER COLUMN client_name SET NOT NULL`;
+      await sql`CREATE UNIQUE INDEX IF NOT EXISTS atlas_access_keys_digest_idx ON atlas_access_keys(key_digest)`;
       await sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_discord_user_idx ON atlas_access_keys(discord_user_id)`;
       await sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_clerk_user_idx ON atlas_access_keys(clerk_user_id)`;
       await sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_active_user_idx ON atlas_access_keys(discord_user_id, active)`;
       await sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_expiry_idx ON atlas_access_keys(expires_at)`;
+
       await sql`
         CREATE TABLE IF NOT EXISTS atlas_credit_transactions (
           id TEXT PRIMARY KEY,
@@ -122,6 +177,7 @@ export function ensureAccessSchema() {
       `;
       await sql`CREATE INDEX IF NOT EXISTS atlas_credit_tx_key_idx ON atlas_credit_transactions(access_key_id, created_at DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS atlas_credit_tx_user_idx ON atlas_credit_transactions(discord_user_id, created_at DESC)`;
+
       await sql`
         CREATE TABLE IF NOT EXISTS atlas_credit_wallets (
           discord_user_id TEXT PRIMARY KEY,
@@ -140,6 +196,7 @@ export function ensureAccessSchema() {
         )
       `;
       await sql`CREATE INDEX IF NOT EXISTS atlas_wallet_tx_user_idx ON atlas_wallet_transactions(discord_user_id, created_at DESC)`;
+
       await sql`
         CREATE TABLE IF NOT EXISTS atlas_login_attempts (
           identity_digest TEXT PRIMARY KEY,
@@ -148,6 +205,29 @@ export function ensureAccessSchema() {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+    })().catch((error) => {
+      keySchemaPromise = null;
+      throw error;
+    });
+  }
+  return keySchemaPromise;
+}
+
+async function bestEffortSchema(label: string, task: () => Promise<unknown>) {
+  try {
+    await task();
+  } catch (error) {
+    console.warn(`ATLAS optional schema step failed: ${label}`, error instanceof Error ? error.message : "unknown");
+  }
+}
+
+/** Schema completo para recursos não críticos. Nunca deve quebrar /gerarkey. */
+export function ensureAccessSchema() {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      await ensureKeySchema();
+      const sql = getSql();
+
       await sql`
         CREATE TABLE IF NOT EXISTS atlas_sale_intents (
           tracking_code TEXT PRIMARY KEY,
@@ -165,6 +245,7 @@ export function ensureAccessSchema() {
       `;
       await sql`CREATE INDEX IF NOT EXISTS atlas_sale_intents_user_idx ON atlas_sale_intents(discord_user_id, created_at DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS atlas_sale_intents_expiry_idx ON atlas_sale_intents(expires_at)`;
+
       await sql`
         CREATE TABLE IF NOT EXISTS atlas_sales (
           id TEXT PRIMARY KEY,
@@ -196,6 +277,7 @@ export function ensureAccessSchema() {
       await sql`CREATE INDEX IF NOT EXISTS atlas_sales_delivery_idx ON atlas_sales(status, delivered_at, created_at)`;
       await sql`CREATE INDEX IF NOT EXISTS atlas_sales_ref_idx ON atlas_sales(ref_id)`;
       await sql`CREATE INDEX IF NOT EXISTS atlas_sales_tracking_idx ON atlas_sales(tracking_code)`;
+
       await sql`
         CREATE TABLE IF NOT EXISTS atlas_reviews (
           id TEXT PRIMARY KEY,
@@ -267,43 +349,50 @@ export function ensureAccessSchema() {
         )
       `;
 
-      // RLS ligado em todas as tabelas sensíveis. Sem policy pública, papéis não proprietários não enxergam dados.
-      await sql`ALTER TABLE atlas_access_keys ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_credit_transactions ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_credit_wallets ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_wallet_transactions ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_login_attempts ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_sale_intents ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_sales ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_reviews ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_rate_limits ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_projects ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_presence ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_referral_codes ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_referral_claims ENABLE ROW LEVEL SECURITY`;
-      await sql`ALTER TABLE atlas_referral_wallets ENABLE ROW LEVEL SECURITY`;
-      await sql`REVOKE ALL ON TABLE atlas_access_keys, atlas_credit_transactions, atlas_credit_wallets, atlas_wallet_transactions, atlas_login_attempts, atlas_sale_intents, atlas_sales, atlas_reviews, atlas_rate_limits, atlas_presence, atlas_projects, atlas_referral_codes, atlas_referral_claims, atlas_referral_wallets FROM PUBLIC`;
+      // Hardening é best-effort: falta de privilégio de ALTER/REVOKE não pode derrubar login/key.
+      await bestEffortSchema("RLS core tables", async () => {
+        await sql`ALTER TABLE atlas_access_keys ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_credit_transactions ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_credit_wallets ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_wallet_transactions ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_login_attempts ENABLE ROW LEVEL SECURITY`;
+      });
+      await bestEffortSchema("RLS optional tables", async () => {
+        await sql`ALTER TABLE atlas_sale_intents ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_sales ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_reviews ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_rate_limits ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_projects ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_presence ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_referral_codes ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_referral_claims ENABLE ROW LEVEL SECURITY`;
+        await sql`ALTER TABLE atlas_referral_wallets ENABLE ROW LEVEL SECURITY`;
+      });
+      await bestEffortSchema("REVOKE PUBLIC", async () => {
+        await sql`REVOKE ALL ON TABLE atlas_access_keys, atlas_credit_transactions, atlas_credit_wallets, atlas_wallet_transactions, atlas_login_attempts, atlas_sale_intents, atlas_sales, atlas_reviews, atlas_rate_limits, atlas_presence, atlas_projects, atlas_referral_codes, atlas_referral_claims, atlas_referral_wallets FROM PUBLIC`;
+      });
 
-      // Migração oportunista: remove PII antiga em texto puro e guarda AES-256-GCM.
-      const legacySales = await sql`
-        SELECT id, customer_name, customer_email
-        FROM atlas_sales
-        WHERE (customer_name IS NOT NULL AND customer_name_ciphertext IS NULL)
-           OR (customer_email IS NOT NULL AND customer_email_ciphertext IS NULL)
-        LIMIT 500
-      ` as unknown as Record<string, unknown>[];
-      for (const sale of legacySales) {
-        const nameCipher = sale.customer_name ? encryptSensitive(String(sale.customer_name)) : null;
-        const emailCipher = sale.customer_email ? encryptSensitive(String(sale.customer_email)) : null;
-        await sql`
-          UPDATE atlas_sales
-          SET customer_name_ciphertext = COALESCE(customer_name_ciphertext, ${nameCipher}),
-              customer_email_ciphertext = COALESCE(customer_email_ciphertext, ${emailCipher}),
-              customer_name = NULL, customer_email = NULL, updated_at = NOW()
-          WHERE id = ${String(sale.id)}
-        `;
-      }
-
+      // Migração de PII não participa do caminho crítico de autenticação.
+      await bestEffortSchema("legacy sales PII encryption", async () => {
+        const legacySales = await sql`
+          SELECT id, customer_name, customer_email
+          FROM atlas_sales
+          WHERE (customer_name IS NOT NULL AND customer_name_ciphertext IS NULL)
+             OR (customer_email IS NOT NULL AND customer_email_ciphertext IS NULL)
+          LIMIT 500
+        ` as unknown as Record<string, unknown>[];
+        for (const sale of legacySales) {
+          const nameCipher = sale.customer_name ? encryptSensitive(String(sale.customer_name)) : null;
+          const emailCipher = sale.customer_email ? encryptSensitive(String(sale.customer_email)) : null;
+          await sql`
+            UPDATE atlas_sales
+            SET customer_name_ciphertext = COALESCE(customer_name_ciphertext, ${nameCipher}),
+                customer_email_ciphertext = COALESCE(customer_email_ciphertext, ${emailCipher}),
+                customer_name = NULL, customer_email = NULL, updated_at = NOW()
+            WHERE id = ${String(sale.id)}
+          `;
+        }
+      });
     })().catch((error) => {
       schemaPromise = null;
       throw error;
@@ -333,7 +422,7 @@ function toRecord(row: Record<string, unknown>): AccessRecord {
 }
 
 export async function issueAccessKey(discordUserId: string, discordUsername: string, clientName?: string, duration?: string, planTierValue?: string, creditsOverride?: number) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const accessKey = generateAccessKey();
   const normalizedClientName = String(clientName || discordUsername).trim().slice(0, 80) || discordUsername;
@@ -358,13 +447,18 @@ export async function issueAccessKey(discordUserId: string, discordUsername: str
     RETURNING *
   ` as unknown as Record<string, unknown>[];
   if (credits >= 0) {
-    await sql`INSERT INTO atlas_credit_transactions (id, access_key_id, discord_user_id, delta, balance_after, reason) VALUES (${randomUUID()}, ${id}, ${discordUserId}, ${credits}, ${credits}, ${`grant:${planTier}:${durationCode}`})`;
+    try {
+      await sql`INSERT INTO atlas_credit_transactions (id, access_key_id, discord_user_id, delta, balance_after, reason) VALUES (${randomUUID()}, ${id}, ${discordUserId}, ${credits}, ${credits}, ${`grant:${planTier}:${durationCode}`})`;
+    } catch (error) {
+      // A key já foi criada. Falha de auditoria de créditos não pode transformar uma emissão válida em erro 500.
+      console.warn("ATLAS credit transaction audit failed after key issue", error instanceof Error ? error.message : "unknown");
+    }
   }
   return { accessKey, record: toRecord(rows[0]) };
 }
 
 export async function issueStockAccessKeysBatch(batches: Array<{ planTier: string; duration: string; count: number }>) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const normalizedBatches = batches.map((batch) => {
     const planTier = normalizePlanTier(batch.planTier);
@@ -436,13 +530,17 @@ export async function issueStockAccessKeysBatch(batches: Array<{ planTier: strin
     reason: `stock:${item.planTier}:${item.durationCode}`,
   })));
   if (txPayload !== "[]") {
-    await sql`
-      INSERT INTO atlas_credit_transactions (id, access_key_id, discord_user_id, delta, balance_after, reason)
-      SELECT id, access_key_id, discord_user_id, delta, balance_after, reason
-      FROM jsonb_to_recordset(${txPayload}::jsonb) AS x(
-        id text, access_key_id text, discord_user_id text, delta integer, balance_after integer, reason text
-      )
-    `;
+    try {
+      await sql`
+        INSERT INTO atlas_credit_transactions (id, access_key_id, discord_user_id, delta, balance_after, reason)
+        SELECT id, access_key_id, discord_user_id, delta, balance_after, reason
+        FROM jsonb_to_recordset(${txPayload}::jsonb) AS x(
+          id text, access_key_id text, discord_user_id text, delta integer, balance_after integer, reason text
+        )
+      `;
+    } catch (error) {
+      console.warn("ATLAS stock credit audit failed after key batch issue", error instanceof Error ? error.message : "unknown");
+    }
   }
 
   const groups = normalizedBatches.map((batch) => {
@@ -460,7 +558,7 @@ export async function issueStockAccessKeysBatch(batches: Array<{ planTier: strin
 }
 
 export async function ensureFreeAccessForClerkUser(clerkUserId: string, clientName = "Usuário ATLAS", referralCode?: string | null) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const pseudoDiscordId = `clerk:${clerkUserId}`;
   const existing = await sql`
@@ -494,10 +592,14 @@ export async function ensureFreeAccessForClerkUser(clerkUserId: string, clientNa
     )
     RETURNING *
   ` as unknown as Record<string, unknown>[];
-  await sql`
-    INSERT INTO atlas_credit_transactions (id, access_key_id, discord_user_id, delta, balance_after, reason)
-    VALUES (${randomUUID()}, ${id}, ${pseudoDiscordId}, ${welcomeCredits}, ${welcomeCredits}, ${"welcome:clerk:first-login"})
-  `;
+  try {
+    await sql`
+      INSERT INTO atlas_credit_transactions (id, access_key_id, discord_user_id, delta, balance_after, reason)
+      VALUES (${randomUUID()}, ${id}, ${pseudoDiscordId}, ${welcomeCredits}, ${welcomeCredits}, ${"welcome:clerk:first-login"})
+    `;
+  } catch (error) {
+    console.warn("ATLAS welcome credit audit failed", error instanceof Error ? error.message : "unknown");
+  }
   if (referralCode) await claimReferralForNewUser(clerkUserId, referralCode).catch(() => null);
   return toRecord(rows[0]);
 }
@@ -584,7 +686,7 @@ export async function getReferralSummary(clerkUserId: string) {
 }
 
 export async function findActiveKey(accessKey: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const rows = await sql`
     SELECT * FROM atlas_access_keys
@@ -597,14 +699,14 @@ export async function findActiveKey(accessKey: string) {
 }
 
 export async function getKeyByDigest(accessKey: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const rows = await sql`SELECT * FROM atlas_access_keys WHERE key_digest = ${hashAccessKey(accessKey)} LIMIT 1` as unknown as Record<string, unknown>[];
   return rows[0] ? toRecord(rows[0]) : null;
 }
 
 export async function getActiveAccessById(id: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const rows = await sql`
     SELECT * FROM atlas_access_keys
@@ -615,7 +717,7 @@ export async function getActiveAccessById(id: string) {
 }
 
 export async function getActiveAccessByClerkUserId(clerkUserId: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const rows = await sql`
     SELECT * FROM atlas_access_keys
@@ -629,7 +731,7 @@ export async function getActiveAccessByClerkUserId(clerkUserId: string) {
 }
 
 export async function bindAccessKeyToClerk(accessKey: string, clerkUserId: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const record = await findActiveKey(accessKey);
   if (!record) return { ok: false as const, reason: "invalid" as const, record: null };
@@ -660,7 +762,7 @@ export async function bindAccessKeyToClerk(accessKey: string, clerkUserId: strin
 }
 
 export async function unlinkAccessKeyFromClerk(clerkUserId: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const rows = await sql`
     UPDATE atlas_access_keys
@@ -675,7 +777,7 @@ export async function unlinkAccessKeyFromClerk(clerkUserId: string) {
 }
 
 export async function getActiveAccessKeysByDiscordId(discordUserId: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const rows = await sql`
     SELECT * FROM atlas_access_keys
@@ -687,7 +789,7 @@ export async function getActiveAccessKeysByDiscordId(discordUserId: string) {
 }
 
 export async function listAccessKeys(limit = 200) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const safeLimit = Math.max(1, Math.min(1000, Math.trunc(limit)));
   const rows = await sql`SELECT * FROM atlas_access_keys ORDER BY created_at DESC LIMIT ${safeLimit}` as unknown as Record<string, unknown>[];
@@ -695,14 +797,14 @@ export async function listAccessKeys(limit = 200) {
 }
 
 export async function getCreditWalletBalance(discordUserId: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const rows = await sql`SELECT balance FROM atlas_credit_wallets WHERE discord_user_id = ${discordUserId} LIMIT 1` as unknown as Record<string, unknown>[];
   return Math.max(0, Number(rows[0]?.balance || 0));
 }
 
 export async function adjustCreditWalletByDiscordId(discordUserId: string, mode: "add" | "remove" | "set", amount: number, reason = "wallet-adjust") {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const safeAmount = Math.max(0, Math.min(1_000_000, Math.trunc(Number(amount) || 0)));
   const current = await getCreditWalletBalance(discordUserId);
@@ -799,7 +901,7 @@ export async function consumeCredits(accessId: string, cost: number, reason: str
 }
 
 export async function adjustCreditsByDiscordId(discordUserId: string, mode: "add" | "remove" | "set", amount: number, reason = "bot-adjust") {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const safeAmount = Math.max(0, Math.min(1_000_000, Math.trunc(Number(amount) || 0)));
   const rows = await sql`
@@ -817,7 +919,7 @@ export async function adjustCreditsByDiscordId(discordUserId: string, mode: "add
 }
 
 export async function adjustCreditsByAccessKey(accessKey: string, mode: "add" | "remove" | "set", amount: number, reason = "bot-key-adjust") {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const safeAmount = Math.max(0, Math.min(1_000_000, Math.trunc(Number(amount) || 0)));
   const rows = await sql`
@@ -843,13 +945,13 @@ export async function adjustCreditsByAccessKey(accessKey: string, mode: "add" | 
 }
 
 export async function markAccessUsed(id: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   await sql`UPDATE atlas_access_keys SET last_used_at = NOW() WHERE id = ${id}`;
 }
 
 export async function revokeAccess(discordUserId: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const rows = await sql`
     UPDATE atlas_access_keys
@@ -861,7 +963,7 @@ export async function revokeAccess(discordUserId: string) {
 }
 
 export async function revokeAccessKey(accessKey: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const rows = await sql`
     UPDATE atlas_access_keys
@@ -873,7 +975,7 @@ export async function revokeAccessKey(accessKey: string) {
 }
 
 export async function registerLoginAttempt(identityDigest: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   const rows = await sql`
     INSERT INTO atlas_login_attempts (identity_digest, attempts)
@@ -894,7 +996,7 @@ export async function registerLoginAttempt(identityDigest: string) {
 }
 
 export async function clearLoginAttempts(identityDigest: string) {
-  await ensureAccessSchema();
+  await ensureKeySchema();
   const sql = getSql();
   await sql`DELETE FROM atlas_login_attempts WHERE identity_digest = ${identityDigest}`;
 }

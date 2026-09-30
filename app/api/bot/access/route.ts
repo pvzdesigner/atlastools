@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { isAccessConfigured } from "@/lib/auth/keys";
 import { adjustCreditsByAccessKey, adjustCreditsByDiscordId, adjustCreditWalletByDiscordId, durationLabel, getActiveAccessKeysByDiscordId, getCreditWalletBalance, issueAccessKey, issueStockAccessKeysBatch, listAccessKeys, planTierLabel, revokeAccess, revokeAccessKey } from "@/lib/auth/database";
 
 export const runtime = "nodejs";
@@ -18,8 +19,20 @@ function authorized(request: Request) {
   return timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
 }
 
+function botAccessFailure(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error || "");
+  const lower = message.toLowerCase();
+  if (lower.includes("database_url") || lower.includes("postgres_url")) return { code: "DB_CONFIG", error: "Banco do ATLAS não configurado na Vercel." };
+  if (lower.includes("connect") || lower.includes("fetch failed") || lower.includes("enotfound") || lower.includes("timeout")) return { code: "DB_OFFLINE", error: "Banco do ATLAS não respondeu. Tente novamente em alguns segundos." };
+  if (lower.includes("permission") || lower.includes("privilege")) return { code: "DB_PERMISSION", error: "O usuário do banco não tem permissão para gravar keys." };
+  if (lower.includes("relation") || lower.includes("column")) return { code: "DB_SCHEMA", error: "Schema de keys desatualizado. Faça um redeploy para executar a migração automática." };
+  if (lower.includes("key_pepper")) return { code: "KEY_PEPPER", error: "KEY_PEPPER inválido: configure pelo menos 32 caracteres na Vercel." };
+  return { code: "KEY_INTERNAL", error: "Falha interna ao processar a key." };
+}
+
 export async function POST(request: Request) {
   if (!authorized(request)) return Response.json({ error: "Não autorizado." }, { status: 401 });
+  if (!isAccessConfigured()) return Response.json({ error: "Sistema de keys não configurado. Verifique DATABASE_URL/POSTGRES_URL e KEY_PEPPER.", code: "ACCESS_CONFIG" }, { status: 503 });
   const contentLength = Number(request.headers.get("content-length") || "0");
   if (Number.isFinite(contentLength) && contentLength > 32_000) return Response.json({ error: "Payload muito grande." }, { status: 413 });
   if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) return Response.json({ error: "Content-Type inválido." }, { status: 415 });
@@ -170,7 +183,8 @@ export async function POST(request: Request) {
 
     return Response.json({ error: "Ação inválida." }, { status: 400 });
   } catch (error) {
-    console.error("ATLAS bot access error", error instanceof Error ? error.message : "unknown");
-    return Response.json({ error: "Falha interna ao processar a key." }, { status: 500 });
+    console.error("ATLAS bot access error", error instanceof Error ? error.stack || error.message : "unknown");
+    const failure = botAccessFailure(error);
+    return Response.json(failure, { status: 500 });
   }
 }

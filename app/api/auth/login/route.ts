@@ -18,11 +18,26 @@ function clientIdentity(request: Request) {
   return forwarded || request.headers.get("x-real-ip") || "unknown";
 }
 
+function safeAccessFailure(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error || "");
+  const lower = message.toLowerCase();
+  if (lower.includes("database_url") || lower.includes("postgres_url")) {
+    return "Banco de dados do ATLAS não está configurado na Vercel.";
+  }
+  if (lower.includes("connect") || lower.includes("fetch failed") || lower.includes("enotfound") || lower.includes("timeout")) {
+    return "O banco de dados do ATLAS não respondeu. Tente novamente em alguns segundos.";
+  }
+  if (lower.includes("permission") || lower.includes("privilege") || lower.includes("relation") || lower.includes("column")) {
+    return "O banco do ATLAS precisa concluir a migração automática de keys. Faça um redeploy e tente novamente.";
+  }
+  return "Não foi possível vincular a key agora.";
+}
+
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request) || !hasHumanishClient(request)) return NextResponse.json({ error: "Requisição recusada." }, { status: 403 });
   if (!jsonBodySizeAllowed(request, 8_000)) return NextResponse.json({ error: "Payload muito grande." }, { status: 413 });
   if (!isAccessConfigured()) {
-    return NextResponse.json({ error: "Sistema de acesso ainda não configurado." }, { status: 503 });
+    return NextResponse.json({ error: "Sistema de acesso ainda não configurado. Verifique DATABASE_URL/POSTGRES_URL e KEY_PEPPER." }, { status: 503 });
   }
   if (!isClerkConfigured()) {
     return NextResponse.json({ error: "Login Google ainda não configurado." }, { status: 503 });
@@ -40,9 +55,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Formato de key inválido." }, { status: 400 });
     }
 
-    const identityDigest = hashRateLimitIdentity(`${clientIdentity(request)}:${userId}`);
-    if (!(await registerLoginAttempt(identityDigest))) {
-      return NextResponse.json({ error: "Muitas tentativas. Aguarde 10 minutos." }, { status: 429 });
+    // Rate limit é proteção auxiliar. Se a tabela de tentativas estiver em migração,
+    // não bloqueia uma licença válida; o vínculo principal continua protegido por Clerk + key.
+    let identityDigest: string | null = null;
+    try {
+      identityDigest = hashRateLimitIdentity(`${clientIdentity(request)}:${userId}`);
+      if (!(await registerLoginAttempt(identityDigest))) {
+        return NextResponse.json({ error: "Muitas tentativas. Aguarde 10 minutos." }, { status: 429 });
+      }
+    } catch (error) {
+      console.warn("ATLAS login rate-limit unavailable", error instanceof Error ? error.message : "unknown");
     }
 
     const linked = await bindAccessKeyToClerk(accessKey, userId);
@@ -53,20 +75,34 @@ export async function POST(request: Request) {
       return NextResponse.json({ error }, { status: linked.reason === "linked" ? 409 : 401 });
     }
 
-    await Promise.all([markAccessUsed(linked.record.id), clearLoginAttempts(identityDigest)]);
+    // A licença já está vinculada neste ponto. Auditoria/limpeza não pode desfazer um vínculo válido.
+    const cleanupTasks: Promise<unknown>[] = [markAccessUsed(linked.record.id)];
+    if (identityDigest) cleanupTasks.push(clearLoginAttempts(identityDigest));
+    const cleanup = await Promise.allSettled(cleanupTasks);
+    for (const result of cleanup) {
+      if (result.status === "rejected") console.warn("ATLAS key post-link cleanup failed", result.reason instanceof Error ? result.reason.message : "unknown");
+    }
+
     const response = NextResponse.json({
       ok: true,
       username: linked.record.clientName,
       expiresAt: linked.record.expiresAt,
       durationCode: linked.record.durationCode,
+      planTier: linked.record.planTier,
+      creditsBalance: linked.record.creditsBalance,
       linkedToGoogle: true,
     });
 
-    // Mantido para compatibilidade com versões antigas. A V7.3 usa Clerk como identidade principal.
-    response.cookies.set(ACCESS_COOKIE, await createSessionToken(linked.record), accessCookieOptions);
+    // Clerk é a identidade principal. Cookie legado é somente compatibilidade e não deve
+    // transformar um vínculo bem-sucedido em erro 500.
+    try {
+      response.cookies.set(ACCESS_COOKIE, await createSessionToken(linked.record), accessCookieOptions);
+    } catch (error) {
+      console.warn("ATLAS legacy access cookie failed", error instanceof Error ? error.message : "unknown");
+    }
     return response;
   } catch (error) {
-    console.error("ATLAS Clerk/key login error", error instanceof Error ? error.message : "unknown");
-    return NextResponse.json({ error: "Não foi possível vincular a key agora." }, { status: 500 });
+    console.error("ATLAS Clerk/key login error", error instanceof Error ? error.stack || error.message : "unknown");
+    return NextResponse.json({ error: safeAccessFailure(error) }, { status: 500 });
   }
 }

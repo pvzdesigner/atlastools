@@ -22,7 +22,10 @@ export async function GET() {
     if (access) {
       const [packCreditsBalance, referralCreditsBalance] = await Promise.all([
         getCreditWalletBalance(access.discordUserId),
-        getReferralWalletBalance(access.clerkUserId),
+        getReferralWalletBalance(access.clerkUserId).catch((error) => {
+          console.warn("ATLAS referral wallet unavailable during session", error instanceof Error ? error.message : "unknown");
+          return 0;
+        }),
       ]);
       return NextResponse.json({
         active: true,

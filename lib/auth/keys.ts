@@ -11,7 +11,12 @@ function requiredSecret(name: "KEY_PEPPER" | "SESSION_SECRET") {
 }
 
 export function normalizeAccessKey(value: string) {
-  return value.trim().toUpperCase().replace(/\s+/g, "");
+  return value
+    .normalize("NFKC")
+    .trim()
+    .toUpperCase()
+    .replace(/[‐‑‒–—−]/g, "-")
+    .replace(/[\s\u200B-\u200D\uFEFF]+/g, "");
 }
 
 export function generateAccessKey() {
@@ -48,11 +53,12 @@ export function getSessionSecret() {
 }
 
 export function isAccessConfigured() {
+  const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_URL_NON_POOLING || process.env.NEON_DATABASE_URL;
+  // Clerk é a identidade principal nas versões atuais. SESSION_SECRET é usado apenas
+  // pelo cookie legado e não deve derrubar /gerarkey nem o vínculo Google + key.
   return Boolean(
-    process.env.DATABASE_URL &&
+    databaseUrl &&
       process.env.KEY_PEPPER &&
-      process.env.KEY_PEPPER.length >= 32 &&
-      process.env.SESSION_SECRET &&
-      process.env.SESSION_SECRET.length >= 32,
+      process.env.KEY_PEPPER.length >= 32,
   );
 }
