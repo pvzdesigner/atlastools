@@ -88,6 +88,54 @@ function textureKey(value?: string) {
   return (value || "").trim().replace(/^.*[\\/]/, "").replace(/\.(dds|png|jpg|jpeg|webp|bmp|tga)$/i, "").toLowerCase();
 }
 
+function textureReferenceForMesh(mesh: ParsedMesh, texture?: ParsedTexture) {
+  if (!texture) return undefined;
+  const wanted = textureKey(texture.name);
+  return (mesh.textureReferences || []).find((ref) => textureKey(ref.name) === wanted);
+}
+
+/**
+ * Return a view-only mesh that exposes the UV channel consumed by the selected
+ * shader sampler. This is intentionally non-destructive: the native ParsedMesh
+ * stays untouched and export still changes only the YTD.
+ *
+ * This fixes the important vehicle_paint3 case where the base body uses UV#1
+ * while DiffuseSampler2/sign/livery uses UV#2. The editor must show the UV of
+ * the selected texture layer, not whatever UV happened to be primary when the
+ * drawable was parsed.
+ */
+function meshForSelectedTextureUv(mesh: ParsedMesh, texture?: ParsedTexture) {
+  if (!texture) return mesh;
+  const ref = textureReferenceForMesh(mesh, texture);
+  const requestedChannel = ref?.uvChannel;
+  if (requestedChannel == null || requestedChannel === mesh.uvChannel) return mesh;
+  const nativeSet = (mesh.uvSets || []).find((set) => set.channel === requestedChannel && set.uvs.length === mesh.uvs.length);
+  if (!nativeSet) return mesh;
+  return { ...mesh, uvs: nativeSet.uvs, uvChannel: requestedChannel };
+}
+
+function isNativeLiveryTexture(texture: ParsedTexture, meshes: ParsedMesh[]) {
+  const wanted = textureKey(texture.name);
+  if (!wanted) return false;
+  const linked = meshes.filter((mesh) => [mesh.textureName, mesh.material?.textureName, ...(mesh.textureNames || []), ...(mesh.textureReferences || []).map((ref) => ref.name)].some((name) => textureKey(name) === wanted));
+  if (linked.some((mesh) => (mesh.textureReferences || []).some((ref) => textureKey(ref.name) === wanted && (ref.slot === "livery" || (ref.parameterName || "").toLowerCase() === "diffusesampler2")))) return true;
+  return linked.length > 0 && /(^|[_\-.])(sign|livery|wrap|skin|decal)([_\-.]|$)/i.test(wanted);
+}
+
+function textureBindingSummary(texture: ParsedTexture, meshes: ParsedMesh[]) {
+  const wanted = textureKey(texture.name);
+  const linked = meshes.filter((mesh) => {
+    const direct = [mesh.textureName, mesh.material?.textureName, ...(mesh.textureNames || [])].some((name) => textureKey(name) === wanted);
+    const ref = (mesh.textureReferences || []).some((entry) => textureKey(entry.name) === wanted);
+    return direct || ref;
+  });
+  if (!linked.length) return { linked: 0, livery: false, channelLabel: "" };
+  const mapped = linked.map((mesh) => meshForSelectedTextureUv(mesh, texture));
+  const channels = Array.from(new Set(mapped.map((mesh) => mesh.uvChannel).filter((value): value is number => value != null))).sort((a, b) => a - b);
+  const livery = isNativeLiveryTexture(texture, linked);
+  return { linked: linked.length, livery, channelLabel: channels.length === 1 ? `UV#${channels[0] + 1}` : channels.length > 1 ? channels.map((channel) => `UV#${channel + 1}`).join("/") : "UV auto" };
+}
+
 function isTechnicalTexture(texture?: ParsedTexture | null) {
   if (!texture) return false;
   const key = textureKey(texture.name);
@@ -106,6 +154,7 @@ function textureEditabilityScore(texture: ParsedTexture, meshes: ParsedMesh[]) {
   if (/(normal|_n$|bump|spec|rough|metal|mask|ao|height)/i.test(key)) score -= 80;
   const linked = allMatchingUvMeshes(meshes, texture);
   if (linked.length) score += 80 + Math.min(120, linked.reduce((sum, mesh) => sum + Math.floor(mesh.indices.length / 3), 0) / 500);
+  if (isNativeLiveryTexture(texture, meshes)) score += 360;
   return score;
 }
 
@@ -150,7 +199,7 @@ function matchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
     const refs = (mesh.textureReferences || []).some((ref) => textureKey(ref.name) === wanted);
     const names = (mesh.textureNames || []).some((name) => textureKey(name) === wanted);
     return direct || refs || names;
-  });
+  }).map((mesh) => meshForSelectedTextureUv(mesh, texture));
   if (!candidates.length) return [] as ParsedMesh[];
   const channelScores = new Map<number, number>();
   for (const mesh of candidates) {
@@ -593,8 +642,16 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     return browserUvMeshes.length && textures.length === 1 ? browserUvMeshes : [];
   }, [uvSourceMeshes, selectedTexture, browserUvMeshes, textures.length]);
   const uvChannelSummary = selectedUvMeshes[0]?.uvChannel != null ? `UV#${(selectedUvMeshes[0].uvChannel || 0) + 1}` : "UV automático";
+  const selectedUvOverrides = useMemo(() => {
+    const output: Record<string, Float32Array> = {};
+    for (const mesh of selectedUvMeshes) output[mesh.id] = mesh.uvs;
+    return output;
+  }, [selectedUvMeshes]);
+  const selectedUvMeshIds = useMemo(() => new Set(selectedUvMeshes.map((mesh) => mesh.id)), [selectedUvMeshes]);
+  const selectedIsLivery = useMemo(() => Boolean(selectedTexture && isNativeLiveryTexture(selectedTexture, allNativeMeshes)), [selectedTexture, allNativeMeshes]);
   const sourceYtd = useMemo(() => selectedTexture ? sourceEntryForTexture(entries, selectedTexture) : undefined, [entries, selectedTexture]);
   const effectiveMode: Exclude<PreviewMode, "auto"> = previewMode === "auto" ? (assets.some((asset) => asset.kind === "yft") ? "vehicle" : "clothing") : previewMode;
+  const previewTextureDomain = effectiveMode === "vehicle" && selectedIsLivery ? "livery" : effectiveMode;
   const changedCount = Object.keys(replacements).length;
   const canExportSelected = Boolean(selectedReplacement) && !selectedTechnical;
 
@@ -632,10 +689,11 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
       void saveWorkspaceFiles("texture-replacer-source", files).catch(() => undefined); void saveUploadedFiles(files, "texture-editor").catch(() => undefined);
       const nativeMeshes = parsed.assets.filter((asset) => asset.kind === "yft" || asset.kind === "ydd").flatMap((asset) => asset.drawables.flatMap((drawable) => drawable.meshes));
       const rankedTextures = ytdAssets.flatMap((asset) => asset.textures).sort((a, b) => textureEditabilityScore(b, nativeMeshes) - textureEditabilityScore(a, nativeMeshes));
-      const firstTexture = rankedTextures[0] || ytdAssets[0].textures[0]; setSelectedTextureId(textureId(firstTexture));
+      const nativeLiveries = rankedTextures.filter((texture) => isNativeLiveryTexture(texture, nativeMeshes));
+      const firstTexture = nativeLiveries[0] || rankedTextures[0] || ytdAssets[0].textures[0]; setSelectedTextureId(textureId(firstTexture));
       if (isTechnicalTexture(firstTexture)) setStageMode("uv");
       const modelCount = parsed.assets.filter((asset) => asset.kind === "yft" || asset.kind === "ydd").length + (nextBrowserModel ? 1 : 0);
-      setNotice(`${ytdAssets.length} YTD(s), ${texturesCount(ytdAssets)} textura(s) e ${modelCount} modelo(s) carregados.${nextBrowserModel ? " OBJ aceito com UV real." : ""}`);
+      setNotice(`${ytdAssets.length} YTD(s), ${texturesCount(ytdAssets)} textura(s) e ${modelCount} modelo(s) carregados.${nativeLiveries.length ? ` ${nativeLiveries.length} livery(s) nativa(s) detectada(s); ${firstTexture.name} selecionada.` : ""}${nextBrowserModel ? " OBJ aceito com UV real." : ""}`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "Falha ao carregar os arquivos."); }
     finally { setLoading(false); }
   };
@@ -785,7 +843,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     void loadSources(combined);
   };
 
-  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureName={selectedTexture?.name} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={effectiveMode} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.02} showroom/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
+  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureName={selectedTexture?.name} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={previewTextureDomain} uvOverrides={effectiveMode === "vehicle" ? selectedUvOverrides : undefined} liveTextureCanvas={selectedCanvas} liveTextureName={selectedTexture?.name} liveTextureMeshIds={selectedUvMeshIds} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.02} showroom/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
 
   return <ToolShell title="TEXTURE STUDIO" badge="LIVE" onBack={onBack} status="YTD / UV / 3D">
     <input ref={sourceInputRef} hidden type="file" multiple accept=".zip,.oiv,.rpf,.yft,.ydd,.ytd,.ydr,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp,.meta,.xml" onChange={(event: React.ChangeEvent<HTMLInputElement>) => { const files = Array.from(event.target.files || []); if (files.length) void loadSources(files); event.currentTarget.value = ""; }}/>
@@ -807,7 +865,8 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
           <header><span>TEXTURAS DO YTD</span><b>{textures.length}</b></header>
           <div className="atlas-texture-slot-list">{textures.map((texture) => {
             const key = textureId(texture); const replacement = replacements[key]; const active = selectedTexture ? key === textureId(selectedTexture) : false;
-            return <button key={key} className={active ? "active" : ""} onClick={() => selectTexture(texture)}><TextureThumb texture={texture} replacement={replacement} transform={textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM}/><span><strong>{texture.name}</strong><small>{texture.width}×{texture.height} · {texture.formatName}</small>{isTechnicalTexture(texture) && <em className="technical">TÉCNICO</em>}{replacement && <em>ALTERADA</em>}</span><Eye size={14}/></button>;
+            const binding = textureBindingSummary(texture, allNativeMeshes);
+            return <button key={key} className={active ? "active" : ""} onClick={() => selectTexture(texture)}><TextureThumb texture={texture} replacement={replacement} transform={textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM}/><span><strong>{texture.name}</strong><small>{texture.width}×{texture.height} · {texture.formatName}{binding.linked ? ` · ${binding.channelLabel} · ${binding.linked} mesh(es)` : ""}</small>{binding.livery && <em className="livery">LIVERY</em>}{isTechnicalTexture(texture) && <em className="technical">TÉCNICO</em>}{replacement && <em>ALTERADA</em>}</span><Eye size={14}/></button>;
           })}</div>
           <footer><button onClick={() => setShowOriginal((value) => !value)}>{showOriginal ? <Eye size={14}/> : <EyeOff size={14}/>} Comparar original</button><span>{changedCount} alteração(ões)</span></footer>
         </aside>
@@ -815,11 +874,11 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
         <main className="atlas-texture-canvas-panel">
           <div className="atlas-texture-canvas-head atlas-texture-canvas-head-v2">
             <span><ScanLine size={14}/> {selectedTexture?.name}</span>
-            <div className="atlas-uv-space-tabs atlas-uv-space-readonly"><button className="active"><ScanLine size={12}/> UV REAL · WIREFRAME</button></div>
+            <div className="atlas-uv-space-tabs atlas-uv-space-readonly"><button className="active"><ScanLine size={12}/> UV REAL · SLOT/SHADER</button></div>
             <small>{`${selectedUvMeshes.length} mesh(es) · ${uvChannelSummary}`}</small>
           </div>
           <TextureUvStage texture={selectedTexture} replacement={selectedReplacement} meshes={selectedUvMeshes} technical={selectedTechnical} mode={stageMode} zoom={zoom} showOriginal={showOriginal} transform={selectedTransform} onTransformChange={(next) => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: next })); setValidated(false); }}/>
-          <div className="atlas-texture-canvas-foot"><span>{`${uvChannelSummary} · UV real do material/slot selecionado com wireframe completo.`}</span><b>{notice}</b></div>
+          <div className="atlas-texture-canvas-foot"><span>{`${uvChannelSummary} · UV nativa da camada selecionada; sem projeção artificial.`}</span><b>{notice}</b></div>
         </main>
 
         <aside className="atlas-texture-right">
@@ -830,6 +889,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
           <section className="atlas-texture-selected">
             <span>SLOT SELECIONADO</span><strong>{selectedTexture?.name}</strong>
             <small>{selectedTexture ? `${selectedTexture.width}×${selectedTexture.height}${selectedWorkingSize?.upscaled ? ` → ${selectedWorkingSize.width}×${selectedWorkingSize.height}` : ""} · ${selectedTexture.formatName} · ${selectedTexture.mipLevels} mip(s)` : "—"}</small>
+            {selectedIsLivery && <div className="atlas-texture-native-livery"><b>LIVERY NATIVA · {uvChannelSummary}</b><span>O ATLAS está usando o canal UV ligado a esta camada pelo shader. Nada de sheet em seis vistas ou UV inventada.</span></div>}
             {selectedTechnical && <div className="atlas-texture-tech-warning"><b>SLOT TÉCNICO</b><span>Texturas mínimas como blank/dummy não são áreas de livery. O ATLAS bloqueia a substituição para evitar YTD quebrado.</span></div>}
             <button disabled={selectedTechnical} onClick={() => replacementInputRef.current?.click()}><UploadCloud size={15}/>{selectedTechnical ? "Escolha outro slot" : selectedReplacement ? "Trocar esta textura" : "Colocar textura"}</button>
             <button className="secondary" onClick={downloadCurrentUvMap}><Download size={15}/>Baixar UVMap</button>
