@@ -15,11 +15,6 @@ export async function AtlasApp({ initialTool = null, initialClothingModule = "ca
   }
 
   const clerkConfigured = isClerkConfigured();
-  const accessConfigured = isAccessConfigured();
-
-  // Clerk e o sistema de licenças são dependências separadas.
-  // A landing não deve desativar o login Google só porque DATABASE_URL/KEY_PEPPER/SESSION_SECRET
-  // ainda não foram configurados. Primeiro autenticamos no Clerk; depois validamos o acesso ATLAS.
   if (!clerkConfigured) {
     return <AccessGate unavailable clerkConfigured={false} clerkSignedIn={false} unavailableReason="clerk" />;
   }
@@ -34,15 +29,34 @@ export async function AtlasApp({ initialTool = null, initialClothingModule = "ca
 
   if (!userId) return <AccessGate clerkConfigured clerkSignedIn={false} />;
 
+  // Login Google e abertura do workspace são independentes do backend de créditos.
+  // Todas as ferramentas podem ser abertas/testadas no FREE; o backend continua
+  // obrigatório para saldo, vínculo de key e exportações cobradas.
+  const profile = await currentUser().catch(() => null);
+  const displayName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ") || profile?.username || "Usuário ATLAS";
+  const freeWorkspaceUser = {
+    username: displayName,
+    keyHint: "FREE",
+    durationLabel: "Conta FREE",
+    planTier: "free",
+    planLabel: "ATLAS FREE",
+    creditsBalance: 0,
+    planCreditsBalance: 0,
+    packCreditsBalance: 0,
+    referralCreditsBalance: 0,
+    creditsGranted: 0,
+    expiresAt: null,
+  } as const;
+
+  const accessConfigured = isAccessConfigured();
   if (!accessConfigured) {
-    return <AccessGate unavailable clerkConfigured clerkSignedIn unavailableReason="access-config" />;
+    console.warn("ATLAS access backend not configured; opening authenticated FREE workspace with exports locked by server-side credit checks.");
+    return <AtlasWorkspace initialTool={initialTool} initialClothingModule={initialClothingModule} clerkEnabled accessUser={freeWorkspaceUser} />;
   }
 
   try {
     let access = await getActiveAccessByClerkUserId(userId);
     if (!access) {
-      const profile = await currentUser().catch(() => null);
-      const displayName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ") || profile?.username || "Usuário ATLAS";
       const referralCode = (await cookies()).get("atlas_ref")?.value || null;
       access = await ensureFreeAccessForClerkUser(userId, displayName, referralCode);
     }
@@ -66,7 +80,10 @@ export async function AtlasApp({ initialTool = null, initialClothingModule = "ca
       expiresAt: access.expiresAt,
     }} />;
   } catch (error) {
-    console.error("ATLAS access check error", error);
-    return <AccessGate unavailable clerkConfigured clerkSignedIn unavailableReason="access-runtime" />;
+    // Falha temporária do banco/licenças não pode prender um usuário já autenticado
+    // na landing. O fallback FREE libera somente o workspace; endpoints de exportação
+    // continuam validando saldo/acesso no servidor e não ganham bypass.
+    console.error("ATLAS access backend error; using FREE workspace fallback", error);
+    return <AtlasWorkspace initialTool={initialTool} initialClothingModule={initialClothingModule} clerkEnabled accessUser={freeWorkspaceUser} />;
   }
 }

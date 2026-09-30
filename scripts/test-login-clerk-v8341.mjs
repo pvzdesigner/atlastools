@@ -8,7 +8,7 @@ const checks = [
   [app.includes('if (!clerkConfigured)'), "Clerk ausente é tratado separadamente"],
   [app.includes('if (!userId) return <AccessGate clerkConfigured clerkSignedIn={false} />'), "Visitante com Clerk configurado recebe login ativo"],
   [app.includes('if (!accessConfigured)'), "Configuração de licença só é checada após autenticação"],
-  [app.includes('clerkSignedIn unavailableReason="access-config"'), "Usuário autenticado não perde estado quando licença não está configurada"],
+  [app.includes('accessUser={freeWorkspaceUser}'), "Usuário autenticado entra no workspace FREE quando licença/backend não está configurado"],
   [gate.includes('<ClerkGoogleSignIn enabled={clerkConfigured}'), "Botão Google não depende do banco/licença"],
   [!gate.includes('enabled={clerkConfigured && !unavailable}'), "Flag unavailable não desativa mais o Clerk"],
   [signIn.includes('const clerkConfigured = isClerkConfigured()'), "Rota /sign-in valida configuração do Clerk"],

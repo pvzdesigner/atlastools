@@ -148,7 +148,7 @@ export function AccountLicenseMenu({ user, onUnlink }: { user: HubUser; onUnlink
   };
 
   return <details className="v74-license-menu"><summary><ShieldCheck size={13}/><span>{isFree ? "CONTA FREE" : "LICENÇA"}</span></summary><div>
-    <header><strong>{user.planLabel}</strong><small>{isFree ? "25 créditos iniciais · sem plano" : `Key •••••-${user.keyHint}`}</small></header>
+    <header><strong>{user.planLabel}</strong><small>{isFree ? `${Math.max(0, user.creditsBalance)} cr disponíveis · sem plano` : `Key •••••-${user.keyHint}`}</small></header>
     <p>{isFree ? "No FREE, você pode abrir e testar todas as ferramentas. Vincule uma key de plano ou uma key somente de créditos quando quiser aumentar o saldo para exportações." : "Sua conta Google continua conectada. Você pode trocar esta key sem perder sua conta FREE."}</p>
     <label className="v810-key-link"><span><KeyRound size={12}/> Vincular key / adicionar créditos</span><input value={keyValue} onChange={(event) => setKeyValue(event.target.value.toUpperCase())} placeholder="ATL-XXXXX-XXXXX-XXXXX-XXXXX" maxLength={27}/><button onClick={() => void linkKey()} disabled={linking || keyValue.trim().length < 20}>{linking ? "Vinculando…" : "Vincular"}</button>{keyMessage && <small>{keyMessage}</small>}</label>
     {!isFree && <><button className={confirming ? "danger" : ""} onClick={run} disabled={busy}>{busy ? "Saindo…" : confirming ? "Confirmar saída da key" : "Sair da licença / voltar ao FREE"}</button>{confirming && <button className="ghost" onClick={() => setConfirming(false)} disabled={busy}>Cancelar</button>}</>}
