@@ -15,7 +15,7 @@ const checks = [
   ["preview força a camada selecionada no carro", editor.includes("liveTextureName={selectedTexture?.name}") && editor.includes("liveTextureMeshIds={selectedUvMeshIds}")],
   ["livery nativa é priorizada automaticamente", editor.includes("nativeLiveries[0] || rankedTextures[0]")],
   ["editor ativo não usa projeção artificial de seis vistas", !editor.includes("buildSixViewProjection")],
-  ["export FiveM Safe preserva YFT/YDD", editor.includes("YFT/YDD: preservados byte-a-byte") && !editor.includes("patchDrawableUvs(")],
+  ["export preserva drawables quando possível e limita patch ao canal de livery", editor.includes("patchDrawableUvs(entry.bytes, patches)") && editor.includes("else if (patchedDrawables.has(key))")],
   ["hub voltou a apresentar Texture Studio", /id: "textureeditor", title: "Texture Studio"/.test(hub)],
 ];
 

@@ -4,12 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, Eye, EyeOff, FileImage, Layers3, LoaderCircle, Maximize2, Minimize2, Move, RefreshCcw, RotateCcw, ScanLine, UploadCloud } from "lucide-react";
 import { collectResourceEntries, baseName, extOf, type ResourceEntry } from "@/lib/resource/files";
 import { parseRageFile, parseUploads, readableBytes } from "@/lib/rage/client";
-import { rebuildYtd } from "@/lib/rage/resource-rebuild";
+import { rebuildYtd, patchDrawableUvs, type DrawableUvPatch } from "@/lib/rage/resource-rebuild";
 import { decodeTexture } from "@/lib/rage/texture";
 import type { ParsedAsset, ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { decodeTextureReplacement } from "@/lib/ped-studio/replacement";
 import { downloadBlobWithCredits } from "@/lib/credits/client";
 import { choosePrimaryVehicleYft } from "@/lib/vehicle/primary-resource";
+import { detectUvChannelCopyPlan, type UvChannelCopyPlan } from "@/lib/texture/uv-organizer";
 import { analyzeVehicleMeshes, normalizeVehicleWheels } from "@/lib/vehicle/classifier";
 import { disposeModel, loadBrowserModel, type BrowserLoadedModel } from "@/lib/browser-model";
 import { saveUploadedFiles } from "@/lib/browser/upload-library";
@@ -88,16 +89,32 @@ function textureKey(value?: string) {
   return (value || "").trim().replace(/^.*[\\/]/, "").replace(/\.(dds|png|jpg|jpeg|webp|bmp|tga)$/i, "").toLowerCase();
 }
 
-function textureReferenceForMesh(mesh: ParsedMesh, texture?: ParsedTexture) {
-  if (!texture) return undefined;
+function isLiveryReference(ref: NonNullable<ParsedMesh["textureReferences"]>[number]) {
+  return ref.slot === "livery" || (ref.parameterName || "").toLowerCase() === "diffusesampler2";
+}
+
+function matchingTextureReferences(mesh: ParsedMesh, texture?: ParsedTexture) {
+  if (!texture) return [] as NonNullable<ParsedMesh["textureReferences"]>;
   const wanted = textureKey(texture.name);
-  return (mesh.textureReferences || []).find((ref) => textureKey(ref.name) === wanted);
+  return (mesh.textureReferences || []).filter((ref) => textureKey(ref.name) === wanted);
+}
+
+function textureReferenceForMesh(mesh: ParsedMesh, texture?: ParsedTexture) {
+  const matches = matchingTextureReferences(mesh, texture);
+  // `blank`/dummy textures are often reused by several shader parameters.
+  // DiffuseSampler2 is the authoritative vehicle-livery binding, so it wins.
+  return matches.find(isLiveryReference) || matches.find((ref) => ref.slot === "diffuse") || matches[0];
+}
+
+function meshHasExactLiveryBinding(mesh: ParsedMesh, texture?: ParsedTexture) {
+  return matchingTextureReferences(mesh, texture).some(isLiveryReference);
 }
 
 /**
  * Return a view-only mesh that exposes the UV channel consumed by the selected
- * shader sampler. This is intentionally non-destructive: the native ParsedMesh
- * stays untouched and export still changes only the YTD.
+ * shader sampler. The native ParsedMesh remains untouched while editing. Export
+ * only patches a drawable UV channel when the UV Bridge has been explicitly
+ * proven safe for a native livery placeholder.
  *
  * This fixes the important vehicle_paint3 case where the base body uses UV#1
  * while DiffuseSampler2/sign/livery uses UV#2. The editor must show the UV of
@@ -145,11 +162,31 @@ function isTechnicalTexture(texture?: ParsedTexture | null) {
   return tiny && placeholderName;
 }
 
+/**
+ * GTA/FiveM vehicle shaders frequently ship DiffuseSampler2/livery as a tiny
+ * 4x4 `blank` texture until a real livery is supplied. The filename and size
+ * look "technical", but the shader binding is authoritative: if the texture is
+ * consumed by the native livery sampler and has real linked geometry/UVs, it is
+ * an editable livery canvas, not a slot that should be blocked.
+ */
+function isEditableNativeLiveryPlaceholder(texture: ParsedTexture | null | undefined, meshes: ParsedMesh[]) {
+  return Boolean(texture && isTechnicalTexture(texture) && isNativeLiveryTexture(texture, meshes) && allMatchingUvMeshes(meshes, texture).length > 0);
+}
+
+function isBlockedTechnicalTexture(texture: ParsedTexture | null | undefined, meshes: ParsedMesh[]) {
+  return isTechnicalTexture(texture) && !isEditableNativeLiveryPlaceholder(texture, meshes);
+}
+
+function exportTextureDimensions(texture: ParsedTexture, replacement: Replacement, meshes: ParsedMesh[]) {
+  if (!isEditableNativeLiveryPlaceholder(texture, meshes)) return { width: texture.width, height: texture.height, upscaled: false };
+  return workingTextureDimensions(texture, replacement, 4096);
+}
+
 function textureEditabilityScore(texture: ParsedTexture, meshes: ParsedMesh[]) {
   const key = textureKey(texture.name);
   const area = Math.max(1, Number(texture.width || 1) * Number(texture.height || 1));
   let score = Math.log2(area) * 4;
-  if (isTechnicalTexture(texture)) score -= 10000;
+  if (isBlockedTechnicalTexture(texture, meshes)) score -= 10000;
   if (/(sign|livery|decal|body|paint|diffuse|albedo|color)/i.test(key)) score += 120;
   if (/(normal|_n$|bump|spec|rough|metal|mask|ao|height)/i.test(key)) score -= 80;
   const linked = allMatchingUvMeshes(meshes, texture);
@@ -183,7 +220,10 @@ function allMatchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
   if (!texture) return [] as ParsedMesh[];
   const wanted = textureKey(texture.name);
   if (!wanted) return [] as ParsedMesh[];
-  return meshes.filter((mesh) => {
+  const livery = isNativeLiveryTexture(texture, meshes);
+  const exactLivery = livery ? meshes.filter((mesh) => meshHasExactLiveryBinding(mesh, texture)) : [];
+  const pool = exactLivery.length ? exactLivery : meshes;
+  return pool.filter((mesh) => {
     const names = [mesh.textureName, mesh.material?.textureName, ...(mesh.textureNames || []), ...(mesh.textureReferences || []).map((ref) => ref.name)];
     return names.some((name) => textureKey(name) === wanted);
   }).filter((mesh) => !mesh.previewOnly && !mesh.source?.synthetic);
@@ -193,8 +233,11 @@ function matchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
   if (!texture) return [] as ParsedMesh[];
   const wanted = textureKey(texture.name);
   if (!wanted) return [] as ParsedMesh[];
+  const livery = isNativeLiveryTexture(texture, meshes);
+  const hasExactLivery = livery && meshes.some((mesh) => meshHasExactLiveryBinding(mesh, texture));
   const candidates = meshes.filter((mesh) => {
     if (mesh.previewOnly || mesh.source?.synthetic || physicsChildInfo(mesh)) return false;
+    if (hasExactLivery && !meshHasExactLiveryBinding(mesh, texture)) return false;
     const direct = [mesh.textureName, mesh.material?.textureName].some((name) => textureKey(name) === wanted);
     const refs = (mesh.textureReferences || []).some((ref) => textureKey(ref.name) === wanted);
     const names = (mesh.textureNames || []).some((name) => textureKey(name) === wanted);
@@ -205,7 +248,7 @@ function matchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
   for (const mesh of candidates) {
     const channel = Number.isFinite(Number(mesh.uvChannel)) ? Number(mesh.uvChannel) : 0;
     const refs = (mesh.textureReferences || []).filter((ref) => textureKey(ref.name) === wanted);
-    const liveryBonus = refs.some((ref) => ref.slot === "livery") ? 250000 : refs.some((ref) => ref.slot === "diffuse") ? 120000 : 0;
+    const liveryBonus = refs.some((ref) => isLiveryReference(ref)) ? 250000 : refs.some((ref) => ref.slot === "diffuse") ? 120000 : 0;
     const directBonus = [mesh.textureName, mesh.material?.textureName].some((name) => textureKey(name) === wanted) ? 80000 : 0;
     channelScores.set(channel, (channelScores.get(channel) || 0) + liveryBonus + directBonus + Math.floor(mesh.indices.length / 3));
   }
@@ -220,6 +263,41 @@ function matchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
     seen.add(key);
     return true;
   });
+}
+
+type LiveryUvBridge = { plan: UvChannelCopyPlan; previewMeshes: ParsedMesh[] };
+
+function buildLiveryUvBridge(texture: ParsedTexture | undefined, meshes: ParsedMesh[]): LiveryUvBridge | null {
+  if (!texture || !isEditableNativeLiveryPlaceholder(texture, meshes)) return null;
+  const linked = matchingUvMeshes(meshes, texture);
+  const plan = detectUvChannelCopyPlan(linked);
+  // Same operation normally done in ZModeler/Blender for these placeholder liveries:
+  // copy the clean base UV#1 into the shader's livery UV#2. No projection/packing.
+  if (!plan || plan.targetChannel <= 0 || plan.sourceChannel !== 0 || plan.coverage < 0.85) return null;
+  const previewMeshes = linked.map((mesh) => {
+    const sourceSet = (mesh.uvSets || []).find((set) => set.channel === plan.sourceChannel && set.uvs.length === mesh.uvs.length);
+    return sourceSet ? { ...mesh, uvs: sourceSet.uvs, uvChannel: plan.targetChannel } : mesh;
+  });
+  return { plan, previewMeshes };
+}
+
+function buildLiveryUvBridgePatches(texture: ParsedTexture, meshes: ParsedMesh[]) {
+  const bridge = buildLiveryUvBridge(texture, meshes);
+  const byFile = new Map<string, DrawableUvPatch[]>();
+  if (!bridge) return { bridge: null as LiveryUvBridge | null, byFile };
+  for (const mesh of allMatchingUvMeshes(meshes, texture)) {
+    if (!meshHasExactLiveryBinding(mesh, texture) || !mesh.source?.fileName || mesh.source.synthetic) continue;
+    const ref = textureReferenceForMesh(mesh, texture);
+    const targetChannel = ref?.uvChannel ?? mesh.uvChannel;
+    if (targetChannel !== bridge.plan.targetChannel) continue;
+    const sourceSet = (mesh.uvSets || []).find((set) => set.channel === bridge.plan.sourceChannel && set.uvs.length === mesh.uvs.length);
+    if (!sourceSet) continue;
+    const key = baseName(mesh.source.fileName).toLowerCase();
+    const list = byFile.get(key) || [];
+    list.push({ meshId: mesh.id, source: mesh.source, uvs: new Float32Array(sourceSet.uvs), channel: bridge.plan.targetChannel });
+    byFile.set(key, list);
+  }
+  return { bridge, byFile };
 }
 
 function canvasFromRgba(rgba: ArrayLike<number>, width: number, height: number) {
@@ -339,7 +417,7 @@ function uvEdgeKey(a: [number, number], b: [number, number]) {
   return aa < bb ? `${aa}|${bb}` : `${bb}|${aa}`;
 }
 
-function drawUvBoundary(ctx: CanvasRenderingContext2D, triangles: Array<[[number, number], [number, number], [number, number]]>, width: number, height: number) {
+function drawUvBoundary(ctx: CanvasRenderingContext2D, triangles: Array<[[number, number], [number, number], [number, number]]>, width: number, height: number, flipV = true) {
   const edges = new Map<string, { a: [number, number]; b: [number, number]; count: number }>();
   const add = (a: [number, number], b: [number, number]) => {
     const key = uvEdgeKey(a, b); const current = edges.get(key);
@@ -351,13 +429,13 @@ function drawUvBoundary(ctx: CanvasRenderingContext2D, triangles: Array<[[number
   ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.beginPath();
   for (const edge of edges.values()) {
     if (edge.count !== 1) continue;
-    ctx.moveTo(edge.a[0] * width, (1 - edge.a[1]) * height);
-    ctx.lineTo(edge.b[0] * width, (1 - edge.b[1]) * height);
+    ctx.moveTo(edge.a[0] * width, (flipV ? 1 - edge.a[1] : edge.a[1]) * height);
+    ctx.lineTo(edge.b[0] * width, (flipV ? 1 - edge.b[1] : edge.b[1]) * height);
   }
   ctx.stroke();
 }
 
-function drawParsedUv(ctx: CanvasRenderingContext2D, meshes: ParsedMesh[], width: number, height: number) {
+function drawParsedUv(ctx: CanvasRenderingContext2D, meshes: ParsedMesh[], width: number, height: number, flipV = true) {
   const triangles: Array<[[number, number], [number, number], [number, number]]> = [];
   for (const mesh of meshes) {
     const uv = mesh.uvs; const indices = mesh.indices;
@@ -392,12 +470,12 @@ function drawParsedUv(ctx: CanvasRenderingContext2D, meshes: ParsedMesh[], width
   ctx.lineCap = "round";
   ctx.beginPath();
   for (const edge of wireEdges.values()) {
-    ctx.moveTo(edge.a[0] * width, (1 - edge.a[1]) * height);
-    ctx.lineTo(edge.b[0] * width, (1 - edge.b[1]) * height);
+    ctx.moveTo(edge.a[0] * width, (flipV ? 1 - edge.a[1] : edge.a[1]) * height);
+    ctx.lineTo(edge.b[0] * width, (flipV ? 1 - edge.b[1] : edge.b[1]) * height);
   }
   ctx.stroke();
   ctx.restore();
-  drawUvBoundary(ctx, triangles, width, height);
+  drawUvBoundary(ctx, triangles, width, height, flipV);
 }
 
 function browserMaterialNames(node: any): string[] {
@@ -492,8 +570,8 @@ function stageSize(texture: ParsedTexture, replacement: Replacement | undefined,
   };
 }
 
-function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal, transform, onTransformChange, technical = false }: {
-  texture?: ParsedTexture; replacement?: Replacement; meshes: ParsedMesh[]; mode: StageMode; zoom: number; showOriginal: boolean; transform: TextureTransform; onTransformChange: (next: TextureTransform) => void; technical?: boolean;
+function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal, transform, onTransformChange, technical = false, uvFlipV = true }: {
+  texture?: ParsedTexture; replacement?: Replacement; meshes: ParsedMesh[]; mode: StageMode; zoom: number; showOriginal: boolean; transform: TextureTransform; onTransformChange: (next: TextureTransform) => void; technical?: boolean; uvFlipV?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const uvOverlayRef = useRef<HTMLCanvasElement | null>(null);
@@ -525,9 +603,9 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
 
     const overlay = document.createElement("canvas"); overlay.width = size.width; overlay.height = size.height;
     const ctx = overlay.getContext("2d"); if (!ctx) { uvOverlayRef.current = null; return; }
-    drawParsedUv(ctx, uvMeshes, size.width, size.height);
+    drawParsedUv(ctx, uvMeshes, size.width, size.height, uvFlipV);
     uvOverlayRef.current = overlay;
-  }, [texture, replacement, uvMeshes, technical, mode]);
+  }, [texture, replacement, uvMeshes, technical, mode, uvFlipV]);
 
   useEffect(() => {
     const draw = (next: TextureTransform) => {
@@ -571,7 +649,7 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
     };
     drawStageRef.current = draw;
     draw(liveTransformRef.current);
-  }, [texture, replacement, mode, showOriginal, uvMeshes]);
+  }, [texture, replacement, mode, showOriginal, uvMeshes, uvFlipV]);
 
   const pointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (!replacement || mode === "uv") return;
@@ -629,19 +707,21 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   const selectedKey = selectedTexture ? textureId(selectedTexture) : "";
   const selectedReplacement = selectedTexture ? replacements[selectedKey] : undefined;
   const selectedTransform = selectedKey ? textureTransforms[selectedKey] || DEFAULT_TEXTURE_TRANSFORM : DEFAULT_TEXTURE_TRANSFORM;
-  const selectedWorkingSize = selectedTexture ? { width: selectedTexture.width, height: selectedTexture.height, upscaled: false } : null;
-  const selectedTechnical = isTechnicalTexture(selectedTexture);
   const selectedCanvas = selectedTexture ? previewCanvases[selectedTexture.name.toLowerCase()] || null : null;
   const previewMeshes = useMemo(() => meshesForPreview(assets, entries, previewMode), [assets, entries, previewMode]);
   const allNativeMeshes = useMemo(() => assets.filter((asset) => asset.kind === "yft" || asset.kind === "ydd").flatMap((asset) => asset.drawables.flatMap((drawable) => drawable.meshes)), [assets]);
   const browserUvMeshes = useMemo(() => browserModelToParsedMeshes(browserModel), [browserModel]);
   const uvSourceMeshes = browserUvMeshes.length ? browserUvMeshes : allNativeMeshes;
-  const selectedUvMeshes = useMemo(() => {
+  const nativeSelectedUvMeshes = useMemo(() => {
     const matched = matchingUvMeshes(uvSourceMeshes, selectedTexture);
     if (matched.length) return matched;
     return browserUvMeshes.length && textures.length === 1 ? browserUvMeshes : [];
   }, [uvSourceMeshes, selectedTexture, browserUvMeshes, textures.length]);
-  const uvChannelSummary = selectedUvMeshes[0]?.uvChannel != null ? `UV#${(selectedUvMeshes[0].uvChannel || 0) + 1}` : "UV automático";
+  const selectedUvBridge = useMemo(() => browserUvMeshes.length ? null : buildLiveryUvBridge(selectedTexture, allNativeMeshes), [selectedTexture, allNativeMeshes, browserUvMeshes.length]);
+  const selectedUvMeshes = selectedUvBridge?.previewMeshes || nativeSelectedUvMeshes;
+  const uvChannelSummary = selectedUvBridge
+    ? `UV#${selectedUvBridge.plan.targetChannel + 1} ← UV#${selectedUvBridge.plan.sourceChannel + 1}`
+    : selectedUvMeshes[0]?.uvChannel != null ? `UV#${(selectedUvMeshes[0].uvChannel || 0) + 1}` : "UV automático";
   const selectedUvOverrides = useMemo(() => {
     const output: Record<string, Float32Array> = {};
     for (const mesh of selectedUvMeshes) output[mesh.id] = mesh.uvs;
@@ -649,9 +729,14 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   }, [selectedUvMeshes]);
   const selectedUvMeshIds = useMemo(() => new Set(selectedUvMeshes.map((mesh) => mesh.id)), [selectedUvMeshes]);
   const selectedIsLivery = useMemo(() => Boolean(selectedTexture && isNativeLiveryTexture(selectedTexture, allNativeMeshes)), [selectedTexture, allNativeMeshes]);
+  const selectedTechnical = useMemo(() => isBlockedTechnicalTexture(selectedTexture, allNativeMeshes), [selectedTexture, allNativeMeshes]);
+  const selectedWorkingSize = useMemo(() => selectedTexture ? (selectedReplacement ? exportTextureDimensions(selectedTexture, selectedReplacement, allNativeMeshes) : { width: selectedTexture.width, height: selectedTexture.height, upscaled: false }) : null, [selectedTexture, selectedReplacement, allNativeMeshes]);
   const sourceYtd = useMemo(() => selectedTexture ? sourceEntryForTexture(entries, selectedTexture) : undefined, [entries, selectedTexture]);
   const effectiveMode: Exclude<PreviewMode, "auto"> = previewMode === "auto" ? (assets.some((asset) => asset.kind === "yft") ? "vehicle" : "clothing") : previewMode;
   const previewTextureDomain = effectiveMode === "vehicle" && selectedIsLivery ? "livery" : effectiveMode;
+  // GTA V/RAGE uses the DirectX texture convention for vehicle liveries: Canvas Y = V.
+  // Legacy 1-V drawing looked correct in the browser but exported vertically displaced art.
+  const selectedUvFlipV = !(effectiveMode === "vehicle" && selectedIsLivery);
   const changedCount = Object.keys(replacements).length;
   const canExportSelected = Boolean(selectedReplacement) && !selectedTechnical;
 
@@ -691,24 +776,24 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
       const rankedTextures = ytdAssets.flatMap((asset) => asset.textures).sort((a, b) => textureEditabilityScore(b, nativeMeshes) - textureEditabilityScore(a, nativeMeshes));
       const nativeLiveries = rankedTextures.filter((texture) => isNativeLiveryTexture(texture, nativeMeshes));
       const firstTexture = nativeLiveries[0] || rankedTextures[0] || ytdAssets[0].textures[0]; setSelectedTextureId(textureId(firstTexture));
-      if (isTechnicalTexture(firstTexture)) setStageMode("uv");
+      if (isBlockedTechnicalTexture(firstTexture, nativeMeshes)) setStageMode("uv");
       const modelCount = parsed.assets.filter((asset) => asset.kind === "yft" || asset.kind === "ydd").length + (nextBrowserModel ? 1 : 0);
       setNotice(`${ytdAssets.length} YTD(s), ${texturesCount(ytdAssets)} textura(s) e ${modelCount} modelo(s) carregados.${nativeLiveries.length ? ` ${nativeLiveries.length} livery(s) nativa(s) detectada(s); ${firstTexture.name} selecionada.` : ""}${nextBrowserModel ? " OBJ aceito com UV real." : ""}`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "Falha ao carregar os arquivos."); }
     finally { setLoading(false); }
   };
 
-  const selectTexture = (texture: ParsedTexture) => { const id = textureId(texture); setSelectedTextureId(id); try { window.localStorage.setItem("atlas:texture-studio:selected", id); } catch {} setValidated(false); if (isTechnicalTexture(texture)) { setStageMode("uv"); setNotice(`${texture.name} é um slot técnico ${texture.width}×${texture.height}. O ATLAS mostra apenas a UV vinculada e bloqueia arte detalhada nesse slot.`); } else setNotice(`Editando ${texture.name} · ${texture.width}×${texture.height}.`); };
+  const selectTexture = (texture: ParsedTexture) => { const id = textureId(texture); setSelectedTextureId(id); try { window.localStorage.setItem("atlas:texture-studio:selected", id); } catch {} setValidated(false); if (isBlockedTechnicalTexture(texture, allNativeMeshes)) { setStageMode("uv"); setNotice(`${texture.name} é um slot técnico ${texture.width}×${texture.height}. O ATLAS mostra apenas a UV vinculada e bloqueia arte detalhada nesse slot.`); } else if (isEditableNativeLiveryPlaceholder(texture, allNativeMeshes)) { setStageMode("texture-uv"); setNotice(`${texture.name} é o canvas de livery nativa (${texture.width}×${texture.height}) ligado ao shader. Você pode colocar a arte normalmente; o ATLAS expande somente esse slot na exportação.`); } else setNotice(`Editando ${texture.name} · ${texture.width}×${texture.height}.`); };
   const persistReplacementFiles = (nextFiles: Record<string, File>) => { const pairs = Object.entries(nextFiles); try { window.localStorage.setItem("atlas:texture-studio:replacement-ids", JSON.stringify(pairs.map(([id]) => id))); } catch {} if (pairs.length) void saveWorkspaceFiles("texture-replacer-replacements", pairs.map(([, file]) => file)).catch(() => undefined); else void clearWorkspaceFiles("texture-replacer-replacements").catch(() => undefined); };
   const loadReplacement = async (file: File) => {
     if (!selectedTexture) return;
-    if (isTechnicalTexture(selectedTexture)) { setNotice(`Bloqueado: ${selectedTexture.name} (${selectedTexture.width}×${selectedTexture.height}) é um slot técnico/placeholder. Escolha uma textura de carroceria/livery real para não corromper o YTD.`); setStageMode("uv"); return; }
+    if (isBlockedTechnicalTexture(selectedTexture, allNativeMeshes)) { setNotice(`Bloqueado: ${selectedTexture.name} (${selectedTexture.width}×${selectedTexture.height}) é um slot técnico sem vínculo de livery. Escolha uma textura de carroceria/livery real para não corromper o YTD.`); setStageMode("uv"); return; }
     setValidated(false); setNotice("Preparando nova textura…");
     try {
       const decoded = await decodeTextureReplacement(file); const next = { ...decoded, fileName: file.name }; const key = textureId(selectedTexture);
       setReplacements((current) => ({ ...current, [key]: next })); setTextureTransforms((current) => ({ ...current, [key]: current[key] || DEFAULT_TEXTURE_TRANSFORM }));
       const nextFiles = { ...replacementFiles, [key]: file }; setReplacementFiles(nextFiles); persistReplacementFiles(nextFiles); void saveUploadedFiles([file], "texture-editor").catch(() => undefined);
-      setNotice(`${selectedTexture.name} recebeu ${file.name}. FiveM Safe mantém ${selectedTexture.width}×${selectedTexture.height} · ${selectedTexture.formatName}; o preview usa resolução maior somente para edição.`);
+      setNotice(isEditableNativeLiveryPlaceholder(selectedTexture, allNativeMeshes) ? `${selectedTexture.name} recebeu ${file.name}. Livery nativa: o ATLAS pode ampliar este placeholder no YTD e ativar o UV Bridge UV#1 → UV#2 quando o modelo comprovar o mapeamento.` : `${selectedTexture.name} recebeu ${file.name}. FiveM Safe mantém ${selectedTexture.width}×${selectedTexture.height} · ${selectedTexture.formatName}.`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "Não foi possível ler a nova textura."); }
   };
   const removeReplacement = () => { if (!selectedTexture) return; const key = textureId(selectedTexture); setReplacements((current) => { const next = { ...current }; delete next[key]; return next; }); setPreviewCanvases((current) => { const next = { ...current }; delete next[selectedTexture.name.toLowerCase()]; return next; }); setTextureTransforms((current) => { const next = { ...current }; delete next[key]; return next; }); const nextFiles = { ...replacementFiles }; delete nextFiles[key]; setReplacementFiles(nextFiles); persistReplacementFiles(nextFiles); setValidated(false); };
@@ -753,7 +838,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
 
   const exportYtd = async () => {
     if (!selectedTexture || !sourceYtd) return;
-    if (exportScope === "selected" && isTechnicalTexture(selectedTexture)) { setNotice(`Exportação bloqueada: ${selectedTexture.name} é um slot técnico ${selectedTexture.width}×${selectedTexture.height}. Isso evita YTD quebrado no OpenIV/FiveM.`); return; }
+    if (exportScope === "selected" && isBlockedTechnicalTexture(selectedTexture, allNativeMeshes)) { setNotice(`Exportação bloqueada: ${selectedTexture.name} (${selectedTexture.width}×${selectedTexture.height}) é um slot técnico sem vínculo de livery.`); return; }
     const sourceName = baseName(sourceYtd.path).toLowerCase();
     const sameYtd = textures.filter((texture) => baseName(texture.sourceFileName || "").toLowerCase() === sourceName || (!texture.sourceFileName && sourceYtd));
     const candidates = exportScope === "selected" ? sameYtd.filter((texture) => textureId(texture) === selectedKey) : sameYtd;
@@ -763,11 +848,10 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
       const key = textureId(texture);
       const replacement = replacements[key];
       if (!replacement) continue;
-      // FiveM Safe: always write the artwork into the texture using the model's native UV.
-      // YFT/YDD are never remapped or modified here.
-      const canvas = composeTextureCanvasFiveMSafe(texture, replacement, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM);
+      const targetSize = exportTextureDimensions(texture, replacement, allNativeMeshes);
+      const canvas = renderComposedTexture(document.createElement("canvas"), texture, replacement, textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM, Math.max(targetSize.width, targetSize.height));
       const composed = replacementFromCanvas(canvas, replacement.fileName);
-      changes.push({ texture, replacement: composed, targetWidth: texture.width, targetHeight: texture.height });
+      changes.push({ texture, replacement: composed, targetWidth: targetSize.width, targetHeight: targetSize.height });
     }
 
     if (!changes.length) {
@@ -775,51 +859,97 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
       return;
     }
 
+    // For tiny native livery placeholders ATLAS can use the exact operation used in
+    // DCC workflows: copy the clean base UV#1 into the shader livery channel UV#2.
+    // Only meshes proven to consume the selected texture through DiffuseSampler2
+    // are eligible. This prevents generic `blank` references from polluting the UV.
+    const uvBridgePatches = new Map<string, DrawableUvPatch[]>();
+    const uvBridgeDescriptions: string[] = [];
+    for (const { texture } of changes) {
+      const result = buildLiveryUvBridgePatches(texture, allNativeMeshes);
+      if (!result.bridge || !result.byFile.size) continue;
+      uvBridgeDescriptions.push(`${texture.name}: UV#${result.bridge.plan.sourceChannel + 1} → UV#${result.bridge.plan.targetChannel + 1}`);
+      for (const [fileName, patches] of result.byFile) {
+        const current = uvBridgePatches.get(fileName) || [];
+        const seen = new Set(current.map((patch) => `${patch.meshId}:${patch.channel ?? -1}`));
+        for (const patch of patches) {
+          const id = `${patch.meshId}:${patch.channel ?? -1}`;
+          if (!seen.has(id)) { current.push(patch); seen.add(id); }
+        }
+        uvBridgePatches.set(fileName, current);
+      }
+    }
+
     setExporting(true); setValidated(false);
-    setNotice(`FiveM Safe: reconstruindo ${changes.length} textura(s) sem alterar YFT/YDD, resolução ou layout GPU…`);
+    setNotice(uvBridgePatches.size
+      ? `UV Bridge: reconstruindo ${changes.length} textura(s) e corrigindo o canal de livery em ${uvBridgePatches.size} arquivo(s)…`
+      : `FiveM Safe: reconstruindo ${changes.length} textura(s); placeholders de livery podem ganhar resolução real…`);
     try {
-      const rebuilt = rebuildYtd(sourceYtd.bytes, changes.map(({ texture, replacement }) => ({
+      const rebuilt = rebuildYtd(sourceYtd.bytes, changes.map(({ texture, replacement, targetWidth, targetHeight }) => ({
         name: texture.name,
         rgba: replacement.rgba,
         width: replacement.width,
         height: replacement.height,
-        // Keeping the exact native dimensions prevents GPU-page relocation. This is
-        // deliberately conservative because OpenIV accepting a grown RSC7 does not
-        // guarantee GTA/FiveM streaming it correctly.
-        targetWidth: texture.width,
-        targetHeight: texture.height,
+        targetWidth,
+        targetHeight,
       })));
 
       const validationFile = new File([rebuilt.slice().buffer as ArrayBuffer], baseName(sourceYtd.path), { type: "application/octet-stream" });
       const reparsed = await parseRageFile(validationFile);
-      for (const { texture } of changes) {
+      for (const { texture, targetWidth, targetHeight } of changes) {
         const check = reparsed.textures.find((item) => item.name.toLowerCase() === texture.name.toLowerCase());
         if (!check) throw new Error(`Validação falhou: ${texture.name} sumiu do YTD.`);
-        if (check.width !== texture.width || check.height !== texture.height) throw new Error(`FiveM Safe bloqueou mudança inesperada de resolução em ${texture.name}.`);
+        if (check.width !== targetWidth || check.height !== targetHeight) throw new Error(`Validação falhou: ${texture.name} ficou ${check.width}×${check.height}, esperado ${targetWidth}×${targetHeight}.`);
         if (check.format !== texture.format) throw new Error(`FiveM Safe bloqueou mudança inesperada de formato em ${texture.name}.`);
-        if (check.mipLevels !== texture.mipLevels) throw new Error(`FiveM Safe bloqueou mudança inesperada de mipmaps em ${texture.name}.`);
+        if (targetWidth === texture.width && targetHeight === texture.height && check.mipLevels !== texture.mipLevels) throw new Error(`FiveM Safe bloqueou mudança inesperada de mipmaps em ${texture.name}.`);
+        if ((targetWidth !== texture.width || targetHeight !== texture.height) && check.mipLevels < 1) throw new Error(`Validação falhou: mipmaps inválidos em ${texture.name}.`);
       }
 
-      // When a full resource/ZIP was uploaded, export a drop-in package but keep
-      // every YFT/YDD and meta byte-for-byte unchanged. Only the selected YTD differs.
+      const patchedDrawables = new Map<string, Uint8Array>();
+      for (const [fileName, patches] of uvBridgePatches) {
+        const entry = entries.find((item) => baseName(item.path).toLowerCase() === fileName);
+        if (!entry) throw new Error(`UV Bridge: ${fileName} não foi encontrado no resource exportado.`);
+        const patched = patchDrawableUvs(entry.bytes, patches);
+
+        // Reopen the patched drawable and prove the target UV channel round-trips.
+        const validationModel = await parseRageFile(new File([patched.slice().buffer as ArrayBuffer], baseName(entry.path), { type: "application/octet-stream" }));
+        const parsedMeshes = validationModel.drawables.flatMap((drawable) => drawable.meshes);
+        for (const patch of patches) {
+          const mesh = parsedMeshes.find((candidate) => candidate.id === patch.meshId);
+          if (!mesh) throw new Error(`UV Bridge: validação não reencontrou ${patch.meshId} em ${fileName}.`);
+          const channel = patch.channel ?? mesh.uvChannel ?? 0;
+          const uvSet = (mesh.uvSets || []).find((set) => set.channel === channel);
+          const actual = uvSet?.uvs || (mesh.uvChannel === channel ? mesh.uvs : undefined);
+          if (!actual || actual.length !== patch.uvs.length) throw new Error(`UV Bridge: UV#${channel + 1} não pôde ser validada em ${patch.meshId}.`);
+          for (let index = 0; index < actual.length; index += 1) {
+            if (Math.abs(actual[index] - patch.uvs[index]) > 0.0035) throw new Error(`UV Bridge: round-trip divergente em ${patch.meshId} / UV#${channel + 1}.`);
+          }
+        }
+        patchedDrawables.set(fileName, patched);
+      }
+
       if (entries.length > 1) {
         const zip = new JSZip();
         const targetYtdName = baseName(sourceYtd.path).toLowerCase();
         for (const entry of entries) {
           const name = entry.path.replace(/^[/\\]+/, "");
-          if (baseName(entry.path).toLowerCase() === targetYtdName) zip.file(name, rebuilt);
+          const key = baseName(entry.path).toLowerCase();
+          if (key === targetYtdName) zip.file(name, rebuilt);
+          else if (patchedDrawables.has(key)) zip.file(name, patchedDrawables.get(key)!);
           else zip.file(name, entry.bytes);
         }
-        zip.file("ATLAS_FIVEM_SAFE.txt", `ATLAS Texture Studio · FiveM Safe\n\nSomente ${baseName(sourceYtd.path)} foi alterado.\nYFT/YDD: preservados byte-a-byte.\nResolução/formato/mipmaps do slot: preservados.\nUV Organizer: usado apenas como espaço de edição; a arte foi bakeada de volta para a UV original do shader.\n\nSlots reconstruídos:\n${changes.map((change) => `- ${change.texture.name} · ${change.texture.width}x${change.texture.height} · ${change.texture.formatName}`).join("\n")}\n\nSe a livery não aparecer no spawn, selecione a livery no servidor/mod menu. FLAG_HAS_LIVERY e carvariations continuam exatamente como estavam no resource enviado.\n`);
+        zip.file("ATLAS_UV_BRIDGE.txt", `ATLAS Texture Studio · UV Bridge\n\nYTD reconstruído: ${baseName(sourceYtd.path)}\nConvenção de livery: RAGE/DirectX (Canvas Y = V; sem flip vertical artificial).\n${uvBridgeDescriptions.length ? `UVs reparadas no padrão Copy UV usado em ZModeler/Blender:\n${uvBridgeDescriptions.map((line) => `- ${line}`).join("\n")}\nYFT/YDD afetados: ${[...patchedDrawables.keys()].join(", ")}\nSomente o atributo UV do canal de livery foi alterado; geometria, índices, skeleton e materiais não foram reconstruídos.\n` : "YFT/YDD: preservados byte-a-byte; nenhuma cópia de canal UV foi necessária.\n"}\nSlots reconstruídos:\n${changes.map((change) => `- ${change.texture.name} · ${change.texture.width}x${change.texture.height} → ${change.targetWidth}x${change.targetHeight} · ${change.texture.formatName}`).join("\n")}\n`);
         const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
-        await downloadBlobWithCredits(blob, `${vehicleYftStem(choosePrimaryVehicleYft(entries)?.path) || baseName(sourceYtd.path).replace(/\.ytd$/i, "")}-FIVEM-SAFE.zip`, "textureeditor");
+        await downloadBlobWithCredits(blob, `${vehicleYftStem(choosePrimaryVehicleYft(entries)?.path) || baseName(sourceYtd.path).replace(/\.ytd$/i, "")}-UV-BRIDGE.zip`, "textureeditor");
       } else {
         await downloadBlobWithCredits(new Blob([rebuilt.slice().buffer as ArrayBuffer], { type: "application/octet-stream" }), baseName(sourceYtd.path), "textureeditor");
       }
       setValidated(true);
-      setNotice(`FiveM Safe validado: ${changes.length} slot(s) reconstruído(s); YFT/YDD e demais texturas preservados.`);
+      setNotice(uvBridgePatches.size
+        ? `UV Bridge validado: ${changes.length} textura(s) reconstruída(s) e ${[...uvBridgePatches.values()].reduce((sum, list) => sum + list.length, 0)} mesh(es) com UV de livery corrigida.`
+        : `FiveM Safe validado: ${changes.length} slot(s) reconstruído(s); YFT/YDD e demais texturas preservados.`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Falha ao reconstruir o YTD em modo FiveM Safe.");
+      setNotice(error instanceof Error ? error.message : "Falha ao reconstruir o YTD/UV Bridge.");
     } finally {
       setExporting(false);
     }
@@ -831,9 +961,9 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     const ctx = canvas.getContext("2d"); if (!ctx) return;
     if (!selectedUvMeshes.length) { setNotice(`Nenhuma UV real vinculada ao slot ${selectedTexture.name}. O ATLAS não vai inventar um UVMap.`); return; }
     ctx.fillStyle = "#090c0e"; ctx.fillRect(0, 0, size, size);
-    drawParsedUv(ctx, selectedUvMeshes, size, size);
+    drawParsedUv(ctx, selectedUvMeshes, size, size, selectedUvFlipV);
     triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-uv-wireframe.png`);
-    setNotice("UV real em 4096×4096 com wireframe nítido baixada.");
+    setNotice(selectedUvBridge ? `UV Bridge em 4096×4096 baixada: UV#${selectedUvBridge.plan.sourceChannel + 1} será copiada para UV#${selectedUvBridge.plan.targetChannel + 1} na exportação.` : "UV real em 4096×4096 com wireframe nítido baixada.");
   };
 
   const openLibraryFile = (file: File) => {
@@ -843,7 +973,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     void loadSources(combined);
   };
 
-  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureName={selectedTexture?.name} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={previewTextureDomain} uvOverrides={effectiveMode === "vehicle" ? selectedUvOverrides : undefined} liveTextureCanvas={selectedCanvas} liveTextureName={selectedTexture?.name} liveTextureMeshIds={selectedUvMeshIds} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.02} showroom/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
+  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureName={selectedTexture?.name} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={previewTextureDomain} uvOverrides={effectiveMode === "vehicle" ? selectedUvOverrides : undefined} liveTextureCanvas={selectedCanvas} liveTextureName={selectedTexture?.name} liveTextureMeshIds={selectedUvMeshIds} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode === "vehicle" && selectedIsLivery ? false : effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.02} showroom/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
 
   return <ToolShell title="TEXTURE STUDIO" badge="LIVE" onBack={onBack} status="YTD / UV / 3D">
     <input ref={sourceInputRef} hidden type="file" multiple accept=".zip,.oiv,.rpf,.yft,.ydd,.ytd,.ydr,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp,.meta,.xml" onChange={(event: React.ChangeEvent<HTMLInputElement>) => { const files = Array.from(event.target.files || []); if (files.length) void loadSources(files); event.currentTarget.value = ""; }}/>
@@ -866,7 +996,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
           <div className="atlas-texture-slot-list">{textures.map((texture) => {
             const key = textureId(texture); const replacement = replacements[key]; const active = selectedTexture ? key === textureId(selectedTexture) : false;
             const binding = textureBindingSummary(texture, allNativeMeshes);
-            return <button key={key} className={active ? "active" : ""} onClick={() => selectTexture(texture)}><TextureThumb texture={texture} replacement={replacement} transform={textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM}/><span><strong>{texture.name}</strong><small>{texture.width}×{texture.height} · {texture.formatName}{binding.linked ? ` · ${binding.channelLabel} · ${binding.linked} mesh(es)` : ""}</small>{binding.livery && <em className="livery">LIVERY</em>}{isTechnicalTexture(texture) && <em className="technical">TÉCNICO</em>}{replacement && <em>ALTERADA</em>}</span><Eye size={14}/></button>;
+            return <button key={key} className={active ? "active" : ""} onClick={() => selectTexture(texture)}><TextureThumb texture={texture} replacement={replacement} transform={textureTransforms[key] || DEFAULT_TEXTURE_TRANSFORM}/><span><strong>{texture.name}</strong><small>{texture.width}×{texture.height} · {texture.formatName}{binding.linked ? ` · ${binding.channelLabel} · ${binding.linked} mesh(es)` : ""}</small>{binding.livery && <em className="livery">LIVERY</em>}{isBlockedTechnicalTexture(texture, allNativeMeshes) && <em className="technical">TÉCNICO</em>}{replacement && <em>ALTERADA</em>}</span><Eye size={14}/></button>;
           })}</div>
           <footer><button onClick={() => setShowOriginal((value) => !value)}>{showOriginal ? <Eye size={14}/> : <EyeOff size={14}/>} Comparar original</button><span>{changedCount} alteração(ões)</span></footer>
         </aside>
@@ -877,7 +1007,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
             <div className="atlas-uv-space-tabs atlas-uv-space-readonly"><button className="active"><ScanLine size={12}/> UV REAL · SLOT/SHADER</button></div>
             <small>{`${selectedUvMeshes.length} mesh(es) · ${uvChannelSummary}`}</small>
           </div>
-          <TextureUvStage texture={selectedTexture} replacement={selectedReplacement} meshes={selectedUvMeshes} technical={selectedTechnical} mode={stageMode} zoom={zoom} showOriginal={showOriginal} transform={selectedTransform} onTransformChange={(next) => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: next })); setValidated(false); }}/>
+          <TextureUvStage texture={selectedTexture} replacement={selectedReplacement} meshes={selectedUvMeshes} technical={selectedTechnical} mode={stageMode} zoom={zoom} showOriginal={showOriginal} transform={selectedTransform} uvFlipV={selectedUvFlipV} onTransformChange={(next) => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: next })); setValidated(false); }}/>
           <div className="atlas-texture-canvas-foot"><span>{`${uvChannelSummary} · UV nativa da camada selecionada; sem projeção artificial.`}</span><b>{notice}</b></div>
         </main>
 
@@ -889,15 +1019,15 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
           <section className="atlas-texture-selected">
             <span>SLOT SELECIONADO</span><strong>{selectedTexture?.name}</strong>
             <small>{selectedTexture ? `${selectedTexture.width}×${selectedTexture.height}${selectedWorkingSize?.upscaled ? ` → ${selectedWorkingSize.width}×${selectedWorkingSize.height}` : ""} · ${selectedTexture.formatName} · ${selectedTexture.mipLevels} mip(s)` : "—"}</small>
-            {selectedIsLivery && <div className="atlas-texture-native-livery"><b>LIVERY NATIVA · {uvChannelSummary}</b><span>O ATLAS está usando o canal UV ligado a esta camada pelo shader. Nada de sheet em seis vistas ou UV inventada.</span></div>}
-            {selectedTechnical && <div className="atlas-texture-tech-warning"><b>SLOT TÉCNICO</b><span>Texturas mínimas como blank/dummy não são áreas de livery. O ATLAS bloqueia a substituição para evitar YTD quebrado.</span></div>}
+            {selectedIsLivery && <div className="atlas-texture-native-livery"><b>LIVERY NATIVA · {uvChannelSummary}</b><span>{selectedUvBridge ? `UV Bridge automático: o placeholder está no DiffuseSampler2. O editor mostra a UV base limpa e, ao exportar, copia UV#${selectedUvBridge.plan.sourceChannel + 1} para UV#${selectedUvBridge.plan.targetChannel + 1} somente nos meshes de livery.` : isEditableNativeLiveryPlaceholder(selectedTexture, allNativeMeshes) ? "Este blank pequeno é o canvas real de livery ligado ao shader. A arte usa a convenção RAGE/DirectX sem flip vertical artificial." : "O ATLAS está usando o canal UV ligado a esta camada pelo shader, com a orientação nativa do jogo."}</span></div>}
+            {selectedTechnical && <div className="atlas-texture-tech-warning"><b>SLOT TÉCNICO</b><span>Este slot não está ligado ao sampler de livery. O ATLAS bloqueia somente estes placeholders realmente técnicos.</span></div>}
             <button disabled={selectedTechnical} onClick={() => replacementInputRef.current?.click()}><UploadCloud size={15}/>{selectedTechnical ? "Escolha outro slot" : selectedReplacement ? "Trocar esta textura" : "Colocar textura"}</button>
             <button className="secondary" onClick={downloadCurrentUvMap}><Download size={15}/>Baixar UVMap</button>
             {selectedReplacement && <><div className="atlas-texture-transform"><div><span><Move size={12}/> POSIÇÃO</span><button type="button" onClick={() => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: DEFAULT_TEXTURE_TRANSFORM })); }}>Resetar</button></div><div className="atlas-texture-transform-grid"><label>X<input type="number" step="1" value={Math.round(selectedTransform.x * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const x = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, x } })); }}/><em>%</em></label><label>Y<input type="number" step="1" value={Math.round(selectedTransform.y * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const y = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, y } })); }}/><em>%</em></label></div><label className="atlas-texture-scale"><span>Escala <b>{Math.round(selectedTransform.scale * 100)}%</b></span><input type="range" min="10" max="300" step="1" value={Math.round(selectedTransform.scale * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const scale = Number(event.target.value) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, scale } })); }}/></label><small>Arraste a textura diretamente no canvas para posicionar sobre a UV real.</small></div><button className="secondary" onClick={removeReplacement}>Restaurar original</button></>}
           </section>
 
           <section className="atlas-texture-export">
-            <div><Check size={14}/><span><b>FiveM Safe</b><small>A textura é exportada sobre a UV nativa. YFT/YDD não são alterados e o slot mantém resolução, formato e mipmaps nativos.</small></span></div>
+            <div><Check size={14}/><span><b>FiveM Safe</b><small>{selectedUvBridge ? `UV Bridge ativo: somente o canal UV#${selectedUvBridge.plan.targetChannel + 1} dos meshes de livery será corrigido com UV#${selectedUvBridge.plan.sourceChannel + 1}; geometria, materiais e skeleton permanecem intactos.` : "A textura é exportada sobre a UV nativa. Sem UV Bridge, YFT/YDD permanecem byte-a-byte e o slot mantém formato/mipmaps nativos."}</small></span></div>
             <label className="atlas-texture-export-scope"><span>ALTERAR NO YTD</span><select value={exportScope} onChange={(event: React.ChangeEvent<HTMLSelectElement>) => setExportScope(event.target.value as ExportScope)}><option value="selected">Somente slot selecionado</option><option value="changed">Todos os slots alterados</option></select></label>
             <button className="tool-primary" disabled={(exportScope === "selected" ? !canExportSelected : !changedCount) || !sourceYtd || exporting} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={15}/> : <Check size={15}/>} {exporting ? "Validando…" : exportScope === "selected" ? "Exportar FiveM Safe" : `Exportar ${changedCount} alterados`}</button>
             {validated && <small><Check size={11}/> Reimportado e validado pelo parser ATLAS.</small>}
