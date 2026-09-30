@@ -1,6 +1,6 @@
 export type AssetKind = "ytd" | "ydd" | "yft" | "ydr";
 
-export type ParsedTextureSlot = "diffuse" | "normal" | "specular" | "emissive" | "detail" | "other";
+export type ParsedTextureSlot = "diffuse" | "livery" | "normal" | "specular" | "emissive" | "detail" | "other";
 
 export type ParsedTextureReference = {
   name: string;
@@ -11,6 +11,8 @@ export type ParsedTextureReference = {
   /** Resolved shader parameter name when ATLAS can prove it from the hash. */
   parameterName?: string;
   slot?: ParsedTextureSlot;
+  /** UV channel hard-wired by the shader for this sampler when ATLAS can prove it. 0 = ZModeler UV#1, 1 = UV#2. */
+  uvChannel?: number;
 };
 
 export type ParsedMaterial = {
@@ -112,6 +114,10 @@ export type ParsedMesh = {
     vertexStride?: number;
     uvOffset?: number;
     uvType?: number;
+    /** UV channel represented by uvOffset/uvType. */
+    uvChannel?: number;
+    /** Native offsets/types for every UV channel present in the vertex declaration. */
+    uvSets?: Array<{ channel: number; offset: number; type: number }>;
     triangleMap?: Uint32Array;
     fileName?: string;
     /** Preview-only geometry synthesized from another native mesh. Never patch this source on export. */

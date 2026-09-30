@@ -11,6 +11,7 @@ import { decodeTextureReplacement } from "@/lib/ped-studio/replacement";
 import { downloadBlobWithCredits } from "@/lib/credits/client";
 import { choosePrimaryVehicleYft } from "@/lib/vehicle/primary-resource";
 import { analyzeVehicleMeshes, normalizeVehicleWheels } from "@/lib/vehicle/classifier";
+import { liverySlotFromTextureName, patchCarvariationsMetaForLivery, patchVehiclesMetaForLivery } from "@/lib/vehicle/livery-meta";
 import { disposeModel, loadBrowserModel, type BrowserLoadedModel } from "@/lib/browser-model";
 import { saveUploadedFiles } from "@/lib/browser/upload-library";
 import { ModelPreview } from "./model-preview";
@@ -19,7 +20,7 @@ import { ToolShell } from "./tool-shell";
 import { UploadedFileLibrary } from "./uploaded-file-library";
 import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
 import { clearWorkspaceFiles, loadWorkspaceFiles, saveWorkspaceFiles } from "@/lib/browser/session-files";
-import { buildOrganizedUvOverrides, buildUvOrganizerLayout, layoutStats, originalUvToPacked, type UvOrganizerLayout } from "@/lib/texture/uv-organizer";
+import { buildOrganizedUvOverrides, buildUvChannelCopyLayout, buildUvOrganizerLayout, detectUvChannelCopyPlan, layoutStats, originalUvToPacked, type UvOrganizerLayout } from "@/lib/texture/uv-organizer";
 import { bakeOrganizedIntoOriginal, drawOrganizedGuide, renderOriginalIntoOrganized } from "@/lib/texture/uv-bake";
 import JSZip from "jszip";
 
@@ -124,6 +125,10 @@ function allMatchingUvMeshes(meshes: ParsedMesh[], texture?: ParsedTexture) {
 
 function organizedTextureOutputSize(texture: ParsedTexture, replacement?: Replacement) {
   const largest = Math.max(texture.width, texture.height, replacement?.width || 0, replacement?.height || 0);
+  const isLivery = /(?:^|[_-])(?:sign|livery|wrap|skin)[_-]?\d*$/i.test(texture.name) || /(?:sign|livery|wrap|skin)/i.test(texture.name);
+  // Livery templates cover large body panels; export them at 4K while keeping
+  // the interactive preview lightweight. Other textures keep the conservative floor.
+  if (isLivery) return 4096;
   const floor = largest <= 256 ? 2048 : largest <= 1024 ? 2048 : nextPowerOfTwo(largest);
   return Math.min(4096, Math.max(1024, floor));
 }
@@ -590,6 +595,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   const selectedWorkingSize = selectedTexture ? workingTextureDimensions(selectedTexture, selectedReplacement, 4096) : null;
   const selectedCanvas = selectedTexture ? previewCanvases[selectedTexture.name.toLowerCase()] || null : null;
   const previewMeshes = useMemo(() => meshesForPreview(assets, entries, previewMode), [assets, entries, previewMode]);
+  const allNativeMeshes = useMemo(() => assets.filter((asset) => asset.kind === "yft" || asset.kind === "ydd").flatMap((asset) => asset.drawables.flatMap((drawable) => drawable.meshes)), [assets]);
   const browserUvMeshes = useMemo(() => browserModelToParsedMeshes(browserModel), [browserModel]);
   const organizerSourceMeshes = browserUvMeshes.length ? browserUvMeshes : previewMeshes;
   const selectedUvMeshes = useMemo(() => {
@@ -597,7 +603,8 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     if (matched.length) return matched;
     return browserUvMeshes.length && textures.length === 1 ? browserUvMeshes : [];
   }, [organizerSourceMeshes, selectedTexture, browserUvMeshes, textures.length]);
-  const organizerLayout = useMemo(() => buildUvOrganizerLayout(selectedUvMeshes), [selectedUvMeshes]);
+  const uvCopyPlan = useMemo(() => browserUvMeshes.length ? null : detectUvChannelCopyPlan(selectedUvMeshes), [browserUvMeshes.length, selectedUvMeshes]);
+  const organizerLayout = useMemo(() => uvCopyPlan ? buildUvChannelCopyLayout(selectedUvMeshes, uvCopyPlan.sourceChannel) : buildUvOrganizerLayout(selectedUvMeshes), [selectedUvMeshes, uvCopyPlan]);
   const organizerInfo = useMemo(() => layoutStats(organizerLayout), [organizerLayout]);
   const selectedUvSpace: UvSpace = selectedKey ? textureUvSpaces[selectedKey] || (organizerLayout.islands.length ? "organized" : "real") : "real";
   const organizedPreviewUvs = useMemo(() => selectedUvSpace === "organized" ? buildOrganizedUvOverrides(organizerLayout, selectedUvMeshes) : undefined, [selectedUvSpace, organizerLayout, selectedUvMeshes]);
@@ -606,6 +613,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   const changedCount = Object.keys(replacements).length;
   const canExportSelected = Boolean(selectedReplacement) || (selectedUvSpace === "organized" && organizerLayout.islands.length > 0);
   const exportsPersistentUv = selectedUvSpace === "organized" && organizerLayout.islands.length > 0;
+  const uvChannelSummary = uvCopyPlan ? `ZModeler Copy UV#${uvCopyPlan.sourceChannel + 1} → UV#${uvCopyPlan.targetChannel + 1}` : (selectedUvMeshes[0]?.uvChannel != null ? `UV#${(selectedUvMeshes[0].uvChannel || 0) + 1}` : "UV automático");
 
   useEffect(() => {
     const markKeepRecovery = () => { keepRecoveryRef.current = true; };
@@ -716,7 +724,8 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
       if (exportScope === "changed" && !replacement) continue;
       let matched = matchingUvMeshes(organizerSourceMeshes, texture);
       if (!matched.length && browserUvMeshes.length && textures.length === 1) matched = browserUvMeshes;
-      const layout = buildUvOrganizerLayout(matched);
+      const copyPlan = browserUvMeshes.length ? null : detectUvChannelCopyPlan(matched);
+      const layout = copyPlan ? buildUvChannelCopyLayout(matched, copyPlan.sourceChannel) : buildUvOrganizerLayout(matched);
       const space = textureUvSpaces[key] || (layout.islands.length ? "organized" : "real");
 
       if (space === "organized" && layout.islands.length) {
@@ -727,17 +736,36 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
         const composed = replacementFromCanvas(canvas, replacement?.fileName || `${texture.name}-organized.png`);
         changes.push({ texture, replacement: composed, targetWidth: canvas.width, targetHeight: canvas.height, space });
 
-        const uvOverrides = buildOrganizedUvOverrides(layout, matched);
-        for (const mesh of matched) {
-          const source = mesh.source;
-          const uvs = uvOverrides[mesh.id];
-          if (!source?.fileName || source.synthetic || !uvs) continue;
-          const ext = extOf(source.fileName);
-          if (ext !== "yft" && ext !== "ydd") continue;
-          const fileKey = baseName(source.fileName).toLowerCase();
-          const perFile = modelPatches.get(fileKey) || new Map();
-          perFile.set(mesh.id, { mesh, uvs });
-          modelPatches.set(fileKey, perFile);
+        if (copyPlan) {
+          // Exact ZModeler-style Copy UV: patch the livery/target UV channel on every
+          // matching YFT/YDD and every LOD using that mesh's own source UV channel.
+          // This keeps _hi, base LODs and tuning parts in sync with the same YTD.
+          const everyMatchedMesh = allMatchingUvMeshes(allNativeMeshes, texture);
+          for (const mesh of everyMatchedMesh) {
+            const source = mesh.source;
+            const sourceUv = (mesh.uvSets || []).find((set) => set.channel === copyPlan.sourceChannel);
+            if (!source?.fileName || source.synthetic || !sourceUv || sourceUv.uvs.length !== mesh.uvs.length) continue;
+            const ext = extOf(source.fileName);
+            if (ext !== "yft" && ext !== "ydd") continue;
+            const fileKey = baseName(source.fileName).toLowerCase();
+            const perFile = modelPatches.get(fileKey) || new Map();
+            perFile.set(mesh.id, { mesh, uvs: new Float32Array(sourceUv.uvs) });
+            modelPatches.set(fileKey, perFile);
+          }
+        } else {
+          // Fallback projection for assets without a dedicated livery channel.
+          const uvOverrides = buildOrganizedUvOverrides(layout, matched);
+          for (const mesh of matched) {
+            const source = mesh.source;
+            const uvs = uvOverrides[mesh.id];
+            if (!source?.fileName || source.synthetic || !uvs) continue;
+            const ext = extOf(source.fileName);
+            if (ext !== "yft" && ext !== "ydd") continue;
+            const fileKey = baseName(source.fileName).toLowerCase();
+            const perFile = modelPatches.get(fileKey) || new Map();
+            perFile.set(mesh.id, { mesh, uvs });
+            modelPatches.set(fileKey, perFile);
+          }
         }
         continue;
       }
@@ -788,7 +816,28 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
           patchedModels += 1;
         }
         if (!patchedModels) throw new Error("Não foi possível gravar a UV organizada em nenhum YFT/YDD do veículo.");
-        zip.file("ATLAS_UV_README.txt", "UV organizado aplicado ao modelo e ao YTD. Use os dois arquivos juntos no resource FiveM.\n");
+
+        // Keep the FiveM livery metadata aligned with the model/YTD export when
+        // the uploaded resource already contains the corresponding meta files.
+        const primaryVehicle = choosePrimaryVehicleYft(entries);
+        const modelName = vehicleYftStem(primaryVehicle?.path) || baseName(sourceYtd.path).replace(/\.ytd$/i, "");
+        const liveryTexture = changes.find((change) => /(?:^|[_-])(?:sign|livery)[_-]?\d+$/i.test(change.texture.name))?.texture.name || changes[0]?.texture.name || selectedTexture.name;
+        const liverySlot = liverySlotFromTextureName(liveryTexture);
+        const decoder = new TextDecoder("utf-8");
+        const vehiclesMeta = entries.find((entry) => baseName(entry.path).toLowerCase() === "vehicles.meta");
+        const variationsMeta = entries.find((entry) => baseName(entry.path).toLowerCase() === "carvariations.meta");
+        let metaNotes = "";
+        if (vehiclesMeta) {
+          const patchedMeta = patchVehiclesMetaForLivery(decoder.decode(vehiclesMeta.bytes), modelName);
+          zip.file("data/vehicles.meta", patchedMeta.xml);
+          metaNotes += `vehicles.meta: FLAG_HAS_LIVERY ${patchedMeta.changed ? "ativada" : "já presente"}.\n`;
+        }
+        if (variationsMeta) {
+          const patchedMeta = patchCarvariationsMetaForLivery(decoder.decode(variationsMeta.bytes), modelName, liverySlot);
+          zip.file("data/carvariations.meta", patchedMeta.xml);
+          metaNotes += `carvariations.meta: slot ${liverySlot} habilitado para ${liveryTexture}.\n`;
+        }
+        zip.file("ATLAS_UV_README.txt", `ATLAS Texture Studio PRO\n\nUV gravado no canal correto do shader em todos os YFT/YDD detectados.\nYTD: ${baseName(sourceYtd.path)}\nModelo: ${modelName}\nTextura: ${liveryTexture}\nSlot de livery: ${liverySlot}\n${uvCopyPlan ? `Método: Copy UV#${uvCopyPlan.sourceChannel + 1} -> UV#${uvCopyPlan.targetChannel + 1} (estilo ZModeler).` : "Método: UV Organizer projetado."}\n\n${metaNotes || "Metas não estavam presentes no upload; mantenha FLAG_HAS_LIVERY e habilite o slot correspondente em carvariations.meta."}\nUse YFT/YDD + YTD + metas exportados juntos no resource FiveM.\n`);
         const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
         const stem = baseName(sourceYtd.path).replace(/\.ytd$/i, "");
         await downloadBlobWithCredits(blob, `${stem}-UV-ORGANIZADO.zip`, "textureeditor");
@@ -874,10 +923,10 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
               <button className={selectedUvSpace === "real" ? "active" : ""} onClick={() => { if (!selectedKey) return; setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "real" })); setSelectedIslandId(""); }}><ScanLine size={12}/> UV REAL</button>
               <button disabled={!organizerLayout.islands.length} className={selectedUvSpace === "organized" ? "active organized" : ""} onClick={() => { if (!selectedKey || !organizerLayout.islands.length) return; setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "organized" })); }}><Sparkles size={12}/> UV ORGANIZADO</button>
             </div>
-            <small>{selectedUvSpace === "organized" ? `layout carroceria · ${organizerInfo.triangleCount.toLocaleString("pt-BR")} tris` : `${selectedUvMeshes.length} mesh(es) usando este slot`}</small>
+            <small>{selectedUvSpace === "organized" ? `layout carroceria · ${organizerInfo.triangleCount.toLocaleString("pt-BR")} tris` : `${selectedUvMeshes.length} mesh(es) · ${uvChannelSummary}`}</small>
           </div>
           <TextureUvStage texture={selectedTexture} replacement={selectedReplacement} meshes={organizerSourceMeshes} mode={stageMode} zoom={zoom} showOriginal={showOriginal} transform={selectedTransform} uvSpace={selectedUvSpace} organizerLayout={organizerLayout} selectedIslandId={selectedIslandId} onTransformChange={(next) => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: next })); setValidated(false); }}/>
-          <div className="atlas-texture-canvas-foot"><span>{selectedUvSpace === "organized" ? "UV Organizer: edite no mapa limpo; o ATLAS faz o bake de volta para a UV real no YTD." : "UV real do material/slot selecionado · sem misturar LODs ou outras texturas."}</span><b>{notice}</b></div>
+          <div className="atlas-texture-canvas-foot"><span>{selectedUvSpace === "organized" ? `${uvChannelSummary} · edite no mapa que será gravado no modelo.` : `${uvChannelSummary} · UV real do material/slot selecionado.`}</span><b>{notice}</b></div>
         </main>
 
         <aside className="atlas-texture-right">
@@ -890,13 +939,13 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
             <small>{selectedTexture ? `${selectedTexture.width}×${selectedTexture.height}${selectedWorkingSize?.upscaled ? ` → ${selectedWorkingSize.width}×${selectedWorkingSize.height}` : ""} · ${selectedTexture.formatName} · ${selectedTexture.mipLevels} mip(s)` : "—"}</small>
             <button onClick={() => replacementInputRef.current?.click()}><UploadCloud size={15}/>{selectedReplacement ? "Trocar esta textura" : "Colocar textura"}</button>
             <button className="secondary" onClick={downloadCurrentUvMap}><Download size={15}/>Baixar UVMap</button>
-            {selectedReplacement && <><div className="atlas-texture-transform"><div><span><Move size={12}/> POSIÇÃO</span><button type="button" onClick={() => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: DEFAULT_TEXTURE_TRANSFORM })); }}>Resetar</button></div><div className="atlas-texture-transform-grid"><label>X<input type="number" step="1" value={Math.round(selectedTransform.x * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const x = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, x } })); }}/><em>%</em></label><label>Y<input type="number" step="1" value={Math.round(selectedTransform.y * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const y = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, y } })); }}/><em>%</em></label></div><label className="atlas-texture-scale"><span>Escala <b>{Math.round(selectedTransform.scale * 100)}%</b></span><input type="range" min="10" max="300" step="1" value={Math.round(selectedTransform.scale * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const scale = Number(event.target.value) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, scale } })); }}/></label><small>{selectedUvSpace === "organized" ? "A arte é posicionada no UV organizado e será projetada de volta ao UV real no export." : "Arraste a textura diretamente no canvas para posicionar sobre a UV real."}</small></div><button className="secondary" onClick={removeReplacement}>Restaurar original</button></>}
+            {selectedReplacement && <><div className="atlas-texture-transform"><div><span><Move size={12}/> POSIÇÃO</span><button type="button" onClick={() => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: DEFAULT_TEXTURE_TRANSFORM })); }}>Resetar</button></div><div className="atlas-texture-transform-grid"><label>X<input type="number" step="1" value={Math.round(selectedTransform.x * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const x = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, x } })); }}/><em>%</em></label><label>Y<input type="number" step="1" value={Math.round(selectedTransform.y * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const y = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, y } })); }}/><em>%</em></label></div><label className="atlas-texture-scale"><span>Escala <b>{Math.round(selectedTransform.scale * 100)}%</b></span><input type="range" min="10" max="300" step="1" value={Math.round(selectedTransform.scale * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const scale = Number(event.target.value) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, scale } })); }}/></label><small>{selectedUvSpace === "organized" ? "A arte é posicionada no UV organizado; no export o Atlas grava esse mesmo mapeamento no canal usado pelo shader do veículo." : "Arraste a textura diretamente no canvas para posicionar sobre a UV real."}</small></div><button className="secondary" onClick={removeReplacement}>Restaurar original</button></>}
           </section>
 
           <section className="atlas-uv-organizer-panel atlas-uv-organizer-simple">
             <div className="atlas-uv-organizer-title"><span><Sparkles size={13}/> UV ORGANIZER</span><b>AUTO</b></div>
             {organizerLayout.islands.length ? <>
-              <small>Organiza a carroceria por visão superior, laterais, frente e traseira, mantendo as peças próximas como um template de plotagem.</small>
+              <small>{uvCopyPlan ? `Detectado canal de livery real: copia UV#${uvCopyPlan.sourceChannel + 1} → UV#${uvCopyPlan.targetChannel + 1} como o Copy UV do ZModeler e aplica em todos os LODs/peças compatíveis.` : "Organiza a carroceria por visão superior, laterais, frente e traseira quando o veículo não possui um canal de livery separado."}</small>
               <div className="atlas-uv-organizer-actions"><button className={selectedUvSpace === "organized" ? "active" : ""} onClick={() => { if (!selectedKey) return; setSelectedIslandId(""); setTextureUvSpaces((current) => ({ ...current, [selectedKey]: "organized" })); }}><Sparkles size={12}/> Usar UV organizado</button><button onClick={downloadOrganizedGuide}><Download size={12}/> Baixar UV limpo</button></div>
             </> : <small>Este slot não possui uma UV comprovadamente vinculada. O ATLAS não usa UV de outras texturas como fallback.</small>}
           </section>

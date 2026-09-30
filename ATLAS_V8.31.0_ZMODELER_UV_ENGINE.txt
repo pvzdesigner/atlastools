@@ -1,0 +1,45 @@
+ATLAS FiveM Tools v8.31.0 — ZModeler UV Engine
+================================================
+
+CORREÇÃO PRINCIPAL
+- O Texture Studio agora detecta o canal UV realmente usado pelo shader/material.
+- vehicle_paint3 + DiffuseSampler2/sign/livery usa UV#2 (canal 1), em vez de editar UV#1 por engano.
+- O parser preserva todos os canais UV e seus offsets nativos.
+- O exportador grava no canal UV correto do YFT/YDD.
+
+MODO ZMODELER AUTO
+- Quando o carro possui UV de base e UV de livery separados, o Atlas usa um fluxo equivalente ao Copy UV do ZModeler.
+- Exemplo comum: copia UV#1 (base/body map) -> UV#2 (livery) sem inventar uma projeção diferente.
+- O UV organizado mostrado/baixado passa a ser o mesmo layout que será gravado no carro.
+- Todos os YFT/YDD e LODs detectados que usam a mesma textura de livery são atualizados.
+
+QUALIDADE
+- Liveries organizadas exportam em 4096x4096 por padrão.
+- O preview permanece mais leve e não precisa renderizar a textura final 4K durante o drag.
+- A arte não é reamostrada de volta para a UV antiga quando o modelo vai usar o novo mapeamento.
+
+FIVEM / METAS
+- Se vehicles.meta estiver no upload, FLAG_HAS_LIVERY é preservada/adicionada.
+- Se carvariations.meta estiver no upload, o slot correspondente a *_sign_N / *_livery_N é habilitado.
+- O pacote exportado inclui as metas corrigidas quando disponíveis.
+
+REGRESSÃO COM O CARRO ENVIADO PELO USUÁRIO (GTR)
+- Material de livery: r35_sign_1
+- Shader detectado: vehicle_paint3.sps
+- Hash shader file: 2045642561
+- Sampler da livery: DiffuseSampler2
+- UV#1 nativa: offset 36
+- UV#2/livery nativa: offset 44
+- O Atlas anterior alterava UV#1; o jogo lia UV#2, por isso o mapeamento organizado não afetava o carro.
+- Nesta versão, r35_sign_1 é analisada como UV#2.
+- Teste binário realizado copiando UV#1 -> UV#2 e reabrindo os arquivos com o parser.
+- Arquivos com r35_sign_1 validados: gtr.yft, gtr_hi.yft, arch, bumpers, hood, skirts e wings compatíveis.
+- Todas as meshes patchadas no teste reabriram com UV#2 igual à UV#1 de origem.
+
+VALIDAÇÕES
+- UI regression: 13/13 PASS
+- Texture Studio regression: 24/24 PASS
+- Texture Studio PRO v8.30: 12/12 PASS
+- Texture Studio ZModeler v8.31: 13/13 PASS
+- security scan: PASS
+- TypeScript syntax/noCheck dos módulos alterados: PASS

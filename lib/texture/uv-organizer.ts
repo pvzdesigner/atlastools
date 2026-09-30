@@ -307,6 +307,121 @@ function assignProjectedLayout(groups: UvTriangle[][], zones: LayoutZone[]) {
   return packed;
 }
 
+
+export type UvChannelCopyPlan = {
+  targetChannel: number;
+  sourceChannel: number;
+  supportedMeshes: number;
+  totalMeshes: number;
+  coverage: number;
+};
+
+/**
+ * ZModeler-style Copy UV planner. GTA paint/livery shaders commonly keep the
+ * printable body mapping on UV#1 while the overlay/livery sampler reads UV#2.
+ * If the parser proved a target channel > 0 and the meshes expose UV0, copy
+ * UV0 into that target channel instead of inventing a new projection.
+ */
+export function detectUvChannelCopyPlan(meshes: ParsedMesh[]): UvChannelCopyPlan | null {
+  if (!meshes.length) return null;
+  const targetCounts = new Map<number, number>();
+  for (const mesh of meshes) {
+    const channel = mesh.uvChannel ?? 0;
+    targetCounts.set(channel, (targetCounts.get(channel) || 0) + 1);
+  }
+  const targetChannel = [...targetCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+  if (targetChannel === 0) return null;
+  const candidateChannels = Array.from(new Set(meshes.flatMap((mesh) => (mesh.uvSets || []).map((set) => set.channel))))
+    .filter((channel) => channel !== targetChannel)
+    .sort((a, b) => a - b);
+  if (!candidateChannels.length) return null;
+  let best: UvChannelCopyPlan | null = null;
+  for (const sourceChannel of candidateChannels) {
+    const supportedMeshes = meshes.filter((mesh) => (mesh.uvSets || []).some((set) => set.channel === sourceChannel && set.uvs.length === mesh.uvs.length)).length;
+    const coverage = supportedMeshes / Math.max(1, meshes.length);
+    const plan = { targetChannel, sourceChannel, supportedMeshes, totalMeshes: meshes.length, coverage };
+    if (!best || plan.coverage > best.coverage || (plan.coverage === best.coverage && sourceChannel === 0)) best = plan;
+  }
+  return best && best.coverage >= 0.6 ? best : null;
+}
+
+function splitIslandsByOrganized(triangles: UvTriangle[]) {
+  const uf = new UnionFind(triangles.length);
+  const edgeMap = new Map<string, number[]>();
+  triangles.forEach((tri, index) => {
+    const points = tri.organized;
+    if (!points) return;
+    const pairs: Array<[OrganizedPoint, OrganizedPoint]> = [[points[0], points[1]], [points[1], points[2]], [points[2], points[0]]];
+    for (const [a, b] of pairs) {
+      const ka = `${q(a[0])},${q(a[1])}`;
+      const kb = `${q(b[0])},${q(b[1])}`;
+      const edge = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+      const key = `${tri.meshId}:${edge}`;
+      const list = edgeMap.get(key) || [];
+      list.push(index);
+      edgeMap.set(key, list);
+    }
+  });
+  for (const ids of edgeMap.values()) for (let i = 1; i < ids.length; i += 1) uf.union(ids[0], ids[i]);
+  const groups = new Map<number, UvTriangle[]>();
+  triangles.forEach((tri, index) => { const root = uf.find(index); const list = groups.get(root) || []; list.push(tri); groups.set(root, list); });
+  return Array.from(groups.values()).filter((group) => group.length > 0);
+}
+
+function organizedBounds(triangles: UvTriangle[]) {
+  let minU = Infinity, minV = Infinity, maxU = -Infinity, maxV = -Infinity;
+  for (const tri of triangles) for (const point of tri.organized || []) {
+    minU = Math.min(minU, point[0]); minV = Math.min(minV, point[1]); maxU = Math.max(maxU, point[0]); maxV = Math.max(maxV, point[1]);
+  }
+  if (!Number.isFinite(minU)) return { minU: 0, minV: 0, maxU: 1, maxV: 1, width: 1, height: 1 };
+  return { minU, minV, maxU, maxV, width: Math.max(EPS, maxU - minU), height: Math.max(EPS, maxV - minV) };
+}
+
+/** Build an exact Copy UV layout: current mesh UVs are the destination/livery
+ * channel, while organized points are copied from sourceChannel. No reprojection,
+ * scaling or shelf packing is introduced. */
+export function buildUvChannelCopyLayout(meshes: ParsedMesh[], sourceChannel: number, padding = 0.008): UvOrganizerLayout {
+  const triangles: UvTriangle[] = [];
+  let id = 0;
+  for (const mesh of meshes) {
+    const sourceSet = (mesh.uvSets || []).find((set) => set.channel === sourceChannel);
+    if (!sourceSet || sourceSet.uvs.length !== mesh.uvs.length) continue;
+    const indices = mesh.indices;
+    const pos = mesh.positions;
+    for (let i = 0; i + 2 < indices.length; i += 3) {
+      const ia = indices[i], ib = indices[i + 1], ic = indices[i + 2];
+      const targetPoints: [UvPoint, UvPoint, UvPoint] = [ia, ib, ic].map((vertex) => [clamp01(mesh.uvs[vertex * 2]), clamp01(mesh.uvs[vertex * 2 + 1])] as UvPoint) as [UvPoint, UvPoint, UvPoint];
+      const sourcePoints: [OrganizedPoint, OrganizedPoint, OrganizedPoint] = [ia, ib, ic].map((vertex) => [sourceSet.uvs[vertex * 2], 1 - sourceSet.uvs[vertex * 2 + 1]] as OrganizedPoint) as [OrganizedPoint, OrganizedPoint, OrganizedPoint];
+      if (targetPoints.some((point) => !validUv(point))) continue;
+      let positions: UvTriangle["positions"];
+      if (pos && ic * 3 + 2 < pos.length) positions = [
+        [pos[ia * 3], pos[ia * 3 + 1], pos[ia * 3 + 2]],
+        [pos[ib * 3], pos[ib * 3 + 1], pos[ib * 3 + 2]],
+        [pos[ic * 3], pos[ic * 3 + 1], pos[ic * 3 + 2]],
+      ];
+      triangles.push({ id: id++, meshId: mesh.id, meshName: mesh.name, drawableName: mesh.drawableName, materialName: mesh.materialName, uv: targetPoints, organized: sourcePoints, positions, vertexIndices: [ia, ib, ic] });
+    }
+  }
+  if (!triangles.length) return { islands: [], padding, utilization: 0, triangleCount: 0 };
+  const groups = splitIslandsByOrganized(triangles);
+  const g3d = global3dBounds(triangles);
+  const islands: UvIsland[] = groups.map((group, index) => {
+    const ob = organizedBounds(group);
+    return {
+      id: `copy-island-${index + 1}`,
+      triangles: group,
+      // Keep old UV bounds for bake source semantics; packed is only UI metadata.
+      bounds: computeBounds(group),
+      packed: { x: ob.minU, y: ob.minV, width: ob.width, height: ob.height, rotated: false },
+      label: chooseLabel(group, index, g3d),
+      meshNames: Array.from(new Set(group.flatMap((t) => [t.meshName, t.drawableName]).filter(Boolean))),
+      centroid3d: centroid3d(group),
+    };
+  });
+  const utilization = islands.reduce((sum, island) => sum + island.packed.width * island.packed.height, 0);
+  return { islands, padding, utilization, triangleCount: triangles.length };
+}
+
 export function buildUvOrganizerLayout(meshes: ParsedMesh[], padding = 0.016): UvOrganizerLayout {
   const triangles = extractUvTriangles(meshes);
   if (!triangles.length) return { islands: [], padding, utilization: 0, triangleCount: 0 };
@@ -361,8 +476,8 @@ export function buildOrganizedUvOverrides(layout: UvOrganizerLayout, meshes: Par
         const vertexIndex = tri.vertexIndices[i];
         if (vertexIndex * 2 + 1 >= next.length) continue;
         const organized = tri.organized?.[i] || originalUvToPacked(island, tri.uv[i]);
-        next[vertexIndex * 2] = Math.max(0, Math.min(1, organized[0]));
-        next[vertexIndex * 2 + 1] = Math.max(0, Math.min(1, 1 - organized[1]));
+        next[vertexIndex * 2] = organized[0];
+        next[vertexIndex * 2 + 1] = 1 - organized[1];
       }
       overrides[mesh.id] = next;
     }

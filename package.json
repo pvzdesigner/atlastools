@@ -1,6 +1,6 @@
 {
   "name": "atlas-fivem-tools",
-  "version": "8.30.2",
+  "version": "8.31.0",
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
@@ -20,7 +20,8 @@
     "test:developer": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-developer-suite.ts",
     "test:ui": "node scripts/ui-regression-check.mjs",
     "test:texture-ui": "node scripts/test-texture-studio-v8284.mjs",
-    "test:texture-pro": "node scripts/test-texture-studio-v8300.mjs"
+    "test:texture-pro": "node scripts/test-texture-studio-v8300.mjs",
+    "test:texture-zmodeler": "node scripts/test-texture-studio-v8310.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "7.8.0",

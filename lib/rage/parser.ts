@@ -283,6 +283,9 @@ function jenkHash(value: string) {
 // explicit; unknown hashes remain "other" instead of being silently relinked.
 const SHADER_PARAMETER_NAMES = [
   "DiffuseSampler",
+  "DiffuseSampler1",
+  "DiffuseSampler2",
+  "DirtSampler",
   "BumpSampler",
   "NormalSampler",
   "NormalMapSampler",
@@ -296,9 +299,10 @@ const SHADER_PARAMETER_NAMES = [
 ] as const;
 const SHADER_PARAMETER_BY_HASH = new Map<number, string>(SHADER_PARAMETER_NAMES.map((name) => [jenkHash(name), name]));
 
-function slotFromShaderParameter(parameterName?: string): "diffuse" | "normal" | "specular" | "emissive" | "detail" | "other" {
+function slotFromShaderParameter(parameterName?: string): "diffuse" | "livery" | "normal" | "specular" | "emissive" | "detail" | "other" {
   const value = (parameterName || "").toLowerCase();
-  if (value === "diffusesampler" || value === "diffuseextrasampler") return "diffuse";
+  if (value === "diffusesampler2") return "livery";
+  if (value === "diffusesampler" || value === "diffusesampler1" || value === "diffuseextrasampler") return "diffuse";
   if (value === "bumpsampler" || value === "normalsampler" || value === "normalmapsampler") return "normal";
   if (value === "specsampler") return "specular";
   if (value === "detailsampler") return "detail";
@@ -306,10 +310,11 @@ function slotFromShaderParameter(parameterName?: string): "diffuse" | "normal" |
   return "other";
 }
 
-function inferTextureSlot(textureName: string, samplerType?: number, parameterName?: string): "diffuse" | "normal" | "specular" | "emissive" | "detail" | "other" {
+function inferTextureSlot(textureName: string, samplerType?: number, parameterName?: string): "diffuse" | "livery" | "normal" | "specular" | "emissive" | "detail" | "other" {
   const proved = slotFromShaderParameter(parameterName);
   if (proved !== "other") return proved;
   const lower = textureName.toLowerCase();
+  if (/(^|[_\-.])(sign|livery|wrap|skin|decal)([_\-.]|$)/i.test(lower)) return "livery";
   if (/(^|[_\-.])(normal|norm|nrm|nm)([_\-.]|$)|_normal_/i.test(lower)) return "normal";
   if (/(^|[_\-.])(spec|specular|sp)([_\-.]|$)|_spec_/i.test(lower)) return "specular";
   if (/(^|[_\-.])(emissive|emiss|emit|glow)([_\-.]|$)/i.test(lower)) return "emissive";
@@ -319,6 +324,23 @@ function inferTextureSlot(textureName: string, samplerType?: number, parameterNa
   // parameter identity. Use it only as the final fallback for sampler 0.
   if (samplerType === 0) return "diffuse";
   return "other";
+}
+
+const VEHICLE_PAINT1_SHADER = jenkHash("vehicle_paint1.sps");
+const VEHICLE_PAINT3_SHADER = jenkHash("vehicle_paint3.sps");
+const VEHICLE_PAINT3_LVR_SHADER = jenkHash("vehicle_paint3_lvr.sps");
+const VEHICLE_PAINT4_SHADER = jenkHash("vehicle_paint4.sps");
+
+function uvChannelFromShaderParameter(shaderFileHash: number, parameterName: string | undefined, textureName: string) {
+  const value = (parameterName || "").toLowerCase();
+  // GTA vehicle_paint3's second diffuse/detail overlay is hard-wired to ZModeler UV#2.
+  // This is the important distinction between the body/base map and livery map.
+  if (value === "diffusesampler2") return 1;
+  if (value === "diffusesampler" || value === "diffusesampler1" || value === "diffuseextrasampler") return 0;
+  if (value === "dirtsampler" || value === "specsampler") return shaderFileHash === VEHICLE_PAINT1_SHADER ? 1 : 0;
+  const looksLikeLivery = /(^|[_\-.])(sign|livery|wrap|skin|decal)([_\-.]|$)/i.test(textureName);
+  if (looksLikeLivery && [VEHICLE_PAINT3_SHADER, VEHICLE_PAINT3_LVR_SHADER, VEHICLE_PAINT4_SHADER].includes(shaderFileHash)) return 1;
+  return undefined;
 }
 
 function safeName(value: string, fallback: string) {
@@ -352,7 +374,8 @@ function parseMaterials(reader: ResourceReader, shaderGroup: number | null): Par
         parameterIndex?: number;
         parameterHash?: number;
         parameterName?: string;
-        slot?: "diffuse" | "normal" | "specular" | "emissive" | "detail" | "other";
+        slot?: "diffuse" | "livery" | "normal" | "specular" | "emissive" | "detail" | "other";
+        uvChannel?: number;
       }> = [];
       const parameterHashes: number[] = [];
       if (parameters && parameterCount <= 128 && reader.canRead(parameters, parameterCount * 16)) {
@@ -377,8 +400,9 @@ function parseMaterials(reader: ResourceReader, shaderGroup: number | null): Par
             if (!textureName) continue;
             if (!textureNames.includes(textureName)) textureNames.push(textureName);
             const slot = inferTextureSlot(textureName, samplerType, parameterName);
+            const uvChannel = uvChannelFromShaderParameter(shaderFileHash, parameterName, textureName);
             if (!textureReferences.some((entry) => entry.name.toLowerCase() === textureName.toLowerCase() && entry.parameterIndex === i)) {
-              textureReferences.push({ name: textureName, samplerType, parameterIndex: i, parameterHash, parameterName, slot });
+              textureReferences.push({ name: textureName, samplerType, parameterIndex: i, parameterHash, parameterName, slot, uvChannel });
             }
             if (!firstTexture) firstTexture = textureName;
             if ((parameterName === "DiffuseSampler" || slot === "diffuse") && !preferredTexture) preferredTexture = textureName;
@@ -669,11 +693,18 @@ function parseGeometry(
       uvs: new Float32Array(vertexCount * 2),
     }));
 
-  // For preview/editing, UV0 is authoritative whenever the file has it. Only fall
-  // back to another real UV semantic when UV0 is absent; never synthesize projection UVs.
-  const primaryUvSemantic = offsets.has(6)
-    ? 6
-    : chooseUvSemantic(reader, declaration, offsets, flags, vertexData, vertexCount, stride);
+  // Choose the UV channel used by the material's selected texture. This matters for
+  // GTA vehicle_paint3: DiffuseSampler2/livery is hard-wired to UV#2 (channel 1),
+  // while the base paint/dirt/specular paths use UV#1 (channel 0).
+  const selectedTextureKey = (context.material.textureName || "").toLowerCase();
+  const selectedReference = context.material.textureReferences?.find((ref) => ref.name.toLowerCase() === selectedTextureKey);
+  const provenUvChannel = selectedReference?.uvChannel;
+  const provenSemantic = provenUvChannel == null ? undefined : 6 + provenUvChannel;
+  const primaryUvSemantic = provenSemantic !== undefined && offsets.has(provenSemantic)
+    ? provenSemantic
+    : offsets.has(6)
+      ? 6
+      : chooseUvSemantic(reader, declaration, offsets, flags, vertexData, vertexCount, stride);
   const primaryUvSet = uvSets.find((entry) => entry.semantic === primaryUvSemantic);
 
   const canReadSkinWeights = blendWeightOffset !== undefined && [8, 9].includes(blendWeightType);
@@ -797,6 +828,8 @@ function parseGeometry(
       vertexStride: stride,
       uvOffset: primaryUvSet?.offset,
       uvType: primaryUvSet?.type,
+      uvChannel: primaryUvSet?.channel,
+      uvSets: uvSets.map((set) => ({ channel: set.channel, offset: set.offset, type: set.type })),
       triangleMap: Uint32Array.from(validTriangleMap),
     },
   };
