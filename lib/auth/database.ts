@@ -536,18 +536,37 @@ export async function issueAccessKey(discordUserId: string, discordUsername: str
 export async function issueStockAccessKeysBatch(batches: Array<{ planTier: string; duration: string; count: number }>) {
   await ensureKeySchema();
   const sql = getSql();
+
   const normalizedBatches = batches.map((batch) => {
     const planTier = normalizePlanTier(batch.planTier);
     const durationCode = normalizeDuration(batch.duration);
     const count = Math.max(0, Math.min(1000, Math.trunc(Number(batch.count) || 0)));
-    if (!(["basic", "pro", "titan"] as string[]).includes(planTier)) throw new Error(`Plano inválido para lote: ${batch.planTier}`);
-    if (!(["30d", "90d", "365d"] as string[]).includes(durationCode)) throw new Error(`Duração inválida para lote: ${batch.duration}`);
+    if (!(['basic', 'pro', 'titan'] as string[]).includes(planTier)) {
+      throw new Error(`Plano inválido para lote: ${batch.planTier}`);
+    }
+    if (!(['30d', '90d', '365d'] as string[]).includes(durationCode)) {
+      throw new Error(`Duração inválida para lote: ${batch.duration}`);
+    }
     return { planTier, durationCode, count };
   }).filter((batch) => batch.count > 0);
-  const total = normalizedBatches.reduce((sum, batch) => sum + batch.count, 0);
-  if (!total || total > 1000) throw new Error("O lote precisa ter entre 1 e 1000 keys.");
 
-  const generated: Array<{ accessKey: string; id: string; discordUserId: string; clientName: string; keyDigest: string; keyHint: string; durationCode: KeyDurationCode; planTier: AtlasPlanTier; credits: number; groupKey: string }> = [];
+  const total = normalizedBatches.reduce((sum, batch) => sum + batch.count, 0);
+  if (!total || total > 1000) throw new Error('O lote precisa ter entre 1 e 1000 keys.');
+
+  const generated: Array<{
+    accessKey: string;
+    id: string;
+    discordUserId: string;
+    clientName: string;
+    keyDigest: string;
+    keyHint: string;
+    durationCode: KeyDurationCode;
+    planTier: AtlasPlanTier;
+    credits: number;
+    expiresAt: string | null;
+    groupKey: string;
+  }> = [];
+
   for (const batch of normalizedBatches) {
     for (let index = 0; index < batch.count; index += 1) {
       const accessKey = generateAccessKey();
@@ -566,56 +585,91 @@ export async function issueStockAccessKeysBatch(batches: Array<{ planTier: strin
         durationCode,
         planTier,
         credits,
+        expiresAt: expirationFor(durationCode),
         groupKey: `${planTier}:${durationCode}`,
       });
     }
   }
 
-  const payload = JSON.stringify(generated.map((item) => ({
+  // Bulk insert nativo do Postgres.js. A implementação anterior usava
+  // jsonb_to_recordset() para montar o lote inteiro; isso era mais frágil no
+  // Supabase/PgBouncer e transformava qualquer erro em um 500 genérico.
+  // O lote agora é dividido em blocos pequenos e inserido em uma transação.
+  const rows = generated.map((item) => ({
     id: item.id,
     discord_user_id: item.discordUserId,
-    discord_username: "stock_key",
+    discord_username: 'stock_key',
     client_name: item.clientName,
     key_digest: item.keyDigest,
     key_hint: item.keyHint,
+    active: true,
+    session_version: 1,
     duration_code: item.durationCode,
     plan_tier: item.planTier,
     credits_balance: item.credits,
     credits_granted: item.credits,
-  })));
-  await sql`
-    INSERT INTO atlas_access_keys (
-      id, discord_user_id, discord_username, client_name, key_digest, key_hint,
-      active, session_version, duration_code, plan_tier, credits_balance, credits_granted, expires_at
-    )
-    SELECT id, discord_user_id, discord_username, client_name, key_digest, key_hint,
-      TRUE, 1, duration_code, plan_tier, credits_balance, credits_granted, NULL
-    FROM jsonb_to_recordset(${payload}::jsonb) AS x(
-      id text, discord_user_id text, discord_username text, client_name text,
-      key_digest text, key_hint text, duration_code text, plan_tier text,
-      credits_balance integer, credits_granted integer
-    )
-  `;
+    expires_at: item.expiresAt,
+  }));
 
-  const txPayload = JSON.stringify(generated.filter((item) => item.credits >= 0).map((item) => ({
-    id: randomUUID(),
-    access_key_id: item.id,
-    discord_user_id: item.discordUserId,
-    delta: item.credits,
-    balance_after: item.credits,
-    reason: `stock:${item.planTier}:${item.durationCode}`,
-  })));
-  if (txPayload !== "[]") {
-    try {
-      await sql`
-        INSERT INTO atlas_credit_transactions (id, access_key_id, discord_user_id, delta, balance_after, reason)
-        SELECT id, access_key_id, discord_user_id, delta, balance_after, reason
-        FROM jsonb_to_recordset(${txPayload}::jsonb) AS x(
-          id text, access_key_id text, discord_user_id text, delta integer, balance_after integer, reason text
-        )
+  await sql.begin(async (tx) => {
+    const chunkSize = 250;
+    for (let offset = 0; offset < rows.length; offset += chunkSize) {
+      const chunk = rows.slice(offset, offset + chunkSize);
+      await tx`
+        INSERT INTO atlas_access_keys ${tx(chunk, [
+          'id',
+          'discord_user_id',
+          'discord_username',
+          'client_name',
+          'key_digest',
+          'key_hint',
+          'active',
+          'session_version',
+          'duration_code',
+          'plan_tier',
+          'credits_balance',
+          'credits_granted',
+          'expires_at',
+        ])}
       `;
+    }
+  });
+
+  const txRows = generated
+    .filter((item) => item.credits >= 0)
+    .map((item) => ({
+      id: randomUUID(),
+      access_key_id: item.id,
+      discord_user_id: item.discordUserId,
+      delta: item.credits,
+      balance_after: item.credits,
+      reason: `stock:${item.planTier}:${item.durationCode}`,
+    }));
+
+  // Auditoria é auxiliar: se a tabela ainda não existir no Supabase novo,
+  // as keys continuam válidas e o lote não deve ser perdido.
+  if (txRows.length) {
+    try {
+      const auditTableExists = await sql`
+        SELECT to_regclass('public.atlas_credit_transactions') IS NOT NULL AS exists
+      ` as unknown as Array<{ exists: boolean }>;
+      if (auditTableExists[0]?.exists) {
+        for (let offset = 0; offset < txRows.length; offset += 250) {
+          const chunk = txRows.slice(offset, offset + 250);
+          await sql`
+            INSERT INTO atlas_credit_transactions ${sql(chunk, [
+              'id',
+              'access_key_id',
+              'discord_user_id',
+              'delta',
+              'balance_after',
+              'reason',
+            ])}
+          `;
+        }
+      }
     } catch (error) {
-      console.warn("ATLAS stock credit audit failed after key batch issue", error instanceof Error ? error.message : "unknown");
+      console.warn('ATLAS stock credit audit failed after key batch issue', error instanceof Error ? error.message : 'unknown');
     }
   }
 

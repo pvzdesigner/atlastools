@@ -53,7 +53,19 @@ export async function POST(request: Request) {
     const result = await issueStockAccessKeysBatch(batches);
     return Response.json({ ok: true, ...result });
   } catch (error) {
-    console.error("ATLAS batch key error", error instanceof Error ? error.message : "unknown");
-    return Response.json({ error: "Falha interna ao gerar lote de keys." }, { status: 500 });
+    const message = error instanceof Error ? error.message : "Erro desconhecido.";
+    console.error("ATLAS batch key error", message);
+
+    // O bot precisa receber o motivo real quando o backend rejeitar um lote.
+    // Nunca devolvemos DATABASE_URL, senha ou stack trace.
+    const safeMessage = message
+      .replace(/postgres(?:ql)?:\/\/[^\s]+/gi, "DATABASE_URL")
+      .replace(/password[^\s]*/gi, "password=***")
+      .slice(0, 240);
+
+    return Response.json({
+      error: safeMessage || "Falha interna ao gerar lote de keys.",
+      code: "ATLAS_BATCH_KEY_ERROR",
+    }, { status: 500 });
   }
 }
