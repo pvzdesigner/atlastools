@@ -1,6 +1,6 @@
 {
   "name": "atlas-fivem-tools",
-  "version": "8.36.8",
+  "version": "8.36.9",
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",

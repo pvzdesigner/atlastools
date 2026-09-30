@@ -7,6 +7,12 @@ export const ATLAS_PLAN_TIERS = {
   titan: { code: "titan" as const, name: "ATLAS TITAN", description: "Maior reserva de créditos para produção pesada em todo o workspace, mantendo os benefícios de PRO." },
 };
 
+export const ATLAS_CHECKOUT_URLS = {
+  basic: "https://zyrocheckout.com/checkout/checkout-atlas-basic",
+  pro: "https://zyrocheckout.com/checkout/atlas-pro",
+  titan: "https://zyrocheckout.com/checkout/checkout-atlas-titan1",
+} as const;
+
 export const ATLAS_PUBLIC_PLANS = {
   basic: {
     "30d": { price: 39.90, credits: 240 },

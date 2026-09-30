@@ -18,7 +18,7 @@ import {
   Upload,
   Zap,
 } from "lucide-react";
-import { ATLAS_CREDIT_PACKS, ATLAS_PLAN_TIERS, ATLAS_PUBLIC_PLANS } from "@/lib/plans";
+import { ATLAS_CHECKOUT_URLS, ATLAS_CREDIT_PACKS, ATLAS_PLAN_TIERS, ATLAS_PUBLIC_PLANS } from "@/lib/plans";
 import { BrandMark } from "./brand-mark";
 import { ClerkAccountButton, ClerkGoogleSignIn } from "./clerk-auth-controls";
 import { LanguageSwitcher, useAtlasLanguage } from "./language-provider";
@@ -197,7 +197,7 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
           <p>{description}</p>
           <div className="atlas-clean-plan-perks">{perks[tier].map((perk) => <span key={perk}><Check size={13}/>{perk}</span>)}</div>
           <div className="atlas-clean-plan-options">
-            <a href={discordUrl} target="_blank" rel="noreferrer">
+            <a href={ATLAS_CHECKOUT_URLS[tier]} target="_blank" rel="noreferrer">
               <div><strong>1 mês</strong><span><Coins size={11}/>{options["30d"].credits.toLocaleString(locale)} cr</span></div>
               <b>R$ {money(options["30d"].price, locale)}</b>
               <ArrowRight size={15}/>

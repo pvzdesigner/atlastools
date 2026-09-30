@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, BadgeCheck, BookOpen, Check, Coins, Crown, Eye, EyeOff, KeyRound, MessageSquareText, ShieldCheck, Sparkles, Star, Trash2, Zap } from "lucide-react";
-import { ATLAS_CREDIT_PACKS, ATLAS_PLAN_TIERS, ATLAS_PUBLIC_PLANS, ATLAS_TOOL_CREDIT_COSTS, canUseTool, creditCostForTool, minimumPlanLabel } from "@/lib/plans";
+import { ATLAS_CHECKOUT_URLS, ATLAS_CREDIT_PACKS, ATLAS_PLAN_TIERS, ATLAS_PUBLIC_PLANS, ATLAS_TOOL_CREDIT_COSTS, canUseTool, creditCostForTool, minimumPlanLabel } from "@/lib/plans";
 import { BorderGlow, LightRays, SpotlightCard } from "./react-bits/compat";
 
 const money = (value: number) => value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -114,7 +114,7 @@ export function PricingPage({ user }: { user: HubUser }) {
       return <BorderGlow key={tier} className={`v892-system-plan-glow ${tier === "pro" ? "featured" : ""} ${active ? "current" : ""}`} edgeSensitivity={30} glowColor="11 100 64" backgroundColor="#0e1114" borderRadius={19} glowRadius={28} glowIntensity={0.82} coneSpread={24} colors={["#ff6846", "#ff8e72", "#ffd6cc"]}>
         <article className={`v88-ray-card ${tier === "pro" ? "featured" : ""} ${active ? "current" : ""}`}>
           <div className="v88-card-rays" aria-hidden><LightRays raysOrigin="top-center" raysColor="#ff7656" raysSpeed={1.15} lightSpread={0.72} rayLength={1.05} followMouse={true} mouseInfluence={0.08} noiseAmount={0.08} distortion={0.035} className="custom-rays"/></div>
-          <header><span>{tier === "basic" ? <Zap size={18}/> : tier === "pro" ? <Sparkles size={18}/> : <Crown size={18}/>}</span>{active && <b>SEU PLANO</b>}</header><small>{ATLAS_PLAN_TIERS[tier].name}</small><div className="v74-monthly-chip">1 MÊS</div><h2>{option.credits.toLocaleString("pt-BR")} <i>cr</i></h2><strong>R$ {money(option.price)} <i>/ mês</i></strong><p>{ATLAS_PLAN_TIERS[tier].description}</p><ul><li><Check size={13}/> custos de 10 a 20 cr por exportação</li><li><Check size={13}/> {tier === "basic" ? "workspace completo + saldo ampliado" : tier === "pro" ? "workspace completo + Tattoo ilimitado" : "workspace completo + maior reserva"}</li><li><Check size={13}/> {tier === "basic" ? "Tattoo com créditos" : "Tattoo Creator ilimitado"}</li></ul><a href={discordUrl} target="_blank" rel="noreferrer">{active ? "Renovar plano" : "Escolher plano"}<ArrowRight size={14}/></a>
+          <header><span>{tier === "basic" ? <Zap size={18}/> : tier === "pro" ? <Sparkles size={18}/> : <Crown size={18}/>}</span>{active && <b>SEU PLANO</b>}</header><small>{ATLAS_PLAN_TIERS[tier].name}</small><div className="v74-monthly-chip">1 MÊS</div><h2>{option.credits.toLocaleString("pt-BR")} <i>cr</i></h2><strong>R$ {money(option.price)} <i>/ mês</i></strong><p>{ATLAS_PLAN_TIERS[tier].description}</p><ul><li><Check size={13}/> custos de 10 a 20 cr por exportação</li><li><Check size={13}/> {tier === "basic" ? "workspace completo + saldo ampliado" : tier === "pro" ? "workspace completo + Tattoo ilimitado" : "workspace completo + maior reserva"}</li><li><Check size={13}/> {tier === "basic" ? "Tattoo com créditos" : "Tattoo Creator ilimitado"}</li></ul><a href={ATLAS_CHECKOUT_URLS[tier]} target="_blank" rel="noreferrer">{active ? "Renovar plano" : "Comprar agora"}<ArrowRight size={14}/></a>
         </article>
       </BorderGlow>;
     })}</div>
