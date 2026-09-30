@@ -224,7 +224,8 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
           const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
           // Keep the original texture dimensions. The Photoshop sheet is only a
           // clean editing coordinate system; it is inverse-baked back to the real UV.
-          return { name: texture.name, rgba: new Uint8Array(image.data), width: canvas.width, height: canvas.height, targetWidth: texture.width, targetHeight: texture.height };
+          const exportSize = Math.max(texture.width, texture.height, sheetSize, 2048);
+          return { name: texture.name, rgba: new Uint8Array(image.data), width: canvas.width, height: canvas.height, targetWidth: exportSize, targetHeight: exportSize };
         });
         outputs.push({ path, bytes: rebuildYtd(original, replacements) });
       }
@@ -239,7 +240,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
         const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
         await downloadBlobWithCredits(blob, `${primaryStem || "vehicle"}-ytd-livery.zip`, "textureeditor");
       }
-      setNotice(`Pronto · ${bakedTriangles.toLocaleString("pt-BR")} triângulos reprojetados · ${outputs.length} YTD gerado(s). Coloque o YTD no stream do carro.`);
+      setNotice(`Pronto · ${bakedTriangles.toLocaleString("pt-BR")} triângulos reprojetados · ${outputs.length} YTD gerado(s) em alta resolução. Coloque o YTD no stream do carro.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Falha ao gerar o YTD.");
     } finally {

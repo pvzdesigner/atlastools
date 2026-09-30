@@ -167,14 +167,14 @@ export function drawPhotoshopLiveryGuide(canvas: HTMLCanvasElement, meshes: Pars
   // when the PNG is used as a Photoshop guide layer.
   ctx.save();
   ctx.lineWidth = Math.max(1, canvas.width / 2048);
-  ctx.strokeStyle = "rgba(255,104,70,.42)";
+  ctx.strokeStyle = "rgba(255,255,255,.34)";
   for (const [view, rect] of Object.entries(LIVERY_VIEW_RECTS) as Array<[LiverySheetView, Rect]>) {
     if (view === "bottom" && !plan.includeUnderside) continue;
     const x = rect.x * canvas.width;
     const y = (1 - rect.y - rect.h) * canvas.height;
     ctx.strokeRect(x, y, rect.w * canvas.width, rect.h * canvas.height);
     if (options?.labels) {
-      ctx.fillStyle = "rgba(255,255,255,.58)";
+      ctx.fillStyle = "rgba(255,255,255,.72)";
       ctx.font = `${Math.max(11, Math.round(canvas.width / 120))}px sans-serif`;
       ctx.fillText(view.toUpperCase(), x + 8, y + 18);
     }
