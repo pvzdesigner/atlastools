@@ -1,43 +1,39 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight, Download, FileImage, ImagePlus, Layers3, LoaderCircle, Search, Sparkles, UploadCloud } from "lucide-react";
+import { Check, Download, FileImage, ImagePlus, LoaderCircle, Search, UploadCloud, WandSparkles } from "lucide-react";
 import JSZip from "jszip";
 import { collectResourceEntries, baseName, extOf, type ResourceEntry } from "@/lib/resource/files";
 import { parseUploads } from "@/lib/rage/client";
 import { decodeTexture } from "@/lib/rage/texture";
-import { patchDrawableUvs, rebuildYtd } from "@/lib/rage/resource-rebuild";
+import { rebuildYtd } from "@/lib/rage/resource-rebuild";
 import type { ParsedAsset, ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { choosePrimaryVehicleYft } from "@/lib/vehicle/primary-resource";
-import { buildSixViewProjection, drawLiveryGuide, isPaintableVehicleMesh, liveryPanelLabel, preferredBodyTexture } from "@/lib/vehicle/livery-mapper";
-import { liverySlotFromTextureName, patchCarvariationsMetaForLivery, patchVehiclesMetaForLivery } from "@/lib/vehicle/livery-meta";
+import { isPaintableVehicleMesh, liveryPanelLabel, preferredBodyTexture } from "@/lib/vehicle/livery-mapper";
+import { bakeSheetIntoOriginalTexture, buildPhotoshopLiverySheet, drawPhotoshopLiveryGuide } from "@/lib/vehicle/livery-sheet";
 import { downloadBlobWithCredits } from "@/lib/credits/client";
 import { clearWorkspaceFiles, loadWorkspaceFiles, saveWorkspaceFiles } from "@/lib/browser/session-files";
 import { saveUploadedFiles } from "@/lib/browser/upload-library";
-import { TextureWorkbench, type TextureWorkbenchHandle } from "./texture-workbench";
 import { ModelPreview } from "./model-preview";
 import { ToolShell } from "./tool-shell";
 import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
 
-type Step = "panels" | "paint";
-type ExportTexture = { texture: ParsedTexture; entry: ResourceEntry; canvas: HTMLCanvasElement };
+type ExportTexture = { texture: ParsedTexture; entry: ResourceEntry; canvas: HTMLCanvasElement; meshes: ParsedMesh[] };
 
 function fileKey(path?: string) { return baseName(path || "").toLowerCase(); }
 function stem(path?: string) { return baseName(path || "").toLowerCase().replace(/_hi\.yft$/i, "").replace(/\.yft$/i, ""); }
 function physicsMesh(mesh: ParsedMesh) { return /physics\d+_child\d+/i.test(mesh.drawableName || "") || /collision/i.test(`${mesh.name} ${mesh.drawableName}`); }
-
-function nativeLiveryReference(mesh: ParsedMesh) {
-  return mesh.textureReferences?.find((ref) => {
-    const parameter = (ref.parameterName || "").toLowerCase();
-    const name = ref.name.toLowerCase();
-    return ref.slot === "livery" || parameter === "diffusesampler2" || /(?:^|[_-])(sign|livery)(?:[_-]?\d+)?$/i.test(name);
-  });
+function makeCanvas(width: number, height: number) { const c = document.createElement("canvas"); c.width = width; c.height = height; return c; }
+function textureCanvas(texture: ParsedTexture) {
+  const canvas = makeCanvas(texture.width, texture.height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return canvas;
+  const decoded = decodeTexture(texture);
+  const image = ctx.createImageData(texture.width, texture.height);
+  image.data.set(decoded);
+  ctx.putImageData(image, 0, 0);
+  return canvas;
 }
-
-function normalizedMeshName(mesh: ParsedMesh) {
-  return (mesh.name || mesh.drawableName || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-}
-
 function ytdEntryForTexture(entries: ResourceEntry[], texture: ParsedTexture) {
   const source = fileKey(texture.sourceFileName);
   const ytds = entries.filter((entry) => extOf(entry.path) === "ytd");
@@ -47,253 +43,241 @@ function ytdEntryForTexture(entries: ResourceEntry[], texture: ParsedTexture) {
   }
   return ytds.length === 1 ? ytds[0] : undefined;
 }
-
-function makeCanvas(width: number, height: number) { const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height; return canvas; }
-
-function textureCanvas(texture: ParsedTexture) {
-  const canvas = makeCanvas(texture.width, texture.height);
-  const ctx = canvas.getContext("2d"); if (!ctx) return canvas;
-  const decoded = decodeTexture(texture);
-  const image = ctx.createImageData(texture.width, texture.height); image.data.set(decoded); ctx.putImageData(image, 0, 0);
+function downloadCanvas(canvas: HTMLCanvasElement, name: string) {
+  canvas.toBlob((blob) => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+  }, "image/png");
+}
+async function imageFileToCanvas(file: File, size: number) {
+  const bitmap = await createImageBitmap(file);
+  const canvas = makeCanvas(size, size);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("O navegador não conseguiu abrir a arte.");
+  ctx.clearRect(0, 0, size, size);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bitmap, 0, 0, size, size);
+  bitmap.close();
   return canvas;
-}
-
-function transformForTriangles(source: [[number, number], [number, number], [number, number]], dest: [[number, number], [number, number], [number, number]]) {
-  const [s0, s1, s2] = source, [d0, d1, d2] = dest;
-  const den = s0[0] * (s1[1] - s2[1]) + s1[0] * (s2[1] - s0[1]) + s2[0] * (s0[1] - s1[1]);
-  if (Math.abs(den) < 1e-8) return null;
-  const a = (d0[0] * (s1[1] - s2[1]) + d1[0] * (s2[1] - s0[1]) + d2[0] * (s0[1] - s1[1])) / den;
-  const c = (d0[0] * (s2[0] - s1[0]) + d1[0] * (s0[0] - s2[0]) + d2[0] * (s1[0] - s0[0])) / den;
-  const e = (d0[0] * (s1[0] * s2[1] - s2[0] * s1[1]) + d1[0] * (s2[0] * s0[1] - s0[0] * s2[1]) + d2[0] * (s0[0] * s1[1] - s1[0] * s0[1])) / den;
-  const b = (d0[1] * (s1[1] - s2[1]) + d1[1] * (s2[1] - s0[1]) + d2[1] * (s0[1] - s1[1])) / den;
-  const d = (d0[1] * (s2[0] - s1[0]) + d1[1] * (s0[0] - s2[0]) + d2[1] * (s1[0] - s0[0])) / den;
-  const f = (d0[1] * (s1[0] * s2[1] - s2[0] * s1[1]) + d1[1] * (s2[0] * s0[1] - s0[0] * s2[1]) + d2[1] * (s0[0] * s1[1] - s1[0] * s0[1])) / den;
-  return { a, b, c, d, e, f };
-}
-
-function bakeMeshToTexture(target: HTMLCanvasElement, livery: HTMLCanvasElement, mesh: ParsedMesh, mappedUvs: Float32Array) {
-  const ctx = target.getContext("2d"); if (!ctx) return;
-  const sourceW = livery.width, sourceH = livery.height, destW = target.width, destH = target.height;
-  const originalUvs = mesh.uvs;
-  for (let i = 0; i + 2 < mesh.indices.length; i += 3) {
-    const ids = [mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]];
-    if (ids.some((id) => id * 2 + 1 >= originalUvs.length || id * 2 + 1 >= mappedUvs.length)) continue;
-    const src = ids.map((id) => [mappedUvs[id * 2] * sourceW, (1 - mappedUvs[id * 2 + 1]) * sourceH] as [number, number]) as [[number, number], [number, number], [number, number]];
-    const dst = ids.map((id) => [originalUvs[id * 2] * destW, (1 - originalUvs[id * 2 + 1]) * destH] as [number, number]) as [[number, number], [number, number], [number, number]];
-    const matrix = transformForTriangles(src, dst); if (!matrix) continue;
-    ctx.save(); ctx.beginPath(); ctx.moveTo(dst[0][0], dst[0][1]); ctx.lineTo(dst[1][0], dst[1][1]); ctx.lineTo(dst[2][0], dst[2][1]); ctx.closePath(); ctx.clip();
-    ctx.setTransform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f); ctx.drawImage(livery, 0, 0); ctx.restore();
-  }
-}
-
-function pngDownload(canvas: HTMLCanvasElement, name: string) {
-  canvas.toBlob((blob) => { if (!blob) return; const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }, "image/png");
 }
 
 export function LiveryMapper({ onBack }: { onBack: () => void }) {
   const sourceInput = useRef<HTMLInputElement>(null);
-  const workbenchRef = useRef<TextureWorkbenchHandle>(null);
+  const artInput = useRef<HTMLInputElement>(null);
+  const guideRef = useRef<HTMLCanvasElement>(null);
   const recoveredRef = useRef(false);
-  const [sourceFiles, setSourceFiles] = useState<File[]>([]);
+
   const [entries, setEntries] = useState<ResourceEntry[]>([]);
   const [assets, setAssets] = useState<ParsedAsset[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [step, setStep] = useState<Step>("panels");
   const [sheetSize, setSheetSize] = useState(2048);
+  const [includeUnderside, setIncludeUnderside] = useState(false);
   const [search, setSearch] = useState("");
-  const [guideCanvas, setGuideCanvas] = useState<HTMLCanvasElement | null>(null);
-  const [liveryCanvas, setLiveryCanvas] = useState<HTMLCanvasElement | null>(null);
-  const [previewCanvas, setPreviewCanvas] = useState<HTMLCanvasElement | null>(null);
-  const [previewRevision, setPreviewRevision] = useState(0);
+  const [artCanvas, setArtCanvas] = useState<HTMLCanvasElement | null>(null);
   const [loading, setLoading] = useState(false);
-  const [building, setBuilding] = useState(false);
-  const [notice, setNotice] = useState("Envie o resource ZIP ou YFT + YTD do veículo.");
+  const [exporting, setExporting] = useState(false);
+  const [notice, setNotice] = useState("Envie o ZIP do veículo. O ATLAS prepara a UV automaticamente.");
+  const [elapsed, setElapsed] = useState(0);
 
-  const yfts = useMemo(() => assets.filter((asset) => asset.kind === "yft"), [assets]);
-  const textures = useMemo(() => assets.filter((asset) => asset.kind === "ytd").flatMap((asset) => asset.textures), [assets]);
+  const yfts = useMemo(() => assets.filter((a) => a.kind === "yft"), [assets]);
+  const textures = useMemo(() => assets.filter((a) => a.kind === "ytd").flatMap((a) => a.textures), [assets]);
   const primaryPath = choosePrimaryVehicleYft(entries)?.path;
   const primaryStem = stem(primaryPath);
   const vehicleAsset = useMemo(() => {
-    const pool = primaryStem ? yfts.filter((asset) => stem(asset.fileName) === primaryStem) : yfts;
-    return [...(pool.length ? pool : yfts)].sort((a, b) => (/_hi\.yft$/i.test(b.fileName) ? 1 : 0) - (/_hi\.yft$/i.test(a.fileName) ? 1 : 0))[0];
+    const pool = primaryStem ? yfts.filter((a) => stem(a.fileName) === primaryStem) : yfts;
+    return [...(pool.length ? pool : yfts)].sort((a, b) => Number(/_hi\.yft$/i.test(b.fileName)) - Number(/_hi\.yft$/i.test(a.fileName)))[0];
   }, [yfts, primaryStem]);
-  const vehicleMeshes = useMemo(() => vehicleAsset?.drawables.flatMap((drawable) => drawable.meshes).filter((mesh) => mesh.lod === 0 && !physicsMesh(mesh) && !mesh.previewOnly) || [], [vehicleAsset]);
-  const selectedMeshes = useMemo(() => vehicleMeshes.filter((mesh) => selectedIds.has(mesh.id)), [vehicleMeshes, selectedIds]);
-  const projection = useMemo(() => selectedMeshes.length ? buildSixViewProjection(selectedMeshes) : null, [selectedMeshes]);
+  const vehicleMeshes = useMemo(() => vehicleAsset?.drawables.flatMap((d) => d.meshes).filter((m) => m.lod === 0 && !physicsMesh(m) && !m.previewOnly) || [], [vehicleAsset]);
+  const selectedMeshes = useMemo(() => vehicleMeshes.filter((m) => selectedIds.has(m.id)), [vehicleMeshes, selectedIds]);
   const visiblePanels = useMemo(() => vehicleMeshes.filter((mesh) => {
-    const text = `${mesh.name} ${mesh.drawableName} ${liveryPanelLabel(mesh)}`.toLowerCase();
+    const text = `${mesh.name} ${mesh.drawableName} ${mesh.materialName} ${liveryPanelLabel(mesh)}`.toLowerCase();
     return !search || text.includes(search.toLowerCase());
   }), [vehicleMeshes, search]);
-  const selectedTriCount = useMemo(() => selectedMeshes.reduce((sum, mesh) => sum + Math.floor(mesh.indices.length / 3), 0), [selectedMeshes]);
-  const nativeLiveryTargets = useMemo(() => selectedMeshes.map((mesh) => ({ mesh, ref: nativeLiveryReference(mesh) })).filter((item) => item.ref), [selectedMeshes]);
-  const nativeLiveryReady = useMemo(() => selectedMeshes.length > 0 && nativeLiveryTargets.length === selectedMeshes.length && nativeLiveryTargets.every(({ mesh, ref }) => {
-    const channel = ref?.uvChannel ?? 1;
-    return Boolean(mesh.source?.uvSets?.some((set) => set.channel === channel) || mesh.source?.uvChannel === channel);
-  }), [selectedMeshes, nativeLiveryTargets]);
-  const exportModeLabel = nativeLiveryReady ? "Native Livery UV#2" : "Universal Bake";
+
+  // This plan is intentionally PER-TRIANGLE. The previous implementation stored
+  // one projected UV per shared vertex, which is why top/side seams became a web.
+  const sheetPlan = useMemo(() => selectedMeshes.length ? buildPhotoshopLiverySheet(selectedMeshes, { includeUnderside }) : null, [selectedMeshes, includeUnderside]);
+  const triCount = useMemo(() => selectedMeshes.reduce((n, m) => n + Math.floor(m.indices.length / 3), 0), [selectedMeshes]);
 
   useEffect(() => {
-    if (!projection || !selectedMeshes.length) { setGuideCanvas(null); return; }
-    const canvas = makeCanvas(sheetSize, sheetSize); drawLiveryGuide(canvas, selectedMeshes, projection.uvOverrides); setGuideCanvas(canvas);
-  }, [projection, selectedMeshes, sheetSize]);
+    const canvas = guideRef.current;
+    if (!canvas || !sheetPlan) return;
+    canvas.width = sheetSize;
+    canvas.height = sheetSize;
+    drawPhotoshopLiveryGuide(canvas, selectedMeshes, sheetPlan, { transparent: true, labels: true });
+  }, [sheetPlan, selectedMeshes, sheetSize]);
+
+  // A template change invalidates an art file painted against the previous map.
+  useEffect(() => { setArtCanvas(null); }, [sheetSize, includeUnderside, selectedIds]);
 
   const loadVehicle = async (files: File[]) => {
-    setLoading(true); setNotice("Lendo YFT, materiais, painéis e texturas…");
+    const start = performance.now();
+    setLoading(true);
+    setElapsed(0);
+    setNotice("Abrindo o resource e lendo YFT/YTD…");
+    const timer = window.setInterval(() => setElapsed(Math.floor((performance.now() - start) / 1000)), 500);
     try {
       const [parsed, resourceEntries] = await Promise.all([parseUploads(files), collectResourceEntries(files)]);
-      const vehicleAssets = parsed.assets.filter((asset) => asset.kind === "yft");
-      if (!vehicleAssets.length) throw new Error("Nenhum YFT foi encontrado.");
-      setSourceFiles(files); setEntries(resourceEntries); setAssets(parsed.assets); setStep("panels"); setLiveryCanvas(null); setPreviewCanvas(null);
-      const primary = choosePrimaryVehicleYft(resourceEntries); const pStem = stem(primary?.path);
-      const best = vehicleAssets.find((asset) => pStem && stem(asset.fileName) === pStem && /_hi\.yft$/i.test(asset.fileName)) || vehicleAssets.find((asset) => !pStem || stem(asset.fileName) === pStem) || vehicleAssets[0];
-      const meshes = best.drawables.flatMap((drawable) => drawable.meshes).filter((mesh) => mesh.lod === 0 && !physicsMesh(mesh) && !mesh.previewOnly);
-      const auto = new Set(meshes.filter(isPaintableVehicleMesh).map((mesh) => mesh.id)); setSelectedIds(auto);
-      await saveWorkspaceFiles("atlas-livery-mapper-source", files).catch(() => undefined); void saveUploadedFiles(files, "livery-mapper").catch(() => undefined);
-      setNotice(`${best.fileName}: ${meshes.length} painéis renderizáveis · ${auto.size} selecionados automaticamente.`);
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Falha ao abrir o veículo."); }
-    finally { setLoading(false); }
+      setNotice("Detectando carroceria e preparando as seis vistas…");
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const vehicleAssets = parsed.assets.filter((a) => a.kind === "yft");
+      if (!vehicleAssets.length) throw new Error("Nenhum .yft foi encontrado no arquivo.");
+      if (!parsed.assets.some((a) => a.kind === "ytd")) throw new Error("Nenhum .ytd foi encontrado. Envie o resource completo do carro.");
+      const primary = choosePrimaryVehicleYft(resourceEntries);
+      const pStem = stem(primary?.path);
+      const best = vehicleAssets.find((a) => pStem && stem(a.fileName) === pStem && /_hi\.yft$/i.test(a.fileName)) || vehicleAssets.find((a) => !pStem || stem(a.fileName) === pStem) || vehicleAssets[0];
+      const meshes = best.drawables.flatMap((d) => d.meshes).filter((m) => m.lod === 0 && !physicsMesh(m) && !m.previewOnly);
+      const auto = meshes.filter(isPaintableVehicleMesh).filter((m) => preferredBodyTexture(m, parsed.assets.filter((a) => a.kind === "ytd").flatMap((a) => a.textures)));
+      if (!auto.length) throw new Error("O ATLAS não conseguiu provar quais meshes usam a textura de carroceria. Use um veículo desbloqueado com YFT + YTD.");
+      setEntries(resourceEntries);
+      setAssets(parsed.assets);
+      setSelectedIds(new Set(auto.map((m) => m.id)));
+      setArtCanvas(null);
+      await saveWorkspaceFiles("atlas-livery-mapper-source", files).catch(() => undefined);
+      void saveUploadedFiles(files, "livery-mapper").catch(() => undefined);
+      const seconds = Math.max(1, Math.round((performance.now() - start) / 1000));
+      setNotice(`UV organizada pronta em ${seconds}s · ${auto.length} painéis · baixe o template, faça a arte e envie o PNG de volta.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Falha ao processar o veículo.");
+      setEntries([]); setAssets([]); setSelectedIds(new Set());
+    } finally {
+      window.clearInterval(timer);
+      setElapsed(Math.floor((performance.now() - start) / 1000));
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
-    if (recoveredRef.current) return; recoveredRef.current = true;
+    if (recoveredRef.current) return;
+    recoveredRef.current = true;
     void loadWorkspaceFiles("atlas-livery-mapper-source").then((files) => { if (files.length) void loadVehicle(files); }).catch(() => undefined);
     return () => { void clearWorkspaceFiles("atlas-livery-mapper-source").catch(() => undefined); };
   }, []);
 
-  const togglePanel = (id: string) => setSelectedIds((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-  const selectBodyOnly = () => setSelectedIds(new Set(vehicleMeshes.filter(isPaintableVehicleMesh).map((mesh) => mesh.id)));
+  const togglePanel = (id: string) => setSelectedIds((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
-  const createSheet = () => {
-    if (!selectedMeshes.length || !projection || !guideCanvas) { setNotice("Selecione pelo menos um painel pintável."); return; }
-    setStep("paint"); setNotice(`Sheet ${sheetSize}×${sheetSize} criado com ${selectedMeshes.length} painéis. Importe uma arte ou pinte em camadas.`);
-  };
-
-  const onComposite = (canvas: HTMLCanvasElement) => {
-    setLiveryCanvas(canvas);
-    const preview = makeCanvas(canvas.width, canvas.height); const ctx = preview.getContext("2d"); if (ctx) { ctx.fillStyle = "#e8e8e8"; ctx.fillRect(0, 0, preview.width, preview.height); ctx.drawImage(canvas, 0, 0); }
-    setPreviewCanvas(preview); setPreviewRevision((value) => value + 1);
-  };
-
-  const exportResource = async () => {
-    if (!liveryCanvas || !projection || !selectedMeshes.length) { setNotice("Crie o sheet e adicione sua arte antes de exportar."); return; }
-    setBuilding(true); setNotice(nativeLiveryReady ? "Gravando UV de livery no canal nativo e reconstruindo YTD…" : "Bakeando a livery nos materiais originais sem alterar geometria…");
+  const importArt = async (file: File) => {
     try {
-      const replacedEntries = new Map<string, Uint8Array>();
-      let rebuiltTextureCount = 0;
+      const canvas = await imageFileToCanvas(file, sheetSize);
+      setArtCanvas(canvas);
+      setNotice(file.type === "image/png" ? `Arte carregada em ${sheetSize}×${sheetSize}. Agora é só gerar o YTD.` : `Arte convertida para ${sheetSize}×${sheetSize}. PNG é recomendado.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Falha ao carregar a arte.");
+    }
+  };
 
-      if (nativeLiveryReady) {
-        const targetRefs = nativeLiveryTargets.map(({ ref }) => ref!).filter(Boolean);
-        const targetNames = Array.from(new Set(targetRefs.map((ref) => ref.name.toLowerCase())));
-        const imageCtx = liveryCanvas.getContext("2d", { willReadFrequently: true }); if (!imageCtx) throw new Error("Falha ao preparar a livery.");
-        const image = imageCtx.getImageData(0, 0, liveryCanvas.width, liveryCanvas.height);
+  const exportYtd = async () => {
+    if (!sheetPlan || !artCanvas || !selectedMeshes.length) {
+      setNotice("Baixe o template, faça a arte e envie o PNG antes de gerar o YTD.");
+      return;
+    }
+    setExporting(true);
+    setNotice("Reprojetando a arte da UV organizada para a UV original do carro…");
+    try {
+      const targets = new Map<string, ExportTexture>();
+      for (const mesh of selectedMeshes) {
+        const texture = preferredBodyTexture(mesh, textures);
+        if (!texture) continue;
+        const entry = ytdEntryForTexture(entries, texture);
+        if (!entry) continue;
+        const key = `${entry.path.toLowerCase()}::${texture.name.toLowerCase()}`;
+        let target = targets.get(key);
+        if (!target) {
+          target = { texture, entry, canvas: textureCanvas(texture), meshes: [] };
+          targets.set(key, target);
+        }
+        target.meshes.push(mesh);
+      }
+      if (!targets.size) throw new Error("Nenhuma textura diffuse de carroceria foi vinculada aos painéis detectados.");
 
-        const targetTextures = textures.filter((texture) => targetNames.includes(texture.name.toLowerCase()));
-        if (!targetTextures.length) throw new Error("O shader aponta para um slot de livery, mas a textura correspondente não foi encontrada no YTD.");
-        const perYtd = new Map<string, ParsedTexture[]>();
-        for (const texture of targetTextures) {
-          const entry = ytdEntryForTexture(entries, texture); if (!entry) continue;
-          const list = perYtd.get(entry.path) || []; list.push(texture); perYtd.set(entry.path, list);
-        }
-        for (const [path, targetList] of perYtd) {
-          const entry = entries.find((item) => item.path === path); if (!entry) continue;
-          const replacements = targetList.map((texture) => ({
-            name: texture.name,
-            rgba: new Uint8Array(image.data),
-            width: liveryCanvas.width,
-            height: liveryCanvas.height,
-            targetWidth: Math.max(texture.width, sheetSize),
-            targetHeight: Math.max(texture.height, sheetSize),
-          }));
-          replacedEntries.set(path, rebuildYtd(entry.bytes, replacements)); rebuiltTextureCount += replacements.length;
-        }
+      let bakedTriangles = 0;
+      for (const target of targets.values()) {
+        for (const mesh of target.meshes) bakedTriangles += bakeSheetIntoOriginalTexture(target.canvas, artCanvas, mesh, sheetPlan);
+      }
+      if (!bakedTriangles) throw new Error("Nenhum triângulo pôde ser reprojetado. O YFT pode usar um layout ainda não suportado.");
 
-        const selectedNames = new Set(selectedMeshes.map(normalizedMeshName));
-        const relatedAssets = yfts.filter((asset) => !primaryStem || stem(asset.fileName) === primaryStem);
-        for (const asset of relatedAssets) {
-          const relatedMeshes = asset.drawables.flatMap((drawable) => drawable.meshes).filter((mesh) => selectedNames.has(normalizedMeshName(mesh)) && !physicsMesh(mesh) && !mesh.previewOnly);
-          if (!relatedMeshes.length) continue;
-          const lodProjection = buildSixViewProjection(relatedMeshes, projection.bounds);
-          const patches = relatedMeshes.flatMap((mesh) => {
-            const ref = nativeLiveryReference(mesh); if (!ref || !mesh.source) return [];
-            const channel = ref.uvChannel ?? 1;
-            const uvs = lodProjection.uvOverrides[mesh.id]; if (!uvs) return [];
-            return [{ meshId: mesh.id, source: mesh.source, uvs, channel }];
-          });
-          if (!patches.length) continue;
-          const entry = entries.find((item) => extOf(item.path) === "yft" && fileKey(item.path) === fileKey(asset.fileName));
-          if (!entry) continue;
-          replacedEntries.set(entry.path, patchDrawableUvs(entry.bytes, patches));
-        }
-        const modelName = primaryStem || stem(vehicleAsset?.fileName);
-        const slot = Math.max(1, ...targetNames.map((name) => liverySlotFromTextureName(name)));
-        const decoder = new TextDecoder("utf-8", { fatal: false });
-        const encoder = new TextEncoder();
-        for (const entry of entries) {
-          const name = baseName(entry.path).toLowerCase();
-          if (name === "vehicles.meta" && modelName) {
-            const patched = patchVehiclesMetaForLivery(decoder.decode(entry.bytes), modelName);
-            if (patched.changed) replacedEntries.set(entry.path, encoder.encode(patched.xml));
-          }
-          if (name === "carvariations.meta" && modelName) {
-            const patched = patchCarvariationsMetaForLivery(decoder.decode(entry.bytes), modelName, slot);
-            if (patched.changed) replacedEntries.set(entry.path, encoder.encode(patched.xml));
-          }
-        }
-      } else {
-        const targets = new Map<string, ExportTexture>();
-        for (const mesh of selectedMeshes) {
-          const texture = preferredBodyTexture(mesh, textures); if (!texture) continue;
-          const entry = ytdEntryForTexture(entries, texture); if (!entry) continue;
-          const key = `${entry.path.toLowerCase()}::${texture.name.toLowerCase()}`;
-          if (!targets.has(key)) targets.set(key, { texture, entry, canvas: textureCanvas(texture) });
-          bakeMeshToTexture(targets.get(key)!.canvas, liveryCanvas, mesh, projection.uvOverrides[mesh.id]);
-        }
-        if (!targets.size) throw new Error("Nenhum diffuse de carroceria foi vinculado aos painéis selecionados. Tente selecionar a carroceria/portas/capô e deixe vidros/rodas fora.");
-        const perYtd = new Map<string, Array<ExportTexture>>();
-        for (const target of targets.values()) { const list = perYtd.get(target.entry.path) || []; list.push(target); perYtd.set(target.entry.path, list); }
-        for (const [path, targetList] of perYtd) {
-          const original = targetList[0].entry.bytes;
-          const replacements = targetList.map(({ texture, canvas }) => {
-            const ctx = canvas.getContext("2d", { willReadFrequently: true }); if (!ctx) throw new Error(`Falha ao preparar ${texture.name}.`);
-            const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            return { name: texture.name, rgba: new Uint8Array(image.data), width: canvas.width, height: canvas.height, targetWidth: texture.width, targetHeight: texture.height };
-          });
-          replacedEntries.set(path, rebuildYtd(original, replacements)); rebuiltTextureCount += replacements.length;
-        }
+      setNotice("Recriando YTD, compressão e mipmaps…");
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const perYtd = new Map<string, ExportTexture[]>();
+      for (const target of targets.values()) {
+        const list = perYtd.get(target.entry.path) || [];
+        list.push(target);
+        perYtd.set(target.entry.path, list);
       }
 
-      const zip = new JSZip();
-      for (const entry of entries) zip.file(entry.path, replacedEntries.get(entry.path) || entry.bytes);
-      const guide = guideCanvas ? await new Promise<Blob | null>((resolve) => guideCanvas.toBlob(resolve, "image/png")) : null; if (guide) zip.file("livery_sheet.png", guide);
-      const finalArt = await new Promise<Blob | null>((resolve) => liveryCanvas.toBlob(resolve, "image/png")); if (finalArt) zip.file("livery_design.png", finalArt);
-      zip.file("ATLAS_LIVERY_MAPPER.txt", `ATLAS Livery Mapper
+      const outputs: Array<{ path: string; bytes: Uint8Array }> = [];
+      for (const [path, list] of perYtd) {
+        const original = list[0].entry.bytes;
+        const replacements = list.map(({ texture, canvas }) => {
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          if (!ctx) throw new Error(`Falha ao preparar ${texture.name}.`);
+          const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          // Keep the original texture dimensions. The Photoshop sheet is only a
+          // clean editing coordinate system; it is inverse-baked back to the real UV.
+          return { name: texture.name, rgba: new Uint8Array(image.data), width: canvas.width, height: canvas.height, targetWidth: texture.width, targetHeight: texture.height };
+        });
+        outputs.push({ path, bytes: rebuildYtd(original, replacements) });
+      }
 
-Painéis: ${selectedMeshes.length}
-Triângulos: ${selectedTriCount}
-Sheet: ${sheetSize}x${sheetSize}
-Modo: ${exportModeLabel}
-
-${nativeLiveryReady ? "O carro já possuía sampler/canal de livery compatível. O ATLAS gravou o novo sheet no UV nativo de livery e espelhou o patch nos YFTs/LODs correspondentes." : "O carro não possui um canal de livery editável comprovado em todos os painéis. A arte foi bakeada de volta nos diffuse originais, preservando o YFT."}`);
-      const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
-      await downloadBlobWithCredits(blob, `${primaryStem || "vehicle"}-livery.zip`, "textureeditor");
-      setNotice(`Export concluído · ${exportModeLabel} · ${rebuiltTextureCount} textura(s) · ${selectedMeshes.length} painéis.`);
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Falha ao exportar a livery."); }
-    finally { setBuilding(false); }
+      if (outputs.length === 1) {
+        const out = outputs[0];
+        await downloadBlobWithCredits(new Blob([out.bytes.slice().buffer], { type: "application/octet-stream" }), baseName(out.path), "textureeditor");
+      } else {
+        const zip = new JSZip();
+        for (const out of outputs) zip.file(out.path, out.bytes);
+        zip.file("ATLAS_LIVERY.txt", `UV Photoshop: ${sheetSize}x${sheetSize}\nPainéis: ${selectedMeshes.length}\nTriângulos reprojetados: ${bakedTriangles}\n\nA arte foi bakeada de volta nas UVs originais. Os YFTs não precisam ser substituídos neste modo.`);
+        const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
+        await downloadBlobWithCredits(blob, `${primaryStem || "vehicle"}-ytd-livery.zip`, "textureeditor");
+      }
+      setNotice(`Pronto · ${bakedTriangles.toLocaleString("pt-BR")} triângulos reprojetados · ${outputs.length} YTD gerado(s). Coloque o YTD no stream do carro.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Falha ao gerar o YTD.");
+    } finally {
+      setExporting(false);
+    }
   };
 
-  const liveIds = useMemo(() => new Set(selectedMeshes.map((mesh) => mesh.id)), [selectedMeshes]);
+  const selectedForPreview = useMemo(() => new Set(selectedMeshes.map((m) => m.id)), [selectedMeshes]);
+  const viewSummary = sheetPlan ? Object.entries(sheetPlan.viewCounts).filter(([, count]) => count > 0).map(([name, count]) => `${name} ${count}`).join(" · ") : "";
 
-  return <ToolShell title="LIVERY MAPPER" badge="BETA" onBack={onBack} status="YFT / SHEET / LIVE 3D">
+  return <ToolShell title="LIVERY MAPPER" badge="PHOTOSHOP FLOW" onBack={onBack} status="ZIP → UV ORGANIZADA → PNG → YTD">
     <input ref={sourceInput} hidden type="file" multiple accept=".zip,.oiv,.rpf,.yft,.ytd,.meta,.xml" onChange={(event) => { const files = Array.from(event.target.files || []); if (files.length) void loadVehicle(files); event.currentTarget.value = ""; }}/>
-    {!vehicleAsset ? <button className="tool-drop-large" onClick={() => sourceInput.current?.click()} disabled={loading}>{loading ? <ThoughtLine working label="Lendo o veículo…" steps={["Abrindo resource", "Lendo painéis", "Resolvendo materiais", "Preparando preview"]} fontSize={12} showTimer/> : <><UploadCloud size={30}/><strong>Abra o veículo</strong><span>Resource ZIP ou YFT + YTD</span><b>{notice}</b></>}</button> : <div className="atlas-livery-mapper">
-      <header className="atlas-livery-head"><div><Layers3 size={16}/><strong>{vehicleAsset.fileName}</strong><span>{step === "panels" ? "1 · escolher painéis" : "2 · pintar e exportar"}</span></div><nav><button className={step === "panels" ? "active" : ""} onClick={() => setStep("panels")}>1 · Painéis</button><ChevronRight size={12}/><button className={step === "paint" ? "active" : ""} disabled={!projection} onClick={() => projection && setStep("paint")}>2 · Pintar</button></nav><button onClick={() => sourceInput.current?.click()}><UploadCloud size={13}/> Trocar carro</button></header>
-      {step === "panels" ? <div className="atlas-livery-pick-layout">
-        <main className="atlas-livery-vehicle"><ModelPreview meshes={vehicleMeshes} textures={textures} selectedIds={selectedIds} onPick={(id) => togglePanel(id)} framing="vehicle" textureDomain="vehicle" showGrid showroom viewportQuality="high" maxFps={30}/><div className="atlas-livery-hint">Clique no carro para marcar/desmarcar painéis · arraste para orbitar</div></main>
-        <aside className="atlas-livery-panel-side"><section><header><b>PAINÉIS</b><span>{selectedIds.size} selecionados</span></header><label className="atlas-livery-search"><Search size={13}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar painel…"/></label><div className="atlas-livery-panel-list">{visiblePanels.map((mesh) => <button key={mesh.id} className={selectedIds.has(mesh.id) ? "selected" : ""} onClick={() => togglePanel(mesh.id)}><span className="check">{selectedIds.has(mesh.id) && <Check size={11}/>}</span><span><b>{liveryPanelLabel(mesh)}</b><small>{mesh.name} · {Math.floor(mesh.indices.length / 3).toLocaleString("pt-BR")} tris</small></span></button>)}</div><div className="atlas-livery-list-actions"><button onClick={() => setSelectedIds(new Set())}>Limpar</button><button onClick={selectBodyOnly}>Só carroceria</button></div></section><section><header><b>CRIAR SHEET</b></header><label>Resolução<select value={sheetSize} onChange={(event) => setSheetSize(Number(event.target.value))}><option value={1024}>1024</option><option value={2048}>2048 · recomendado</option><option value={4096}>4096</option></select></label><div className="atlas-livery-metrics"><span><b>{selectedMeshes.length}</b> painéis</span><span><b>{selectedTriCount.toLocaleString("pt-BR")}</b> tris</span></div><button className="tool-primary" onClick={createSheet} disabled={!selectedMeshes.length}><Sparkles size={14}/> Gerar livery sheet</button><p>O ATLAS usa projeção em seis vistas para gerar um sheet legível e depois bakeia a arte de volta nas UVs originais.</p></section></aside>
-      </div> : <div className="atlas-livery-paint-layout">
-        <main className="atlas-livery-workbench"><TextureWorkbench ref={workbenchRef} width={sheetSize} height={sheetSize} title="Livery Sheet" guideCanvas={guideCanvas} transparentBase onComposite={onComposite} compositeThrottleMs={90}/></main>
-        <aside className="atlas-livery-live-side"><section className="atlas-livery-preview"><header><b>SEU CARRO</b><span>LIVE</span></header><div><ModelPreview meshes={vehicleMeshes} textures={textures} framing="vehicle" textureDomain="vehicle" uvOverrides={projection?.uvOverrides} liveTextureCanvas={previewCanvas} liveTextureName="atlas_livery_live" liveTextureMeshIds={liveIds} liveTextureFlipY showGrid showroom viewportQuality="high" maxFps={30} selectionTint={false}/></div></section><section><header><b>SHEET</b></header><button onClick={() => guideCanvas && pngDownload(guideCanvas, `${primaryStem || "vehicle"}-livery-template.png`)}><Download size={13}/> Baixar template</button><button onClick={() => workbenchRef.current?.exportPng().then((blob) => { const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `${primaryStem || "vehicle"}-livery.png`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); })}><FileImage size={13}/> Baixar arte</button></section><section className="atlas-livery-export"><header><b>EXPORTAR</b><span>{exportModeLabel}</span></header><p>{nativeLiveryReady ? "Slot de livery nativo detectado: o sheet será ligado ao canal UV de livery e aplicado também aos YFTs/LODs correspondentes." : "Sem slot de livery nativo comprovado em todos os painéis: o ATLAS usa bake universal e preserva o YFT."}</p><button className="tool-primary" disabled={building || !liveryCanvas} onClick={() => void exportResource()}>{building ? <LoaderCircle className="spin" size={14}/> : <Download size={14}/>} Exportar resource</button></section><small className="atlas-livery-notice">{notice}</small></aside>
-      </div>}
+    <input ref={artInput} hidden type="file" accept="image/png,image/webp,image/jpeg" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importArt(file); event.currentTarget.value = ""; }}/>
+
+    {!vehicleAsset ? <button className="tool-drop-large" onClick={() => sourceInput.current?.click()} disabled={loading}>
+      {loading ? <ThoughtLine working label={`Organizando UV… ${elapsed}s`} steps={["Abrindo resource", "Lendo YFT/YTD", "Detectando carroceria", "Projetando 6 vistas", "Montando template"]} fontSize={12} showTimer/> : <><UploadCloud size={30}/><strong>Enviar veículo</strong><span>ZIP completo ou YFT + YTD</span><b>{notice}</b></>}
+    </button> : <div className="atlas-livery-mapper atlas-livery-photoshop-flow">
+      <header className="atlas-livery-head"><div><WandSparkles size={16}/><strong>{vehicleAsset.fileName}</strong><span>UV organizada automaticamente</span></div><nav><button className="active">1 · UV pronta</button><span>→</span><button className={artCanvas ? "active" : ""}>2 · Arte</button><span>→</span><button className={artCanvas ? "active" : ""}>3 · YTD</button></nav><button onClick={() => sourceInput.current?.click()}><UploadCloud size={13}/> Trocar carro</button></header>
+
+      <div className="atlas-livery-paint-layout atlas-livery-sheet-layout">
+        <main className="atlas-livery-sheet-main">
+          <div className="atlas-livery-sheet-toolbar"><div><b>UVMAP ORGANIZADA</b><span>{sheetSize}×{sheetSize} · {selectedMeshes.length} painéis · {triCount.toLocaleString("pt-BR")} tris</span></div><div><button onClick={() => guideRef.current && downloadCanvas(guideRef.current, `${primaryStem || "vehicle"}-uvmap-organizada.png`)}><Download size={13}/> Baixar UVMap</button><button className="tool-primary" onClick={() => artInput.current?.click()}><ImagePlus size={13}/> Enviar arte pronta</button></div></div>
+          <div className="atlas-livery-sheet-canvas-wrap">
+            <canvas ref={guideRef}/>
+            {artCanvas && <canvas className="atlas-livery-art-overlay" ref={(node) => { if (!node) return; node.width = sheetSize; node.height = sheetSize; const ctx = node.getContext("2d"); ctx?.clearRect(0, 0, sheetSize, sheetSize); ctx?.drawImage(artCanvas, 0, 0); }}/>}          
+          </div>
+          <div className="atlas-livery-sheet-foot"><span>{viewSummary}</span><b>O template é só para editar. A exportação reprojeta sua arte para a UV original antes de escrever o YTD.</b></div>
+        </main>
+
+        <aside className="atlas-livery-live-side">
+          <section className="atlas-livery-preview"><header><b>CARRO</b><span>PAINÉIS DETECTADOS</span></header><div><ModelPreview meshes={vehicleMeshes} textures={textures} selectedIds={selectedForPreview} framing="vehicle" textureDomain="vehicle" showGrid showroom viewportQuality="high" maxFps={30}/></div></section>
+          <section><header><b>FLUXO</b><span>SEM UV BUGADA</span></header><p>1. O ATLAS cria uma folha em 6 vistas usando normal de cada triângulo, sem depender da UV bagunçada original.<br/>2. Você baixa o PNG e faz a arte no Photoshop.<br/>3. Envia o PNG pronto.<br/>4. O ATLAS bakeia triângulo por triângulo na textura original e entrega o YTD.</p></section>
+          <section><header><b>TEMPLATE</b><span>AJUSTES</span></header><label>Resolução<select value={sheetSize} onChange={(event) => setSheetSize(Number(event.target.value))}><option value={1024}>1024</option><option value={2048}>2048 · recomendado</option><option value={4096}>4096</option></select></label><label className="atlas-livery-check"><input type="checkbox" checked={includeUnderside} onChange={(event) => setIncludeUnderside(event.target.checked)}/> Incluir parte de baixo</label></section>
+          <section><header><b>PAINÉIS</b><span>{selectedIds.size}</span></header><label className="atlas-livery-search"><Search size={13}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Ajustar detecção…"/></label><div className="atlas-livery-panel-list atlas-livery-panel-list-compact">{visiblePanels.map((mesh) => <button key={mesh.id} className={selectedIds.has(mesh.id) ? "selected" : ""} onClick={() => togglePanel(mesh.id)}><span className="check">{selectedIds.has(mesh.id) && <Check size={11}/>}</span><span><b>{liveryPanelLabel(mesh)}</b><small>{mesh.name}</small></span></button>)}</div></section>
+          <section className="atlas-livery-export"><header><b>GERAR YTD</b><span>{artCanvas ? "ARTE PRONTA" : "AGUARDANDO PNG"}</span></header><p>O YFT original fica intacto neste modo. O resultado é um YTD já alinhado ao UV real do carro.</p><button className="tool-primary" disabled={!artCanvas || exporting || !sheetPlan} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={14}/> : <FileImage size={14}/>} {exporting ? "Gerando YTD…" : "Baixar YTD pronto"}</button></section>
+          <small className="atlas-livery-notice">{notice}</small>
+        </aside>
+      </div>
     </div>}
   </ToolShell>;
 }
