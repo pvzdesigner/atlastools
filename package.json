@@ -1,6 +1,6 @@
 {
   "name": "atlas-fivem-tools",
-  "version": "8.34.2",
+  "version": "8.35.0",
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
@@ -27,7 +27,8 @@
     "test:livery-placeholder": "node scripts/test-livery-placeholder-v8332.mjs",
     "test:livery-uv-bridge": "node scripts/test-livery-uv-bridge-v8340.mjs",
     "test:login-clerk": "node scripts/test-login-clerk-v8341.mjs",
-    "test:workspace-login": "node scripts/test-workspace-login-v8342.mjs"
+    "test:workspace-login": "node scripts/test-workspace-login-v8342.mjs",
+    "test:true-livery-repack": "node scripts/test-true-livery-repack-v8350.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "7.8.0",

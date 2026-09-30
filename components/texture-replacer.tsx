@@ -10,7 +10,9 @@ import type { ParsedAsset, ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { decodeTextureReplacement } from "@/lib/ped-studio/replacement";
 import { downloadBlobWithCredits } from "@/lib/credits/client";
 import { choosePrimaryVehicleYft } from "@/lib/vehicle/primary-resource";
-import { detectUvChannelCopyPlan, type UvChannelCopyPlan } from "@/lib/texture/uv-organizer";
+import { isPaintableVehicleMesh } from "@/lib/vehicle/livery-mapper";
+import { buildTrueLiveryRepackOverrides, buildTrueLiveryRepackPlan, detectUvChannelCopyPlan, originalUvToPacked, transferTrueLiveryRepackPlan, validateTrueLiveryRepackPlan, type LiveryRepackPlan, type UvChannelCopyPlan } from "@/lib/texture/uv-organizer";
+import { drawOrganizedGuide, renderOriginalIntoOrganized } from "@/lib/texture/uv-bake";
 import { analyzeVehicleMeshes, normalizeVehicleWheels } from "@/lib/vehicle/classifier";
 import { disposeModel, loadBrowserModel, type BrowserLoadedModel } from "@/lib/browser-model";
 import { saveUploadedFiles } from "@/lib/browser/upload-library";
@@ -300,6 +302,76 @@ function buildLiveryUvBridgePatches(texture: ParsedTexture, meshes: ParsedMesh[]
   return { bridge, byFile };
 }
 
+function liveryRepackSourceMeshes(texture: ParsedTexture | undefined, meshes: ParsedMesh[], bridge: LiveryUvBridge | null) {
+  if (!texture) return [] as ParsedMesh[];
+  return allMatchingUvMeshes(meshes, texture).map((mesh) => {
+    const ref = textureReferenceForMesh(mesh, texture);
+    const targetChannel = ref?.uvChannel ?? mesh.uvChannel ?? 0;
+    if (bridge && targetChannel === bridge.plan.targetChannel) {
+      const sourceSet = (mesh.uvSets || []).find((set) => set.channel === bridge.plan.sourceChannel && set.uvs.length === mesh.uvs.length);
+      if (sourceSet) return { ...mesh, uvs: sourceSet.uvs, uvChannel: targetChannel };
+    }
+    return meshForSelectedTextureUv(mesh, texture);
+  }).filter((mesh) => Boolean(mesh.source?.fileName) && !mesh.source?.synthetic && !mesh.previewOnly && isPaintableVehicleMesh(mesh));
+}
+
+function primaryRepackMeshes(meshes: ParsedMesh[]) {
+  const groups = new Map<string, ParsedMesh[]>();
+  for (const mesh of meshes) {
+    const key = baseName(mesh.source?.fileName || mesh.drawableName || "model").toLowerCase();
+    const list = groups.get(key) || []; list.push(mesh); groups.set(key, list);
+  }
+  const ranked = [...groups.values()].sort((a, b) => {
+    const score = (group: ParsedMesh[]) => { const lod0 = group.filter((mesh) => mesh.lod === 0); const pool = lod0.length ? lod0 : group; return pool.reduce((sum, mesh) => sum + mesh.indices.length, 0); };
+    return score(b) - score(a);
+  });
+  const fileGroup = ranked[0] || meshes;
+  const lod0 = fileGroup.filter((mesh) => mesh.lod === 0);
+  if (lod0.length) return lod0;
+  const minLod = Math.min(...fileGroup.map((mesh) => mesh.lod));
+  return fileGroup.filter((mesh) => mesh.lod === minLod);
+}
+
+function repackPatchMap(plan: LiveryRepackPlan, meshes: ParsedMesh[]) {
+  const overrides = buildTrueLiveryRepackOverrides(plan, meshes);
+  const byFile = new Map<string, DrawableUvPatch[]>();
+  for (const mesh of meshes) {
+    const uvs = overrides[mesh.id];
+    if (!uvs || !mesh.source?.fileName || mesh.source.synthetic) continue;
+    const key = baseName(mesh.source.fileName).toLowerCase();
+    const list = byFile.get(key) || [];
+    list.push({ meshId: mesh.id, source: mesh.source, uvs, channel: mesh.uvChannel ?? 0 });
+    byFile.set(key, list);
+  }
+  return { overrides, byFile };
+}
+
+function repackAllPatchMap(plan: LiveryRepackPlan, allMeshes: ParsedMesh[], primaryMeshes: ParsedMesh[]) {
+  const primaryFile = baseName(primaryMeshes[0]?.source?.fileName || "").toLowerCase();
+  const primaryLod = primaryMeshes[0]?.lod ?? 0;
+  const groups = new Map<string, { fileName: string; lod: number; meshes: ParsedMesh[] }>();
+  for (const mesh of allMeshes) {
+    const fileName = baseName(mesh.source?.fileName || "").toLowerCase(); if (!fileName) continue;
+    const key = `${fileName}::lod${mesh.lod}`; const current = groups.get(key) || { fileName, lod: mesh.lod, meshes: [] }; current.meshes.push(mesh); groups.set(key, current);
+  }
+  const overrides: Record<string, Float32Array> = {}; const byFile = new Map<string, DrawableUvPatch[]>(); const issues: string[] = [];
+  let matchedIslands = 0, totalIslands = 0;
+  for (const group of groups.values()) {
+    const direct = group.fileName === primaryFile && group.lod === primaryLod;
+    const result = direct
+      ? { overrides: buildTrueLiveryRepackOverrides(plan, group.meshes), matchedIslands: plan.islands.length, totalIslands: plan.islands.length, issues: [] as string[] }
+      : transferTrueLiveryRepackPlan(plan, group.meshes);
+    matchedIslands += result.matchedIslands; totalIslands += result.totalIslands;
+    issues.push(...result.issues.map((issue) => `${group.fileName} LOD${group.lod}: ${issue}`));
+    for (const [meshId, uvs] of Object.entries(result.overrides)) overrides[meshId] = uvs;
+    for (const mesh of group.meshes) {
+      const uvs = result.overrides[mesh.id]; if (!uvs || !mesh.source?.fileName || mesh.source.synthetic) continue;
+      const list = byFile.get(group.fileName) || []; list.push({ meshId: mesh.id, source: mesh.source, uvs, channel: mesh.uvChannel ?? 0 }); byFile.set(group.fileName, list);
+    }
+  }
+  return { overrides, byFile, issues, matchedIslands, totalIslands };
+}
+
 function canvasFromRgba(rgba: ArrayLike<number>, width: number, height: number) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, width);
@@ -390,6 +462,93 @@ function replacementFromCanvas(canvas: HTMLCanvasElement, fileName: string): Rep
   if (!ctx) throw new Error("Canvas de textura indisponível.");
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
   return { rgba: new Uint8Array(image.data), width: canvas.width, height: canvas.height, fileName };
+}
+
+const GTA_DXT1 = 0x31545844;
+const GTA_DXT5 = 0x35545844;
+
+function isPow2(value: number) { return value > 0 && (value & (value - 1)) === 0; }
+function nearestLiveryResolution(value: number): 1024 | 2048 | 4096 {
+  if (value <= 1024) return 1024;
+  if (value <= 2048) return 2048;
+  return 4096;
+}
+function chooseLiveryRepackResolution(texture: ParsedTexture, replacement?: Replacement): 1024 | 2048 | 4096 {
+  const original = Math.max(texture.width, texture.height);
+  if (texture.width === texture.height && isPow2(original) && original >= 1024 && original <= 4096) return original as 1024 | 2048 | 4096;
+  const incoming = replacement ? Math.max(replacement.width, replacement.height) : 0;
+  return nearestLiveryResolution(Math.max(2048, incoming || original));
+}
+function rgbaUsesAlpha(rgba: ArrayLike<number>) {
+  for (let index = 3; index < rgba.length; index += 4) if (rgba[index] < 250) return true;
+  return false;
+}
+function canvasBlob(canvas: HTMLCanvasElement) {
+  return new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Falha ao gerar PNG.")), "image/png"));
+}
+function blankTransparentCanvas(size: number) { const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size; return canvas; }
+
+const LIVERY_ZONE_COLORS: Record<string, string> = {
+  left: "rgba(69,142,255,.34)", right: "rgba(206,91,255,.34)", top: "rgba(82,220,160,.34)",
+  front: "rgba(255,177,64,.34)", rear: "rgba(255,92,92,.34)", misc: "rgba(176,187,194,.28)",
+};
+
+function drawLiveryColorId(plan: LiveryRepackPlan, size: number, onlyZone?: string) {
+  const canvas = blankTransparentCanvas(size);
+  const ctx = canvas.getContext("2d"); if (!ctx) return canvas;
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  for (const [islandIndex, island] of plan.islands.entries()) {
+    if (onlyZone && island.zone !== onlyZone) continue;
+    ctx.fillStyle = onlyZone ? (LIVERY_ZONE_COLORS[island.zone || "misc"] || LIVERY_ZONE_COLORS.misc) : `hsla(${(islandIndex * 67 + 18) % 360}, 78%, 62%, .34)`;
+    ctx.strokeStyle = "rgba(255,255,255,.65)"; ctx.lineWidth = Math.max(1, size / 2048);
+    for (const tri of island.triangles) {
+      const pts = tri.uv.map((point) => originalUvToPacked(island, point)) as [[number,number],[number,number],[number,number]];
+      ctx.beginPath(); ctx.moveTo(pts[0][0] * size, pts[0][1] * size); ctx.lineTo(pts[1][0] * size, pts[1][1] * size); ctx.lineTo(pts[2][0] * size, pts[2][1] * size); ctx.closePath(); ctx.fill();
+    }
+    const cx = (island.packed.x + island.packed.width / 2) * size, cy = (island.packed.y + island.packed.height / 2) * size;
+    if (island.packed.width * size > 70 && island.packed.height * size > 26) {
+      ctx.font = `700 ${Math.max(11, Math.round(size / 170))}px ui-monospace, monospace`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      const label = island.label; const metrics = ctx.measureText(label); const w = Math.min(island.packed.width * size - 5, metrics.width + 12);
+      if (w > 24) { ctx.fillStyle = "rgba(0,0,0,.72)"; ctx.fillRect(cx - w / 2, cy - 11, w, 22); ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fillText(label, cx, cy, Math.max(16, w - 8)); }
+    }
+  }
+  return canvas;
+}
+
+function drawLiveryPieceLayer(plan: LiveryRepackPlan, islandId: string, size: number, colorIndex: number) {
+  const canvas = blankTransparentCanvas(size); const ctx = canvas.getContext("2d"); if (!ctx) return canvas;
+  const island = plan.islands.find((item) => item.id === islandId); if (!island) return canvas;
+  ctx.fillStyle = `hsla(${(colorIndex * 67 + 18) % 360}, 78%, 62%, .46)`; ctx.strokeStyle = "rgba(255,255,255,.88)"; ctx.lineWidth = Math.max(1, size / 2048);
+  for (const tri of island.triangles) {
+    const pts = tri.uv.map((point) => originalUvToPacked(island, point)) as [[number,number],[number,number],[number,number]];
+    ctx.beginPath(); ctx.moveTo(pts[0][0] * size, pts[0][1] * size); ctx.lineTo(pts[1][0] * size, pts[1][1] * size); ctx.lineTo(pts[2][0] * size, pts[2][1] * size); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  const cx = (island.packed.x + island.packed.width / 2) * size, cy = (island.packed.y + island.packed.height / 2) * size;
+  ctx.font = `700 ${Math.max(12, Math.round(size / 160))}px ui-monospace, monospace`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "rgba(255,255,255,.95)"; ctx.fillText(island.label, cx, cy, Math.max(30, island.packed.width * size - 8));
+  return canvas;
+}
+
+async function buildLiveryTemplatePackage(plan: LiveryRepackPlan, stem: string) {
+  const zip = new JSZip(); const size = plan.resolution;
+  const outline = blankTransparentCanvas(size); const outlineCtx = outline.getContext("2d"); if (outlineCtx) drawOrganizedGuide(outlineCtx, plan, size, size, undefined, true);
+  const colorId = drawLiveryColorId(plan, size);
+  const empty = blankTransparentCanvas(size);
+  zip.file("01_CONTORNO_UV.png", await canvasBlob(outline));
+  zip.file("02_PECAS_COLORIDAS.png", await canvasBlob(colorId));
+  zip.file("03_LIVERY_VAZIA.png", await canvasBlob(empty));
+  for (const zone of ["left","right","top","front","rear","misc"]) {
+    zip.file(`grupos/${zone.toUpperCase()}.png`, await canvasBlob(drawLiveryColorId(plan, size, zone)));
+  }
+  for (const [index, island] of plan.islands.entries()) {
+    const safeName = fileSlug(island.label || island.id);
+    zip.file(`pecas/${String(index + 1).padStart(2, "0")}-${safeName}.png`, await canvasBlob(drawLiveryPieceLayer(plan, island.id, size, index)));
+  }
+  zip.file("UV_LAYOUT.json", JSON.stringify({
+    version: "8.35.0", resolution: size, paddingPxAt2048: plan.paddingPxAt2048, borderPxAt2048: plan.borderPxAt2048, globalScale: plan.globalScale,
+    islands: plan.infos.map((info) => ({ id: info.id, label: info.label, zone: info.zone, ambiguous: info.ambiguous, confidence: info.confidence, meshNames: info.meshNames, originalBounds: info.originalBounds, packed: info.packed })),
+  }, null, 2));
+  zip.file("LEIA-ME.txt", `ATLAS TRUE LIVERY REPACK\n\nEste pacote corresponde ao novo TEXCOORD do YFT. Não use estas artes com o YFT original.\nResolução: ${size}x${size}\nPadding mínimo equivalente a ${plan.paddingPxAt2048}px em 2048.\nBorda mínima equivalente a ${plan.borderPxAt2048}px em 2048.\nTransformações permitidas: mover, rotação de 90° e escala uniforme global.\nIlhas ambíguas: ${plan.ambiguousCount}.\n`);
+  return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
 
 function makePreviewCanvas(replacement: Replacement, target: ParsedTexture, transform: TextureTransform = DEFAULT_TEXTURE_TRANSFORM) {
@@ -570,8 +729,8 @@ function stageSize(texture: ParsedTexture, replacement: Replacement | undefined,
   };
 }
 
-function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal, transform, onTransformChange, technical = false, uvFlipV = true }: {
-  texture?: ParsedTexture; replacement?: Replacement; meshes: ParsedMesh[]; mode: StageMode; zoom: number; showOriginal: boolean; transform: TextureTransform; onTransformChange: (next: TextureTransform) => void; technical?: boolean; uvFlipV?: boolean;
+function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal, transform, onTransformChange, technical = false, uvFlipV = true, baseCanvasOverride = null }: {
+  texture?: ParsedTexture; replacement?: Replacement; meshes: ParsedMesh[]; mode: StageMode; zoom: number; showOriginal: boolean; transform: TextureTransform; onTransformChange: (next: TextureTransform) => void; technical?: boolean; uvFlipV?: boolean; baseCanvasOverride?: HTMLCanvasElement | null;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const uvOverlayRef = useRef<HTMLCanvasElement | null>(null);
@@ -597,7 +756,7 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
         baseCtx.fillStyle = ((x / 32 + y / 32) % 2) ? "#15191c" : "#0f1214";
         baseCtx.fillRect(x, y, 32, 32);
       }
-      if (!technical) baseCtx.drawImage(originalTextureCanvas(texture), 0, 0, size.width, size.height);
+      if (!technical) baseCtx.drawImage(baseCanvasOverride || originalTextureCanvas(texture), 0, 0, size.width, size.height);
     }
     baseStageRef.current = base;
 
@@ -605,7 +764,7 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
     const ctx = overlay.getContext("2d"); if (!ctx) { uvOverlayRef.current = null; return; }
     drawParsedUv(ctx, uvMeshes, size.width, size.height, uvFlipV);
     uvOverlayRef.current = overlay;
-  }, [texture, replacement, uvMeshes, technical, mode, uvFlipV]);
+  }, [texture, replacement, uvMeshes, technical, mode, uvFlipV, baseCanvasOverride]);
 
   useEffect(() => {
     const draw = (next: TextureTransform) => {
@@ -700,6 +859,8 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   const [selectedTextureId, setSelectedTextureId] = useState(""); const [replacements, setReplacements] = useState<Record<string, Replacement>>({}); const [replacementFiles, setReplacementFiles] = useState<Record<string, File>>({}); const [previewCanvases, setPreviewCanvases] = useState<Record<string, HTMLCanvasElement>>({}); const [previewRevision, setPreviewRevision] = useState(0); const previewFrameRef = useRef<number | null>(null); const [textureTransforms, setTextureTransforms] = useState<Record<string, TextureTransform>>({}); const [transformsLoaded, setTransformsLoaded] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("auto"); const [stageMode, setStageMode] = useState<StageMode>("texture-uv"); const [zoom, setZoom] = useState(72); const [showOriginal, setShowOriginal] = useState(false); const [previewExpanded, setPreviewExpanded] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScope>("selected");
+  const [repackEnabled, setRepackEnabled] = useState(false);
+  const [repackZoneOverrides, setRepackZoneOverrides] = useState<Record<string, "left" | "right" | "top" | "front" | "rear" | "misc">>({});
   const [loading, setLoading] = useState(false); const [exporting, setExporting] = useState(false); const [notice, setNotice] = useState("Carregue YFT/YDD/OBJ + YTD ou um ZIP do resource."); const [validated, setValidated] = useState(false);
 
   const textures = useMemo(() => assets.filter((asset) => asset.kind === "ytd").flatMap((asset) => asset.textures), [assets]);
@@ -719,16 +880,34 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   }, [uvSourceMeshes, selectedTexture, browserUvMeshes, textures.length]);
   const selectedUvBridge = useMemo(() => browserUvMeshes.length ? null : buildLiveryUvBridge(selectedTexture, allNativeMeshes), [selectedTexture, allNativeMeshes, browserUvMeshes.length]);
   const selectedUvMeshes = selectedUvBridge?.previewMeshes || nativeSelectedUvMeshes;
-  const uvChannelSummary = selectedUvBridge
-    ? `UV#${selectedUvBridge.plan.targetChannel + 1} ← UV#${selectedUvBridge.plan.sourceChannel + 1}`
-    : selectedUvMeshes[0]?.uvChannel != null ? `UV#${(selectedUvMeshes[0].uvChannel || 0) + 1}` : "UV automático";
+  const selectedIsLivery = useMemo(() => Boolean(selectedTexture && isNativeLiveryTexture(selectedTexture, allNativeMeshes)), [selectedTexture, allNativeMeshes]);
+  const allRepackSourceMeshes = useMemo(() => selectedIsLivery && !browserUvMeshes.length ? liveryRepackSourceMeshes(selectedTexture, allNativeMeshes, selectedUvBridge) : [], [selectedIsLivery, selectedTexture, allNativeMeshes, selectedUvBridge, browserUvMeshes.length]);
+  const repackMeshes = useMemo(() => selectedIsLivery ? primaryRepackMeshes(allRepackSourceMeshes.length ? allRepackSourceMeshes : selectedUvMeshes) : [], [selectedIsLivery, allRepackSourceMeshes, selectedUvMeshes]);
+  const repackResolution = useMemo(() => selectedTexture ? chooseLiveryRepackResolution(selectedTexture, selectedReplacement) : 2048 as const, [selectedTexture, selectedReplacement]);
+  const liveryRepackPlan = useMemo(() => repackEnabled && repackMeshes.length ? buildTrueLiveryRepackPlan(repackMeshes, { resolution: repackResolution, paddingPxAt2048: 8, borderPxAt2048: 4, zoneOverrides: repackZoneOverrides }) : null, [repackEnabled, repackMeshes, repackResolution, repackZoneOverrides]);
+  const liveryRepackValidation = useMemo(() => liveryRepackPlan ? validateTrueLiveryRepackPlan(liveryRepackPlan) : null, [liveryRepackPlan]);
+  const liveryRepackPatches = useMemo(() => liveryRepackPlan ? repackAllPatchMap(liveryRepackPlan, allRepackSourceMeshes.length ? allRepackSourceMeshes : repackMeshes, repackMeshes) : null, [liveryRepackPlan, allRepackSourceMeshes, repackMeshes]);
+  const liveryRepackPreviewCanvas = useMemo(() => {
+    if (!liveryRepackPlan || !selectedTexture) return null;
+    try {
+      const previewSize = Math.min(1024, liveryRepackPlan.resolution);
+      const source = selectedReplacement ? composeTextureCanvas(selectedTexture, selectedReplacement, selectedTransform, previewSize) : originalTextureCanvas(selectedTexture);
+      return renderOriginalIntoOrganized(source, liveryRepackPlan, previewSize);
+    } catch { return null; }
+  }, [liveryRepackPlan, selectedTexture, selectedReplacement, selectedTransform.x, selectedTransform.y, selectedTransform.scale]);
+  const uvChannelSummary = liveryRepackPlan
+    ? `UV reorganizada · ${repackResolution}px`
+    : selectedUvBridge
+      ? `UV#${selectedUvBridge.plan.targetChannel + 1} ← UV#${selectedUvBridge.plan.sourceChannel + 1}`
+      : selectedUvMeshes[0]?.uvChannel != null ? `UV#${(selectedUvMeshes[0].uvChannel || 0) + 1}` : "UV automático";
   const selectedUvOverrides = useMemo(() => {
     const output: Record<string, Float32Array> = {};
     for (const mesh of selectedUvMeshes) output[mesh.id] = mesh.uvs;
+    if (liveryRepackPatches) for (const [meshId, uvs] of Object.entries(liveryRepackPatches.overrides)) output[meshId] = uvs;
     return output;
-  }, [selectedUvMeshes]);
+  }, [selectedUvMeshes, liveryRepackPatches]);
+  const selectedUvDisplayMeshes = useMemo(() => liveryRepackPatches ? selectedUvMeshes.map((mesh) => liveryRepackPatches.overrides[mesh.id] ? { ...mesh, uvs: liveryRepackPatches.overrides[mesh.id] } : mesh) : selectedUvMeshes, [selectedUvMeshes, liveryRepackPatches]);
   const selectedUvMeshIds = useMemo(() => new Set(selectedUvMeshes.map((mesh) => mesh.id)), [selectedUvMeshes]);
-  const selectedIsLivery = useMemo(() => Boolean(selectedTexture && isNativeLiveryTexture(selectedTexture, allNativeMeshes)), [selectedTexture, allNativeMeshes]);
   const selectedTechnical = useMemo(() => isBlockedTechnicalTexture(selectedTexture, allNativeMeshes), [selectedTexture, allNativeMeshes]);
   const selectedWorkingSize = useMemo(() => selectedTexture ? (selectedReplacement ? exportTextureDimensions(selectedTexture, selectedReplacement, allNativeMeshes) : { width: selectedTexture.width, height: selectedTexture.height, upscaled: false }) : null, [selectedTexture, selectedReplacement, allNativeMeshes]);
   const sourceYtd = useMemo(() => selectedTexture ? sourceEntryForTexture(entries, selectedTexture) : undefined, [entries, selectedTexture]);
@@ -739,6 +918,8 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   const selectedUvFlipV = !(effectiveMode === "vehicle" && selectedIsLivery);
   const changedCount = Object.keys(replacements).length;
   const canExportSelected = Boolean(selectedReplacement) && !selectedTechnical;
+
+  useEffect(() => { setRepackEnabled(false); setRepackZoneOverrides({}); }, [selectedKey]);
 
   useEffect(() => {
     const markKeepRecovery = () => { keepRecoveryRef.current = true; };
@@ -836,7 +1017,81 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
   }, [selectedTexture, selectedReplacement, selectedTransform, previewCanvases]);
   useEffect(() => () => { if (previewFrameRef.current != null) cancelAnimationFrame(previewFrameRef.current); if (browserModel) disposeModel(browserModel.object); }, [browserModel]);
 
+  const exportTrueLiveryRepack = async () => {
+    if (!selectedTexture || !sourceYtd || !liveryRepackPlan || !liveryRepackPatches) return;
+    if (liveryRepackPlan.ambiguousCount > 0) {
+      setNotice(`${liveryRepackPlan.ambiguousCount} ilha(s) ainda estão ambíguas. Classifique cada uma antes de reescrever o YFT.`); return;
+    }
+    if (!liveryRepackValidation?.ok) { setNotice(`Layout recusado: ${liveryRepackValidation?.errors[0] || "validação UV falhou."}`); return; }
+    if (liveryRepackPatches.issues.length) { setNotice(`LOD/YFT recusado: ${liveryRepackPatches.issues[0]}`); return; }
+    if (!liveryRepackPatches.byFile.size) { setNotice("Nenhum YFT/YDD nativo pôde ser associado à livery. O ATLAS não exportará somente a imagem."); return; }
+
+    setExporting(true); setValidated(false); setNotice("True Livery Repack: reprojetando a pintura, reescrevendo TEXCOORD e validando YFT/YTD…");
+    try {
+      const sourceCanvas = selectedReplacement
+        ? composeTextureCanvas(selectedTexture, selectedReplacement, selectedTransform, liveryRepackPlan.resolution)
+        : originalTextureCanvas(selectedTexture);
+      const organizedCanvas = renderOriginalIntoOrganized(sourceCanvas, liveryRepackPlan, liveryRepackPlan.resolution);
+      const organizedReplacement = replacementFromCanvas(organizedCanvas, `${fileSlug(selectedTexture.name)}-organized.png`);
+      const targetFormat = rgbaUsesAlpha(organizedReplacement.rgba) ? GTA_DXT5 : GTA_DXT1;
+      const targetMipLevels = Math.floor(Math.log2(liveryRepackPlan.resolution)) + 1;
+      const rebuiltYtd = rebuildYtd(sourceYtd.bytes, [{
+        name: selectedTexture.name,
+        rgba: organizedReplacement.rgba,
+        width: organizedReplacement.width,
+        height: organizedReplacement.height,
+        targetWidth: liveryRepackPlan.resolution,
+        targetHeight: liveryRepackPlan.resolution,
+        targetFormat,
+        targetMipLevels,
+      }]);
+
+      const ytdValidation = await parseRageFile(new File([rebuiltYtd.slice().buffer as ArrayBuffer], baseName(sourceYtd.path), { type: "application/octet-stream" }));
+      const checkedTexture = ytdValidation.textures.find((item) => item.name.toLowerCase() === selectedTexture.name.toLowerCase());
+      if (!checkedTexture) throw new Error(`Validação: ${selectedTexture.name} não foi reencontrada no YTD.`);
+      if (checkedTexture.width !== liveryRepackPlan.resolution || checkedTexture.height !== liveryRepackPlan.resolution) throw new Error(`Validação: YTD ficou ${checkedTexture.width}×${checkedTexture.height}.`);
+      if (checkedTexture.format !== targetFormat) throw new Error("Validação: formato DXT do livery não foi gravado corretamente.");
+      if (checkedTexture.mipLevels < 2) throw new Error("Validação: mipmaps do livery não foram gerados.");
+
+      const patchedDrawables = new Map<string, Uint8Array>();
+      for (const [fileName, patches] of liveryRepackPatches.byFile) {
+        const entry = entries.find((item) => baseName(item.path).toLowerCase() === fileName);
+        if (!entry) throw new Error(`${fileName}: arquivo original não encontrado no ZIP/resource.`);
+        const patched = patchDrawableUvs(entry.bytes, patches);
+        const validationModel = await parseRageFile(new File([patched.slice().buffer as ArrayBuffer], baseName(entry.path), { type: "application/octet-stream" }));
+        const parsedMeshes = validationModel.drawables.flatMap((drawable) => drawable.meshes);
+        for (const patch of patches) {
+          const mesh = parsedMeshes.find((candidate) => candidate.id === patch.meshId);
+          if (!mesh) throw new Error(`${fileName}: mesh ${patch.meshId} sumiu após regravação.`);
+          const channel = patch.channel ?? mesh.uvChannel ?? 0;
+          const uvSet = (mesh.uvSets || []).find((set) => set.channel === channel);
+          const actual = uvSet?.uvs || (mesh.uvChannel === channel ? mesh.uvs : undefined);
+          if (!actual || actual.length !== patch.uvs.length) throw new Error(`${fileName}: TEXCOORD UV#${channel + 1} não pôde ser revalidado.`);
+          for (let index = 0; index < actual.length; index += 1) if (Math.abs(actual[index] - patch.uvs[index]) > .0035) throw new Error(`${fileName}: UV round-trip divergente em ${patch.meshId}.`);
+        }
+        patchedDrawables.set(fileName, patched);
+      }
+
+      const templateBlob = await buildLiveryTemplatePackage(liveryRepackPlan, vehicleYftStem(choosePrimaryVehicleYft(entries)?.path) || "vehicle");
+      const zip = new JSZip();
+      const ytdKey = baseName(sourceYtd.path).toLowerCase();
+      for (const entry of entries) {
+        const name = entry.path.replace(/^[/\\]+/, ""); const key = baseName(entry.path).toLowerCase();
+        const updated = key === ytdKey ? rebuiltYtd : patchedDrawables.get(key);
+        zip.file(name, updated || entry.bytes);
+        if (key === ytdKey || patchedDrawables.has(key)) zip.file(`backup-original/${name}`, entry.bytes);
+      }
+      zip.file("photoshop/ATLAS_LIVERY_TEMPLATE.zip", templateBlob);
+      zip.file("ATLAS_TRUE_LIVERY_REPACK.txt", `ATLAS v8.35.0 · TRUE LIVERY REPACK\n\nTextura: ${selectedTexture.name}\nResolução nova: ${liveryRepackPlan.resolution}x${liveryRepackPlan.resolution}\nFormato: ${targetFormat === GTA_DXT5 ? "DXT5 / BC3 (alfa)" : "DXT1 / BC1"}\nMipmaps: ${targetMipLevels}\nIlhas: ${liveryRepackPlan.islands.length}\nEscala uniforme global: ${liveryRepackPlan.globalScale.toFixed(6)}\nPadding: ${liveryRepackPlan.paddingPxAt2048}px @ 2048\nBorda: ${liveryRepackPlan.borderPxAt2048}px @ 2048\nYFT/YDD alterados: ${[...patchedDrawables.keys()].join(", ")}\n\nMOVIMENTOS\n${liveryRepackPlan.infos.map((info) => `- ${info.label} [${info.zone}] -> x=${info.packed.x.toFixed(5)}, y=${info.packed.y.toFixed(5)}, w=${info.packed.width.toFixed(5)}, h=${info.packed.height.toFixed(5)}${info.packed.rotated ? ", rot=90deg" : ""}`).join("\n")}\n\nGarantias do exportador:\n- apenas TEXCOORD do canal de livery foi reescrito no drawable;\n- vértices XYZ, faces, índices, normais, skeleton e materiais não foram reconstruídos;\n- nome do slot de textura foi preservado;\n- demais texturas do YTD permaneceram no dicionário;\n- arquivos originais alterados estão em backup-original/.\n\nValidação executada: reimportação RSC7 pelo parser ATLAS + comparação numérica das UVs e descritor do YTD. CodeWalker/OpenIV não rodam dentro do navegador/ambiente ATLAS; faça a validação visual final no jogo antes de publicar.\n`);
+      const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
+      await downloadBlobWithCredits(blob, `${vehicleYftStem(choosePrimaryVehicleYft(entries)?.path) || fileSlug(selectedTexture.name)}-TRUE-LIVERY-REPACK.zip`, "textureeditor");
+      setValidated(true); setNotice(`True Livery Repack validado: ${liveryRepackPlan.islands.length} ilhas, ${patchedDrawables.size} drawable(s), YTD ${liveryRepackPlan.resolution}² e template Photoshop incluído.`);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Falha no True Livery Repack."); }
+    finally { setExporting(false); }
+  };
+
   const exportYtd = async () => {
+    if (liveryRepackPlan) { await exportTrueLiveryRepack(); return; }
     if (!selectedTexture || !sourceYtd) return;
     if (exportScope === "selected" && isBlockedTechnicalTexture(selectedTexture, allNativeMeshes)) { setNotice(`Exportação bloqueada: ${selectedTexture.name} (${selectedTexture.width}×${selectedTexture.height}) é um slot técnico sem vínculo de livery.`); return; }
     const sourceName = baseName(sourceYtd.path).toLowerCase();
@@ -957,13 +1212,28 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
 
   const downloadCurrentUvMap = () => {
     if (!selectedTexture) { setNotice("Selecione um slot para baixar o UVMap."); return; }
-    const size = 4096; const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
+    const size = liveryRepackPlan?.resolution || 4096; const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
     if (!selectedUvMeshes.length) { setNotice(`Nenhuma UV real vinculada ao slot ${selectedTexture.name}. O ATLAS não vai inventar um UVMap.`); return; }
+    if (liveryRepackPlan) {
+      ctx.clearRect(0, 0, size, size); drawOrganizedGuide(ctx, liveryRepackPlan, size, size, undefined, true);
+      triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-uv-organizado-${size}.png`);
+      setNotice(`UV organizado ${size}×${size} baixado. Este mapa só corresponde ao YFT exportado pelo True Livery Repack.`);
+      return;
+    }
     ctx.fillStyle = "#090c0e"; ctx.fillRect(0, 0, size, size);
     drawParsedUv(ctx, selectedUvMeshes, size, size, selectedUvFlipV);
     triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-uv-wireframe.png`);
-    setNotice(selectedUvBridge ? `UV Bridge em 4096×4096 baixada: UV#${selectedUvBridge.plan.sourceChannel + 1} será copiada para UV#${selectedUvBridge.plan.targetChannel + 1} na exportação.` : "UV real em 4096×4096 com wireframe nítido baixada.");
+    setNotice(selectedUvBridge ? `UV Bridge em ${size}×${size} baixada: UV#${selectedUvBridge.plan.sourceChannel + 1} será copiada para UV#${selectedUvBridge.plan.targetChannel + 1} na exportação.` : `UV real em ${size}×${size} com wireframe nítido baixada.`);
+  };
+
+  const downloadRepackTemplate = async () => {
+    if (!selectedTexture || !liveryRepackPlan) return;
+    try {
+      const blob = await buildLiveryTemplatePackage(liveryRepackPlan, vehicleYftStem(choosePrimaryVehicleYft(entries)?.path) || "vehicle");
+      const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = `${fileSlug(selectedTexture.name)}-PHOTOSHOP-TEMPLATE.zip`; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice("Template em camadas PNG exportado. Use junto com o YFT reorganizado; não aplique ao YFT original.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Falha ao gerar template."); }
   };
 
   const openLibraryFile = (file: File) => {
@@ -973,7 +1243,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     void loadSources(combined);
   };
 
-  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureName={selectedTexture?.name} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={previewTextureDomain} uvOverrides={effectiveMode === "vehicle" ? selectedUvOverrides : undefined} liveTextureCanvas={selectedCanvas} liveTextureName={selectedTexture?.name} liveTextureMeshIds={selectedUvMeshIds} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={effectiveMode === "vehicle" && selectedIsLivery ? false : effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.02} showroom/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
+  const preview = browserModel ? <BrowserObjectPreview model={browserModel} textureCanvas={selectedCanvas} textureName={selectedTexture?.name} textureRevision={previewRevision}/> : previewMeshes.length ? <ModelPreview meshes={previewMeshes} textures={textures} framing={effectiveMode === "vehicle" ? "vehicle" : effectiveMode === "ped" ? "ped" : "default"} textureDomain={previewTextureDomain} uvOverrides={effectiveMode === "vehicle" ? selectedUvOverrides : undefined} liveTextureCanvas={liveryRepackPreviewCanvas || selectedCanvas} liveTextureName={selectedTexture?.name} liveTextureMeshIds={selectedUvMeshIds} liveTextureCanvases={previewCanvases} liveTextureRevision={previewRevision} liveTextureFlipY={liveryRepackPlan ? true : effectiveMode === "vehicle" && selectedIsLivery ? false : effectiveMode !== "ped"} showGrid={false} selectionTint={false} viewportQuality="high" maxFps={30} ambient={1.02} showroom/> : <div className="texture-replacer-no-model"><FileImage size={25}/><b>Sem modelo 3D</b><span>O YTD continua editável. Envie YFT, YDD ou OBJ para visualizar no asset.</span></div>;
 
   return <ToolShell title="TEXTURE STUDIO" badge="LIVE" onBack={onBack} status="YTD / UV / 3D">
     <input ref={sourceInputRef} hidden type="file" multiple accept=".zip,.oiv,.rpf,.yft,.ydd,.ytd,.ydr,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp,.meta,.xml" onChange={(event: React.ChangeEvent<HTMLInputElement>) => { const files = Array.from(event.target.files || []); if (files.length) void loadSources(files); event.currentTarget.value = ""; }}/>
@@ -1007,7 +1277,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
             <div className="atlas-uv-space-tabs atlas-uv-space-readonly"><button className="active"><ScanLine size={12}/> UV REAL · SLOT/SHADER</button></div>
             <small>{`${selectedUvMeshes.length} mesh(es) · ${uvChannelSummary}`}</small>
           </div>
-          <TextureUvStage texture={selectedTexture} replacement={selectedReplacement} meshes={selectedUvMeshes} technical={selectedTechnical} mode={stageMode} zoom={zoom} showOriginal={showOriginal} transform={selectedTransform} uvFlipV={selectedUvFlipV} onTransformChange={(next) => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: next })); setValidated(false); }}/>
+          <TextureUvStage texture={selectedTexture} replacement={liveryRepackPlan ? undefined : selectedReplacement} baseCanvasOverride={liveryRepackPreviewCanvas} meshes={selectedUvDisplayMeshes} technical={selectedTechnical} mode={stageMode} zoom={zoom} showOriginal={showOriginal} transform={selectedTransform} uvFlipV={liveryRepackPlan ? true : selectedUvFlipV} onTransformChange={(next) => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: next })); setValidated(false); }}/>
           <div className="atlas-texture-canvas-foot"><span>{`${uvChannelSummary} · UV nativa da camada selecionada; sem projeção artificial.`}</span><b>{notice}</b></div>
         </main>
 
@@ -1021,15 +1291,30 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
             <small>{selectedTexture ? `${selectedTexture.width}×${selectedTexture.height}${selectedWorkingSize?.upscaled ? ` → ${selectedWorkingSize.width}×${selectedWorkingSize.height}` : ""} · ${selectedTexture.formatName} · ${selectedTexture.mipLevels} mip(s)` : "—"}</small>
             {selectedIsLivery && <div className="atlas-texture-native-livery"><b>LIVERY NATIVA · {uvChannelSummary}</b><span>{selectedUvBridge ? `UV Bridge automático: o placeholder está no DiffuseSampler2. O editor mostra a UV base limpa e, ao exportar, copia UV#${selectedUvBridge.plan.sourceChannel + 1} para UV#${selectedUvBridge.plan.targetChannel + 1} somente nos meshes de livery.` : isEditableNativeLiveryPlaceholder(selectedTexture, allNativeMeshes) ? "Este blank pequeno é o canvas real de livery ligado ao shader. A arte usa a convenção RAGE/DirectX sem flip vertical artificial." : "O ATLAS está usando o canal UV ligado a esta camada pelo shader, com a orientação nativa do jogo."}</span></div>}
             {selectedTechnical && <div className="atlas-texture-tech-warning"><b>SLOT TÉCNICO</b><span>Este slot não está ligado ao sampler de livery. O ATLAS bloqueia somente estes placeholders realmente técnicos.</span></div>}
-            <button disabled={selectedTechnical} onClick={() => replacementInputRef.current?.click()}><UploadCloud size={15}/>{selectedTechnical ? "Escolha outro slot" : selectedReplacement ? "Trocar esta textura" : "Colocar textura"}</button>
+            <button disabled={selectedTechnical || Boolean(liveryRepackPlan)} onClick={() => replacementInputRef.current?.click()}><UploadCloud size={15}/>{liveryRepackPlan ? "Finalize/cancele o UV Repack" : selectedTechnical ? "Escolha outro slot" : selectedReplacement ? "Trocar esta textura" : "Colocar textura"}</button>
             <button className="secondary" onClick={downloadCurrentUvMap}><Download size={15}/>Baixar UVMap</button>
-            {selectedReplacement && <><div className="atlas-texture-transform"><div><span><Move size={12}/> POSIÇÃO</span><button type="button" onClick={() => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: DEFAULT_TEXTURE_TRANSFORM })); }}>Resetar</button></div><div className="atlas-texture-transform-grid"><label>X<input type="number" step="1" value={Math.round(selectedTransform.x * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const x = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, x } })); }}/><em>%</em></label><label>Y<input type="number" step="1" value={Math.round(selectedTransform.y * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const y = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, y } })); }}/><em>%</em></label></div><label className="atlas-texture-scale"><span>Escala <b>{Math.round(selectedTransform.scale * 100)}%</b></span><input type="range" min="10" max="300" step="1" value={Math.round(selectedTransform.scale * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const scale = Number(event.target.value) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, scale } })); }}/></label><small>Arraste a textura diretamente no canvas para posicionar sobre a UV real.</small></div><button className="secondary" onClick={removeReplacement}>Restaurar original</button></>}
+            {selectedReplacement && !liveryRepackPlan && <><div className="atlas-texture-transform"><div><span><Move size={12}/> POSIÇÃO</span><button type="button" onClick={() => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: DEFAULT_TEXTURE_TRANSFORM })); }}>Resetar</button></div><div className="atlas-texture-transform-grid"><label>X<input type="number" step="1" value={Math.round(selectedTransform.x * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const x = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, x } })); }}/><em>%</em></label><label>Y<input type="number" step="1" value={Math.round(selectedTransform.y * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const y = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, y } })); }}/><em>%</em></label></div><label className="atlas-texture-scale"><span>Escala <b>{Math.round(selectedTransform.scale * 100)}%</b></span><input type="range" min="10" max="300" step="1" value={Math.round(selectedTransform.scale * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const scale = Number(event.target.value) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, scale } })); }}/></label><small>Arraste a textura diretamente no canvas para posicionar sobre a UV real.</small></div><button className="secondary" onClick={removeReplacement}>Restaurar original</button></>}
           </section>
 
+          {selectedIsLivery && !browserUvMeshes.length && <section className="atlas-uv-organizer-panel atlas-uv-organizer-simple">
+            <div className="atlas-uv-organizer-title"><span><ScanLine size={13}/> TRUE UV REPACK</span><b>{liveryRepackPlan ? `${liveryRepackPlan.islands.length} ILHAS` : "YFT + YTD"}</b></div>
+            {!repackEnabled ? <>
+              <small>Reorganiza as ilhas reais da livery para Photoshop e reescreve o mesmo layout no TEXCOORD do YFT. Não usa projeção 3D e não entrega só um PNG.</small>
+              <div className="atlas-uv-organizer-actions"><button onClick={() => { setRepackZoneOverrides({}); setRepackEnabled(true); setStageMode("uv"); setNotice("Pré-análise concluída. Revise a lista de ilhas antes de exportar; classificações ambíguas precisam ser confirmadas manualmente."); }} disabled={!repackMeshes.length}><ScanLine size={13}/> Analisar e organizar UV</button></div>
+            </> : liveryRepackPlan ? <>
+              <small>{liveryRepackPlan.resolution}×{liveryRepackPlan.resolution} · padding ≥ 8 px @ 2048 · borda ≥ 4 px · escala uniforme {liveryRepackPlan.globalScale.toFixed(3)}×. {liveryRepackPlan.ambiguousCount ? `${liveryRepackPlan.ambiguousCount} ilha(s) exigem confirmação.` : "Todas as ilhas classificadas."}</small>
+              <div className="atlas-uv-island-review">
+                {liveryRepackPlan.infos.map((info) => <label key={info.id} className={info.ambiguous ? "ambiguous" : ""}><span><b>{info.label}</b><small>{info.triangleCount} tri · {info.meshNames[0] || "mesh"}</small></span><select value={repackZoneOverrides[info.id] || info.zone} onChange={(event: React.ChangeEvent<HTMLSelectElement>) => setRepackZoneOverrides((current) => ({ ...current, [info.id]: event.target.value as "left" | "right" | "top" | "front" | "rear" | "misc" }))}><option value="left">Lado esquerdo</option><option value="right">Lado direito</option><option value="top">Teto/superior</option><option value="front">Frente</option><option value="rear">Traseira</option><option value="misc">Outros</option></select>{info.ambiguous && <button type="button" onClick={() => setRepackZoneOverrides((current) => ({ ...current, [info.id]: (current[info.id] || info.zone) as "left" | "right" | "top" | "front" | "rear" | "misc" }))}>Confirmar</button>}</label>)}
+              </div>
+              {liveryRepackPatches?.issues.length ? <div className="atlas-uv-repack-error"><b>LOD/YFT AMBÍGUO</b><span>{liveryRepackPatches.issues[0]}</span></div> : null}
+              <div className="atlas-uv-organizer-actions"><button onClick={() => void downloadRepackTemplate()}><Download size={13}/> Template Photoshop</button><button onClick={() => { setRepackEnabled(false); setRepackZoneOverrides({}); setNotice("True UV Repack cancelado; UV nativa restaurada no editor."); }}><RotateCcw size={13}/> Cancelar reorganização</button></div>
+            </> : null}
+          </section>}
+
           <section className="atlas-texture-export">
-            <div><Check size={14}/><span><b>FiveM Safe</b><small>{selectedUvBridge ? `UV Bridge ativo: somente o canal UV#${selectedUvBridge.plan.targetChannel + 1} dos meshes de livery será corrigido com UV#${selectedUvBridge.plan.sourceChannel + 1}; geometria, materiais e skeleton permanecem intactos.` : "A textura é exportada sobre a UV nativa. Sem UV Bridge, YFT/YDD permanecem byte-a-byte e o slot mantém formato/mipmaps nativos."}</small></span></div>
-            <label className="atlas-texture-export-scope"><span>ALTERAR NO YTD</span><select value={exportScope} onChange={(event: React.ChangeEvent<HTMLSelectElement>) => setExportScope(event.target.value as ExportScope)}><option value="selected">Somente slot selecionado</option><option value="changed">Todos os slots alterados</option></select></label>
-            <button className="tool-primary" disabled={(exportScope === "selected" ? !canExportSelected : !changedCount) || !sourceYtd || exporting} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={15}/> : <Check size={15}/>} {exporting ? "Validando…" : exportScope === "selected" ? "Exportar FiveM Safe" : `Exportar ${changedCount} alterados`}</button>
+            <div><Check size={14}/><span><b>{liveryRepackPlan ? "YFT + YTD pareados" : "FiveM Safe"}</b><small>{liveryRepackPlan ? "O novo layout só é exportado quando TEXCOORD do drawable e a textura do YTD são reconstruídos juntos. Vértices XYZ, faces, normais, skeleton e materiais ficam intactos." : selectedUvBridge ? `UV Bridge ativo: somente o canal UV#${selectedUvBridge.plan.targetChannel + 1} dos meshes de livery será corrigido com UV#${selectedUvBridge.plan.sourceChannel + 1}; geometria, materiais e skeleton permanecem intactos.` : "A textura é exportada sobre a UV nativa. Sem UV Bridge, YFT/YDD permanecem byte-a-byte e o slot mantém formato/mipmaps nativos."}</small></span></div>
+            {!liveryRepackPlan && <label className="atlas-texture-export-scope"><span>ALTERAR NO YTD</span><select value={exportScope} onChange={(event: React.ChangeEvent<HTMLSelectElement>) => setExportScope(event.target.value as ExportScope)}><option value="selected">Somente slot selecionado</option><option value="changed">Todos os slots alterados</option></select></label>}
+            <button className="tool-primary" disabled={liveryRepackPlan ? (!sourceYtd || exporting || liveryRepackPlan.ambiguousCount > 0 || !liveryRepackValidation?.ok || Boolean(liveryRepackPatches?.issues.length) || !liveryRepackPatches?.byFile.size) : ((exportScope === "selected" ? !canExportSelected : !changedCount) || !sourceYtd || exporting)} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={15}/> : <Check size={15}/>} {exporting ? "Validando…" : liveryRepackPlan ? "Exportar YFT + YTD reorganizados" : exportScope === "selected" ? "Exportar FiveM Safe" : `Exportar ${changedCount} alterados`}</button>
             {validated && <small><Check size={11}/> Reimportado e validado pelo parser ATLAS.</small>}
           </section>
           <details className="atlas-texture-files"><summary>Arquivos salvos</summary><UploadedFileLibrary compact title="Biblioteca" onOpen={openLibraryFile}/></details>

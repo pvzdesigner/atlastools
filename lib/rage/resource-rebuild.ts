@@ -16,6 +16,10 @@ export type RgbaReplacement = {
   height: number;
   targetWidth?: number;
   targetHeight?: number;
+  /** Optional DDS/GTA texture format override. Used by True Livery Repack only. */
+  targetFormat?: number;
+  /** Optional explicit mip count. Omit to preserve or generate the normal chain. */
+  targetMipLevels?: number;
 };
 
 function sizeFromFlag(flag: number, baseSize = 0x2000) {
@@ -311,10 +315,13 @@ export function rebuildYtd(originalFile: Uint8Array, replacements: RgbaReplaceme
     const targetWidth = Math.max(1, Math.min(8192, requestedWidth));
     const targetHeight = Math.max(1, Math.min(8192, requestedHeight));
     const dimensionChanged = targetWidth !== target.width || targetHeight !== target.height;
-    const desiredMipLevels = dimensionChanged
-      ? Math.max(1, Math.min(14, Math.floor(Math.log2(Math.max(targetWidth, targetHeight))) + 1))
-      : target.mipLevels;
-    const encoded = encodeTexture(replacement.rgba, replacement.width, replacement.height, targetWidth, targetHeight, target.format, desiredMipLevels);
+    const targetFormat = replacement.targetFormat ?? target.format;
+    const desiredMipLevels = replacement.targetMipLevels != null
+      ? Math.max(1, Math.min(14, Math.floor(replacement.targetMipLevels)))
+      : dimensionChanged
+        ? Math.max(1, Math.min(14, Math.floor(Math.log2(Math.max(targetWidth, targetHeight))) + 1))
+        : target.mipLevels;
+    const encoded = encodeTexture(replacement.rgba, replacement.width, replacement.height, targetWidth, targetHeight, targetFormat, desiredMipLevels);
 
     let pixelData = target.pixelData;
     if (encoded.bytes.byteLength <= target.allocation) {
@@ -336,7 +343,8 @@ export function rebuildYtd(originalFile: Uint8Array, replacements: RgbaReplaceme
     data.set(encoded.bytes, pixelData);
     view.setUint16(target.descriptor + 80, targetWidth, true);
     view.setUint16(target.descriptor + 82, targetHeight, true);
-    view.setUint16(target.descriptor + 86, Math.min(0xffff, strideFor(targetWidth, target.format)), true);
+    view.setUint16(target.descriptor + 86, Math.min(0xffff, strideFor(targetWidth, targetFormat)), true);
+    view.setUint32(target.descriptor + 88, targetFormat >>> 0, true);
     view.setUint8(target.descriptor + 93, encoded.levels);
     changed += 1;
   }

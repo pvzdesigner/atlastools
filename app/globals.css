@@ -3622,3 +3622,13 @@ img,svg,canvas{max-width:100%}
 .atlas-texture-native-livery{display:grid;gap:4px;padding:9px 10px;border:1px solid rgba(255,104,70,.28);border-radius:8px;background:rgba(255,104,70,.055)}
 .atlas-texture-native-livery b{font:800 7px/1 var(--font-mono),monospace;letter-spacing:.07em;color:#ff9a82}
 .atlas-texture-native-livery span{font-size:7px;line-height:1.5;color:#899398}
+
+/* ATLAS v8.35 · True Livery Repack */
+.atlas-uv-island-review{max-height:260px;overflow:auto;display:grid;gap:5px;padding-right:2px;overscroll-behavior:contain}
+.atlas-uv-island-review>label{position:relative;min-width:0;padding:7px;border:1px solid #293238;border-radius:8px;background:#090d0f;display:grid;grid-template-columns:minmax(0,1fr) 118px auto;align-items:center;gap:7px}
+.atlas-uv-island-review>label.ambiguous{border-color:rgba(255,190,76,.55);background:rgba(255,190,76,.045)}
+.atlas-uv-island-review>label>span{min-width:0;display:grid;gap:3px}.atlas-uv-island-review>label>span b{font-size:7.5px;color:#cdd4d7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.atlas-uv-island-review>label>span small{font:650 6px/1.2 var(--font-mono),monospace;color:#667279;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.atlas-uv-island-review select{min-width:0;width:100%;height:28px;border:1px solid #2f393e;border-radius:6px;background:#0e1417;color:#aeb8bc;padding:0 5px;font:700 6.5px/1 var(--font-mono),monospace;outline:none}
+.atlas-uv-island-review>label>button{height:28px;padding:0 7px;border:1px solid rgba(255,190,76,.45);border-radius:6px;background:rgba(255,190,76,.08);color:#ffd36d;font:800 6px/1 var(--font-mono),monospace;cursor:pointer}
+.atlas-uv-repack-error{padding:8px 9px;border:1px solid rgba(255,92,92,.4);border-radius:8px;background:rgba(255,92,92,.055);display:grid;gap:4px}.atlas-uv-repack-error b{font:800 6.5px/1 var(--font-mono),monospace;color:#ff8d8d}.atlas-uv-repack-error span{font-size:7px;line-height:1.4;color:#9c8585}
+@media(max-width:1380px){.atlas-uv-island-review>label{grid-template-columns:minmax(0,1fr) 104px}.atlas-uv-island-review>label>button{grid-column:1/-1}}
