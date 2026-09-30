@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { neon } from "@neondatabase/serverless";
+import postgres from "postgres";
 import { generateAccessKey, hashAccessKey, keyHint } from "./keys";
 import { creditsForPlan, normalizePlanTier, planTierLabel, type AtlasPlanTier } from "@/lib/plans";
 import { encryptSensitive } from "@/lib/security/crypto";
 
-type SqlClient = ReturnType<typeof neon>;
+type SqlClient = ReturnType<typeof postgres>;
 export type KeyDurationCode = "credits" | "7d" | "30d" | "90d" | "365d" | "lifetime";
 
 export type ReviewRecord = {
@@ -52,10 +52,74 @@ function configuredDatabaseUrl() {
   ).trim();
 }
 
+function validateDatabaseUrl(databaseUrl: string) {
+  if (!databaseUrl) throw new Error("ATLAS_DB_CONFIG:DATABASE_URL ausente.");
+  if (/\[YOUR-PASSWORD\]/i.test(databaseUrl)) {
+    throw new Error("ATLAS_DB_PASSWORD_PLACEHOLDER:A DATABASE_URL ainda contém [YOUR-PASSWORD].");
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(databaseUrl);
+  } catch {
+    throw new Error("ATLAS_DB_URL_INVALID:A DATABASE_URL não é uma URI PostgreSQL válida.");
+  }
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+    throw new Error("ATLAS_DB_URL_INVALID:A DATABASE_URL precisa começar com postgres:// ou postgresql://.");
+  }
+  if (!parsed.hostname) throw new Error("ATLAS_DB_URL_INVALID:Host do banco ausente.");
+  if (!decodeURIComponent(parsed.username || "")) throw new Error("ATLAS_DB_URL_INVALID:Usuário do banco ausente.");
+  if (!parsed.password) throw new Error("ATLAS_DB_URL_INVALID:Senha do banco ausente.");
+
+  const host = parsed.hostname.toLowerCase();
+  if (host.startsWith("db.") && host.endsWith(".supabase.co")) {
+    throw new Error("ATLAS_SUPABASE_DIRECT_IPV6:A URL Direct do Supabase não é adequada para Vercel Free; use o Shared Pooler.");
+  }
+  if (host.endsWith(".pooler.supabase.com")) {
+    const username = decodeURIComponent(parsed.username || "");
+    if (!username.startsWith("postgres.")) {
+      throw new Error("ATLAS_SUPABASE_POOLER_USER:No Shared Pooler o usuário deve ser postgres.PROJECT_REF. Copie a URI inteira em Supabase > Connect.");
+    }
+    const port = parsed.port || "5432";
+    if (port !== "5432" && port !== "6543") {
+      throw new Error("ATLAS_SUPABASE_POOLER_PORT:Use porta 5432 (Session) ou 6543 (Transaction) do Shared Pooler.");
+    }
+  }
+  return parsed;
+}
+
+export function getDatabaseConnectionSummary() {
+  const databaseUrl = configuredDatabaseUrl();
+  try {
+    const parsed = validateDatabaseUrl(databaseUrl);
+    return {
+      configured: true,
+      provider: parsed.hostname.endsWith(".supabase.com") ? "supabase" : "postgres",
+      host: parsed.hostname,
+      port: parsed.port || "5432",
+      database: parsed.pathname.replace(/^\//, "") || "postgres",
+      user: decodeURIComponent(parsed.username || "").replace(/(.{3}).+/, "$1…"),
+    };
+  } catch (error) {
+    return { configured: Boolean(databaseUrl), error: error instanceof Error ? error.message.split(":")[0] : "ATLAS_DB_UNKNOWN" };
+  }
+}
+
 function getSql() {
   const databaseUrl = configuredDatabaseUrl();
-  if (!databaseUrl) throw new Error("DATABASE_URL/POSTGRES_URL não configurada.");
-  if (!sqlClient) sqlClient = neon(databaseUrl);
+  const parsed = validateDatabaseUrl(databaseUrl);
+  if (!sqlClient) {
+    // Postgres.js + Supabase Shared Pooler. prepare:false é obrigatório para
+    // Transaction Pooler e também é seguro em Session Pooler.
+    sqlClient = postgres(databaseUrl, {
+      prepare: false,
+      max: 1,
+      idle_timeout: 10,
+      connect_timeout: 12,
+      ssl: databaseUrl.includes("sslmode=disable") ? false : "require",
+    });
+  }
+  void parsed;
   return sqlClient;
 }
 

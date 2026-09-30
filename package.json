@@ -1,6 +1,6 @@
 {
   "name": "atlas-fivem-tools",
-  "version": "8.36.2",
+  "version": "8.36.4",
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
@@ -33,7 +33,6 @@
   },
   "dependencies": {
     "@clerk/nextjs": "7.8.0",
-    "@neondatabase/serverless": "^1.1.0",
     "fflate": "^0.8.2",
     "gsap": "^3.13.0",
     "jose": "^6.2.10",
@@ -45,7 +44,8 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "three": "^0.180.0",
-    "tweetnacl": "^1.0.3"
+    "tweetnacl": "^1.0.3",
+    "postgres": "^3.4.7"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

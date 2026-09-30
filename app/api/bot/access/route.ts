@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { isAccessConfigured } from "@/lib/auth/keys";
-import { adjustCreditsByAccessKey, adjustCreditsByDiscordId, adjustCreditWalletByDiscordId, durationLabel, getActiveAccessKeysByDiscordId, getCreditWalletBalance, issueAccessKey, issueStockAccessKeysBatch, listAccessKeys, planTierLabel, revokeAccess, revokeAccessKey } from "@/lib/auth/database";
+import { adjustCreditsByAccessKey, adjustCreditsByDiscordId, adjustCreditWalletByDiscordId, durationLabel, getActiveAccessKeysByDiscordId, getCreditWalletBalance, getDatabaseConnectionSummary, issueAccessKey, issueStockAccessKeysBatch, listAccessKeys, planTierLabel, revokeAccess, revokeAccessKey } from "@/lib/auth/database";
 
 export const runtime = "nodejs";
 
@@ -19,15 +19,52 @@ function authorized(request: Request) {
   return timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
 }
 
+function errorCode(error: unknown) {
+  if (!error || typeof error !== "object") return "";
+  const direct = String((error as { code?: unknown }).code || "");
+  const cause = (error as { cause?: unknown }).cause;
+  if (direct) return direct;
+  if (cause && typeof cause === "object") return String((cause as { code?: unknown }).code || "");
+  return "";
+}
+
 function botAccessFailure(error: unknown) {
   const message = error instanceof Error ? error.message : String(error || "");
   const lower = message.toLowerCase();
-  if (lower.includes("database_url") || lower.includes("postgres_url")) return { code: "DB_CONFIG", error: "Banco do ATLAS não configurado na Vercel." };
-  if (lower.includes("connect") || lower.includes("fetch failed") || lower.includes("enotfound") || lower.includes("timeout")) return { code: "DB_OFFLINE", error: "Banco do ATLAS não respondeu. Tente novamente em alguns segundos." };
-  if (lower.includes("permission") || lower.includes("privilege")) return { code: "DB_PERMISSION", error: "O usuário do banco não tem permissão para gravar keys." };
-  if (lower.includes("relation") || lower.includes("column")) return { code: "DB_SCHEMA", error: "A tabela principal de keys está incompleta e o banco recusou a correção automática." };
-  if (lower.includes("key_pepper")) return { code: "KEY_PEPPER", error: "KEY_PEPPER inválido: configure pelo menos 32 caracteres na Vercel." };
-  return { code: "KEY_INTERNAL", error: "Falha interna ao processar a key." };
+  const code = errorCode(error).toUpperCase();
+  const build = "v8.36.4";
+
+  if (lower.includes("atlas_db_password_placeholder")) return { code: "DB_PASSWORD_PLACEHOLDER", error: `DATABASE_URL ainda contém [YOUR-PASSWORD]. Copie a URI do Supabase e coloque a senha real. (${build})` };
+  if (lower.includes("atlas_supabase_direct_ipv6")) return { code: "DB_DIRECT_IPV6", error: `A DATABASE_URL está usando Direct connection do Supabase. Na Vercel use Shared Pooler. (${build})` };
+  if (lower.includes("atlas_supabase_pooler_user")) return { code: "DB_POOLER_USER", error: `Usuário do Supabase Pooler incorreto. Ele precisa ser postgres.PROJECT_REF. Copie a URI inteira em Connect. (${build})` };
+  if (lower.includes("atlas_supabase_pooler_port")) return { code: "DB_POOLER_PORT", error: `Porta do Supabase Pooler incorreta. Use 6543 (Transaction) ou 5432 (Session). (${build})` };
+  if (lower.includes("atlas_db_url_invalid")) return { code: "DB_URL", error: `DATABASE_URL inválida. Copie novamente a URI PostgreSQL do Supabase sem alterar host/usuário. (${build})` };
+  if (lower.includes("atlas_db_config") || lower.includes("database_url") || lower.includes("postgres_url")) return { code: "DB_CONFIG", error: `Banco do ATLAS não configurado na Vercel. (${build})` };
+
+  if (code === "28P01" || lower.includes("password authentication failed") || lower.includes("authentication failed")) {
+    return { code: "DB_AUTH", error: `Supabase recusou o usuário/senha da DATABASE_URL. Redefina a senha do banco e copie novamente o Shared Pooler. (${build})` };
+  }
+  if (lower.includes("tenant or user not found") || lower.includes("invalid tenant")) {
+    return { code: "DB_TENANT", error: `O PROJECT_REF/usuário do Supabase Pooler não corresponde a esse projeto. Copie a URI inteira em Supabase > Connect. (${build})` };
+  }
+  if (code === "ENOTFOUND" || lower.includes("enotfound") || lower.includes("getaddrinfo")) {
+    return { code: "DB_DNS", error: `Host do Supabase na DATABASE_URL está incorreto ou incompleto. Não monte a URL manualmente; copie o Shared Pooler. (${build})` };
+  }
+  if (code === "ECONNREFUSED" || lower.includes("econnrefused")) {
+    return { code: "DB_REFUSED", error: `O host respondeu, mas recusou a conexão. Confira host e porta do Shared Pooler. (${build})` };
+  }
+  if (code === "CONNECT_TIMEOUT" || code === "ETIMEDOUT" || lower.includes("connect_timeout") || lower.includes("connection timeout") || lower.includes("timed out") || lower.includes("timeout")) {
+    return { code: "DB_TIMEOUT", error: `A conexão com o Supabase expirou. Confira se a URL usa *.pooler.supabase.com e porta 6543/5432. (${build})` };
+  }
+  if (lower.includes("certificate") || lower.includes("ssl") || lower.includes("tls")) {
+    return { code: "DB_SSL", error: `Falha TLS/SSL ao conectar no Supabase. Use a URI oficial do Shared Pooler. (${build})` };
+  }
+  if (lower.includes("permission") || lower.includes("privilege") || code === "42501") return { code: "DB_PERMISSION", error: `O usuário do banco não tem permissão para gravar keys. (${build})` };
+  if (lower.includes("relation") || lower.includes("column") || code === "42P01" || code === "42703") return { code: "DB_SCHEMA", error: `A tabela principal de keys está incompleta. Rode o SQL do atlas_access_keys no Supabase. (${build})` };
+  if (lower.includes("key_pepper")) return { code: "KEY_PEPPER", error: `KEY_PEPPER inválido: configure pelo menos 32 caracteres na Vercel. (${build})` };
+
+  // Não expõe senha, query ou stack. O código técnico já é suficiente para diagnóstico.
+  return { code: code ? `DB_${code}` : "KEY_INTERNAL", error: `Falha ao acessar o banco do ATLAS (${code || "sem código"}). Abra Vercel > Logs e procure “ATLAS bot access error”. (${build})` };
 }
 
 export async function POST(request: Request) {
@@ -38,7 +75,7 @@ export async function POST(request: Request) {
   if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) return Response.json({ error: "Content-Type inválido." }, { status: 415 });
   try {
     const body = await request.json() as {
-      action?: "issue" | "issueBatch" | "status" | "revoke" | "revokeKey" | "list" | "credits" | "wallet";
+      action?: "issue" | "issueBatch" | "status" | "revoke" | "revokeKey" | "list" | "credits" | "wallet" | "diagnose";
       batches?: Array<{ planTier?: string; duration?: string; count?: number }>;
       discordUserId?: string;
       discordUsername?: string;
@@ -51,8 +88,12 @@ export async function POST(request: Request) {
       creditAmount?: number;
       credits?: number;
     };
-    const allowedActions = new Set(["issue", "issueBatch", "status", "revoke", "revokeKey", "list", "credits", "wallet"]);
+    const allowedActions = new Set(["issue", "issueBatch", "status", "revoke", "revokeKey", "list", "credits", "wallet", "diagnose"]);
     if (!body.action || !allowedActions.has(body.action)) return Response.json({ error: "Ação inválida." }, { status: 400 });
+    if (body.action === "diagnose") {
+      return Response.json({ ok: true, build: "v8.36.4", database: getDatabaseConnectionSummary() });
+    }
+
     const discordUserId = String(body.discordUserId || "").trim();
     if (discordUserId && !/^\d{15,22}$/.test(discordUserId)) return Response.json({ error: "discordUserId inválido." }, { status: 400 });
 
