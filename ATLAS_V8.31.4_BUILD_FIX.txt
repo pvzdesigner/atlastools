@@ -1,0 +1,7 @@
+ATLAS v8.31.4 - Texture Studio build fix
+
+Correção:
+- Restauradas as variáveis derivadas sourceYtd, effectiveMode, changedCount e canExportSelected removidas por engano ao simplificar o UV Organizer.
+- UV Organizado continua removido.
+- UV real com wireframe completo permanece ativo.
+- Nenhuma lógica de exportação ou renderização foi reativada do modo antigo.

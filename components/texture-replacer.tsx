@@ -545,6 +545,10 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     return browserUvMeshes.length && textures.length === 1 ? browserUvMeshes : [];
   }, [uvSourceMeshes, selectedTexture, browserUvMeshes, textures.length]);
   const uvChannelSummary = selectedUvMeshes[0]?.uvChannel != null ? `UV#${(selectedUvMeshes[0].uvChannel || 0) + 1}` : "UV automático";
+  const sourceYtd = useMemo(() => selectedTexture ? sourceEntryForTexture(entries, selectedTexture) : undefined, [entries, selectedTexture]);
+  const effectiveMode: Exclude<PreviewMode, "auto"> = previewMode === "auto" ? (assets.some((asset) => asset.kind === "yft") ? "vehicle" : "clothing") : previewMode;
+  const changedCount = Object.keys(replacements).length;
+  const canExportSelected = Boolean(selectedReplacement);
 
   useEffect(() => {
     const markKeepRecovery = () => { keepRecoveryRef.current = true; };
