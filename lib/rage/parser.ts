@@ -376,6 +376,7 @@ function parseMaterials(reader: ResourceReader, shaderGroup: number | null): Par
         parameterName?: string;
         slot?: "diffuse" | "livery" | "normal" | "specular" | "emissive" | "detail" | "other";
         uvChannel?: number;
+        textureObjectOffset?: number;
       }> = [];
       const parameterHashes: number[] = [];
       if (parameters && parameterCount <= 128 && reader.canRead(parameters, parameterCount * 16)) {
