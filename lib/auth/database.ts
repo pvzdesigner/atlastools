@@ -911,7 +911,7 @@ export async function bindAccessKeyToClerk(accessKey: string, clerkUserId: strin
   `;
   const isUnboundStock = record.discordUserId.startsWith("stock:") && !record.clerkUserId && !record.lastUsedAt;
   const expiresAtOnBind = isUnboundStock ? expirationFor(record.durationCode) : record.expiresAt;
-  const rows = await sql`
+  const updatedRows = await sql`
     UPDATE atlas_access_keys
     SET
       clerk_user_id = ${clerkUserId},
@@ -928,8 +928,8 @@ export async function bindAccessKeyToClerk(accessKey: string, clerkUserId: strin
     RETURNING *
   ` as unknown as Record<string, unknown>[];
 
-  if (!rows[0]) return { ok: false as const, reason: "linked" as const, record };
-  return { ok: true as const, reason: null, record: toRecord(rows[0]) };
+  if (!updatedRows[0]) return { ok: false as const, reason: "linked" as const, record };
+  return { ok: true as const, reason: null, record: toRecord(updatedRows[0]) };
 }
 
 export async function unlinkAccessKeyFromClerk(clerkUserId: string) {
