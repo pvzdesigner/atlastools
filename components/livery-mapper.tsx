@@ -123,6 +123,12 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
   }, [selectedMeshes, textures, entries]);
   const hasEmissive = emissiveTargets.length > 0;
 
+  // This plan is intentionally PER-TRIANGLE. Keep it declared before any
+  // preview/export memo that consumes it so TypeScript/React do not access it
+  // before initialization.
+  const sheetPlan = useMemo(() => selectedMeshes.length ? buildPhotoshopLiverySheet(selectedMeshes, { includeUnderside }) : null, [selectedMeshes, includeUnderside]);
+  const triCount = useMemo(() => selectedMeshes.reduce((n, m) => n + Math.floor(m.indices.length / 3), 0), [selectedMeshes]);
+
   const previewLiveTextureCanvases = useMemo(() => {
     if (!artCanvas || !sheetPlan) return undefined;
     const result: Record<string, HTMLCanvasElement> = {};
@@ -169,11 +175,6 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
     }
     return result;
   }, [artCanvas, neonCanvas, neonLayerCreated, sheetPlan, selectedMeshes, textures, emissiveTargets]);
-
-  // This plan is intentionally PER-TRIANGLE. The previous implementation stored
-  // one projected UV per shared vertex, which is why top/side seams became a web.
-  const sheetPlan = useMemo(() => selectedMeshes.length ? buildPhotoshopLiverySheet(selectedMeshes, { includeUnderside }) : null, [selectedMeshes, includeUnderside]);
-  const triCount = useMemo(() => selectedMeshes.reduce((n, m) => n + Math.floor(m.indices.length / 3), 0), [selectedMeshes]);
 
   useEffect(() => {
     const canvas = guideRef.current;
