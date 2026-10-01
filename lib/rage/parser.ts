@@ -402,7 +402,7 @@ function parseMaterials(reader: ResourceReader, shaderGroup: number | null): Par
             const slot = inferTextureSlot(textureName, samplerType, parameterName);
             const uvChannel = uvChannelFromShaderParameter(shaderFileHash, parameterName, textureName);
             if (!textureReferences.some((entry) => entry.name.toLowerCase() === textureName.toLowerCase() && entry.parameterIndex === i)) {
-              textureReferences.push({ name: textureName, samplerType, parameterIndex: i, parameterHash, parameterName, slot, uvChannel });
+              textureReferences.push({ name: textureName, samplerType, parameterIndex: i, parameterHash, parameterName, slot, uvChannel, textureObjectOffset: texture });
             }
             if (!firstTexture) firstTexture = textureName;
             if ((parameterName === "DiffuseSampler" || slot === "diffuse") && !preferredTexture) preferredTexture = textureName;

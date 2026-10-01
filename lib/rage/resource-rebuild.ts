@@ -352,6 +352,206 @@ export function rebuildYtd(originalFile: Uint8Array, replacements: RgbaReplaceme
   return repackRsc7(header, data);
 }
 
+
+export type YtdNewTexture = {
+  /** Name written into the new YTD texture dictionary entry. */
+  name: string;
+  /** RGBA source pixels. */
+  rgba: Uint8Array | Uint8ClampedArray;
+  width: number;
+  height: number;
+  /** Existing YTD texture used as the format/descriptor template. */
+  cloneFrom: string;
+  targetWidth?: number;
+  targetHeight?: number;
+  targetFormat?: number;
+  targetMipLevels?: number;
+};
+
+/**
+ * Adds a real texture entry to an existing legacy RSC7 YTD instead of merely
+ * replacing an existing texture. The dictionary collection and sorted hash
+ * table are rebuilt in a larger CPU page, while the original GPU payload and
+ * all existing texture descriptors remain intact. This is what makes the
+ * Texture Studio Neon layer an actual YTD texture that a shader can reference.
+ */
+export function addYtdTexture(originalFile: Uint8Array, spec: YtdNewTexture) {
+  const opened = openRsc7(originalFile);
+  const oldData = opened.data;
+  const oldCpuSize = opened.cpuSize;
+  const oldGpuSize = opened.gpuSize;
+  const oldView = new DataView(oldData.buffer, oldData.byteOffset, oldData.byteLength);
+  const textures = locateYtdTextures(oldData, oldCpuSize);
+  if (!textures.length) throw new Error("Nenhuma textura reconstruível foi encontrada no YTD.");
+  const cleanName = spec.name.trim();
+  if (!cleanName) throw new Error("O nome da nova textura Neon está vazio.");
+  if (textures.some((item) => safeKey(item.name) === safeKey(cleanName))) {
+    throw new Error(`A textura ${cleanName} já existe no YTD.`);
+  }
+  const source = textures.find((item) => safeKey(item.name) === safeKey(spec.cloneFrom));
+  if (!source) throw new Error(`A textura emissiva base ${spec.cloneFrom} não foi encontrada no YTD.`);
+
+  const targetWidth = Math.max(1, Math.min(8192, Math.floor(spec.targetWidth || spec.width || source.width)));
+  const targetHeight = Math.max(1, Math.min(8192, Math.floor(spec.targetHeight || spec.height || source.height)));
+  const targetFormat = spec.targetFormat ?? source.format;
+  const targetMipLevels = spec.targetMipLevels != null
+    ? Math.max(1, Math.min(14, Math.floor(spec.targetMipLevels)))
+    : Math.max(1, Math.min(14, Math.floor(Math.log2(Math.max(targetWidth, targetHeight))) + 1));
+  const encoded = encodeTexture(spec.rgba, spec.width, spec.height, targetWidth, targetHeight, targetFormat, targetMipLevels);
+
+  const collectionData = ptr(oldView, oldCpuSize, 48);
+  const hashData = ptr(oldView, oldCpuSize, 32);
+  const textureCount = oldView.getUint16(56, true);
+  const hashCount = oldView.getUint16(40, true);
+  if (collectionData == null || hashData == null || textureCount !== textures.length || hashCount !== textures.length) {
+    throw new Error("YTD sem coleção/hash table reconstruível para adicionar a camada Neon.");
+  }
+
+  const descriptorSize = 120;
+  const nameBytes = new TextEncoder().encode(cleanName);
+  const hash = joaat(cleanName);
+  const newHashes = Array.from({ length: hashCount }, (_, i) => oldView.getUint32(hashData + i * 4, true));
+  const hashInsert = newHashes.findIndex((value) => value > hash);
+  const hashIndex = hashInsert < 0 ? newHashes.length : hashInsert;
+  newHashes.splice(hashIndex, 0, hash);
+
+  // GTA's YTD dictionary keeps the descriptor pointer array in the same sorted
+  // order as the hash table. Rebuild both arrays together so CodeWalker/GTA can
+  // resolve the new name without relying on undefined append behavior.
+  const oldDescriptors: number[] = [];
+  for (let i = 0; i < textureCount; i += 1) {
+    const descriptor = ptr(oldView, oldCpuSize, collectionData + i * 8);
+    if (descriptor == null) throw new Error("YTD contém um descritor de textura inválido.");
+    oldDescriptors.push(descriptor);
+  }
+  const descriptorByHash = new Map<number, number>();
+  for (let i = 0; i < oldDescriptors.length; i += 1) descriptorByHash.set(oldView.getUint32(hashData + i * 4, true), oldDescriptors[i]);
+
+  const cpuExtra = alignUp((textureCount + 1) * 8, 8) + alignUp((hashCount + 1) * 4, 4) + alignUp(descriptorSize, 16) + alignUp(nameBytes.length + 1, 4) + 0x80;
+  const cpuFlag = sizeFlagForMinimumBytes(oldCpuSize + cpuExtra, opened.header.length >= 12 ? new DataView(opened.header.buffer, opened.header.byteOffset, opened.header.byteLength).getUint32(8, true) : 0);
+  const newCpuSize = cpuFlag.size;
+  const gpuFlag = sizeFlagForMinimumBytes(oldGpuSize + alignUp(encoded.bytes.byteLength, 0x100), new DataView(opened.header.buffer, opened.header.byteOffset, opened.header.byteLength).getUint32(12, true));
+  const newGpuSize = Math.max(oldGpuSize, gpuFlag.size);
+
+  const data = new Uint8Array(newCpuSize + newGpuSize);
+  data.set(oldData.subarray(0, oldCpuSize), 0);
+  if (oldGpuSize) data.set(oldData.subarray(oldCpuSize, oldCpuSize + oldGpuSize), newCpuSize);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+
+  let cursor = alignUp(oldCpuSize, 0x10);
+  const newCollectionData = cursor; cursor += alignUp((textureCount + 1) * 8, 8);
+  const newHashData = cursor; cursor += alignUp((hashCount + 1) * 4, 4);
+  const newDescriptor = cursor; cursor += descriptorSize;
+  const newName = cursor; cursor += alignUp(nameBytes.length + 1, 4);
+  if (cursor > newCpuSize) throw new Error("Não foi possível reservar CPU para a nova textura Neon.");
+
+  // Copy and sort descriptor pointers according to the new hash table.
+  const sortedDescriptors = new Array<number>(textureCount + 1);
+  for (let i = 0; i < newHashes.length; i += 1) {
+    if (i === hashIndex) sortedDescriptors[i] = newDescriptor;
+    else {
+      const oldHash = newHashes[i];
+      // When the inserted hash shifted an old hash, this index still resolves
+      // through the hash value and therefore remains deterministic.
+      const descriptor = descriptorByHash.get(oldHash);
+      if (descriptor == null) throw new Error("YTD hash/descriptor table inconsistente.");
+      sortedDescriptors[i] = descriptor;
+    }
+  }
+  for (let i = 0; i < sortedDescriptors.length; i += 1) view.setUint32(newCollectionData + i * 8, cpuPointer(sortedDescriptors[i]), true);
+  for (let i = 0; i < newHashes.length; i += 1) view.setUint32(newHashData + i * 4, newHashes[i] >>> 0, true);
+  view.setUint32(48, cpuPointer(newCollectionData), true);
+  view.setUint16(56, textureCount + 1, true);
+  view.setUint16(58, textureCount + 1, true);
+  view.setUint32(32, cpuPointer(newHashData), true);
+  view.setUint16(40, hashCount + 1, true);
+  view.setUint16(42, hashCount + 1, true);
+
+  // Clone the descriptor of the known-good emissive texture so all native
+  // flags/layout fields stay intact, then point it to the new name/pixels.
+  data.set(oldData.subarray(source.descriptor, source.descriptor + descriptorSize), newDescriptor);
+  data.set(nameBytes, newName);
+  data[newName + nameBytes.length] = 0;
+  view.setUint32(newDescriptor + 40, cpuPointer(newName), true);
+  const gpuRelative = oldGpuSize + alignUp(encoded.bytes.byteLength, 0x100) <= newGpuSize
+    ? oldGpuSize
+    : oldGpuSize;
+  const pixelRelative = gpuRelative;
+  const pixelAbsolute = newCpuSize + pixelRelative;
+  if (pixelAbsolute + encoded.bytes.byteLength > data.byteLength) throw new Error("A nova textura Neon ultrapassou a área GPU reconstruída.");
+  data.set(encoded.bytes, pixelAbsolute);
+  view.setUint32(newDescriptor + 112, gpuPointer(pixelRelative), true);
+  view.setUint16(newDescriptor + 80, targetWidth, true);
+  view.setUint16(newDescriptor + 82, targetHeight, true);
+  view.setUint16(newDescriptor + 86, Math.min(0xffff, strideFor(targetWidth, targetFormat)), true);
+  view.setUint32(newDescriptor + 88, targetFormat >>> 0, true);
+  view.setUint8(newDescriptor + 93, encoded.levels);
+
+  const header = opened.header.slice();
+  const headerView = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  headerView.setUint32(8, cpuFlag.flag, true);
+  headerView.setUint32(12, gpuFlag.flag, true);
+  return repackRsc7(header, data);
+}
+
+export type YftTextureNamePatch = {
+  /** CPU offset of the native RAGE texture object referenced by the shader parameter. */
+  textureObjectOffset: number;
+  /** New texture dictionary name that the shader should sample. */
+  textureName: string;
+};
+
+/**
+ * Rebinds an existing shader texture parameter to a newly created YTD texture.
+ * We only change the native texture object's name pointer; the shader, sampler,
+ * UV channel, mesh, normals and all other material fields remain untouched.
+ */
+export function patchYftTextureNames(originalFile: Uint8Array, patches: YftTextureNamePatch[]) {
+  if (!patches.length) return originalFile.slice();
+  const opened = openRsc7(originalFile);
+  const oldData = opened.data;
+  const oldCpuSize = opened.cpuSize;
+  const viewOld = new DataView(oldData.buffer, oldData.byteOffset, oldData.byteLength);
+  const normalized = patches
+    .filter((patch) => Number.isInteger(patch.textureObjectOffset) && patch.textureObjectOffset >= 0 && patch.textureName.trim())
+    .map((patch) => ({ textureObjectOffset: patch.textureObjectOffset, textureName: patch.textureName.trim() }));
+  if (!normalized.length) return originalFile.slice();
+
+  const uniqueNames = new Map<string, number>();
+  let extra = 0;
+  for (const patch of normalized) {
+    if (!uniqueNames.has(patch.textureName)) {
+      const bytes = new TextEncoder().encode(patch.textureName);
+      uniqueNames.set(patch.textureName, 0);
+      extra += alignUp(bytes.length + 1, 4);
+    }
+  }
+  const header = opened.header.slice();
+  const headerView = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  const cpuFlag = sizeFlagForMinimumBytes(oldCpuSize + extra + 0x20, headerView.getUint32(8, true));
+  const newCpuSize = cpuFlag.size;
+  const data = new Uint8Array(newCpuSize + opened.gpuSize);
+  data.set(oldData.subarray(0, oldCpuSize), 0);
+  if (opened.gpuSize) data.set(oldData.subarray(oldCpuSize, oldCpuSize + opened.gpuSize), newCpuSize);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+
+  let cursor = alignUp(oldCpuSize, 4);
+  for (const [name] of uniqueNames) {
+    const bytes = new TextEncoder().encode(name);
+    const offset = cursor; cursor += alignUp(bytes.length + 1, 4);
+    data.set(bytes, offset); data[offset + bytes.length] = 0;
+    uniqueNames.set(name, offset);
+  }
+  for (const patch of normalized) {
+    if (patch.textureObjectOffset + 44 > oldCpuSize) throw new Error(`YFT: texture object ${patch.textureObjectOffset} está fora da área CPU.`);
+    const nameOffset = uniqueNames.get(patch.textureName);
+    if (nameOffset == null) throw new Error(`YFT: não foi possível alocar o nome ${patch.textureName}.`);
+    view.setUint32(patch.textureObjectOffset + 40, cpuPointer(nameOffset), true);
+  }
+  headerView.setUint32(8, cpuFlag.flag, true);
+  return repackRsc7(header, data);
+}
+
 function cpuPointer(offset: number) {
   return (RSC_CPU_DATA << 28) | (offset & 0x0fffffff);
 }

@@ -13,6 +13,8 @@ export type ParsedTextureReference = {
   slot?: ParsedTextureSlot;
   /** UV channel hard-wired by the shader for this sampler when ATLAS can prove it. 0 = ZModeler UV#1, 1 = UV#2. */
   uvChannel?: number;
+  /** CPU offset of the native RAGE texture object referenced by this shader parameter. */
+  textureObjectOffset?: number;
 };
 
 export type ParsedMaterial = {
@@ -34,6 +36,8 @@ export type ParsedVertexAttribute = {
   size: number;
   role: "position" | "blendWeight" | "blendIndex" | "normal" | "color0" | "color1" | "uv" | "tangent" | "unknown";
   uvChannel?: number;
+  /** CPU offset of the native RAGE texture object referenced by this shader parameter. */
+  textureObjectOffset?: number;
 };
 
 export type ParsedUvSet = {
