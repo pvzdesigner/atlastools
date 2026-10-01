@@ -223,6 +223,15 @@ function affine(source: [[number, number], [number, number], [number, number]], 
  * the exported YTD already matches the vehicle's existing UV exactly.
  */
 export function bakeSheetIntoOriginalTexture(target: HTMLCanvasElement, sheet: HTMLCanvasElement, mesh: ParsedMesh, plan: LiverySheetPlan) {
+  return bakeSheetIntoUv(target, sheet, mesh, plan, mesh.uvs);
+}
+
+/** Bake the same organized body sheet into a specific native UV channel.
+ * This is used by emissive samplers: the visible template stays the normal
+ * body sheet, while the generated emissive texture follows the sampler
+ * channel actually used by the vehicle material.
+ */
+export function bakeSheetIntoUv(target: HTMLCanvasElement, sheet: HTMLCanvasElement, mesh: ParsedMesh, plan: LiverySheetPlan, destinationUvs: Float32Array) {
   const ctx = target.getContext("2d");
   if (!ctx) return 0;
   const corner = plan.cornerUvs[mesh.id];
@@ -230,10 +239,10 @@ export function bakeSheetIntoOriginalTexture(target: HTMLCanvasElement, sheet: H
   let painted = 0;
   for (let i = 0; i + 2 < mesh.indices.length; i += 3) {
     const ids = [mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]];
-    if (ids.some((id) => id * 2 + 1 >= mesh.uvs.length)) continue;
+    if (ids.some((id) => id * 2 + 1 >= destinationUvs.length)) continue;
     const src = [0, 1, 2].map((c) => [corner[(i + c) * 2] * sheet.width, (1 - corner[(i + c) * 2 + 1]) * sheet.height] as [number, number]) as [[number, number], [number, number], [number, number]];
     if (src.flat().some((v) => !Number.isFinite(v)) || Math.abs(triangleArea2(src[0], src[1], src[2])) < 1e-5) continue;
-    const dst = ids.map((id) => [mesh.uvs[id * 2] * target.width, (1 - mesh.uvs[id * 2 + 1]) * target.height] as [number, number]) as [[number, number], [number, number], [number, number]];
+    const dst = ids.map((id) => [destinationUvs[id * 2] * target.width, (1 - destinationUvs[id * 2 + 1]) * target.height] as [number, number]) as [[number, number], [number, number], [number, number]];
     if (dst.flat().some((v) => !Number.isFinite(v)) || Math.abs(triangleArea2(dst[0], dst[1], dst[2])) < 1e-5) continue;
     const matrix = affine(src, dst);
     if (!matrix) continue;

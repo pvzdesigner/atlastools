@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Download, FileImage, ImagePlus, LoaderCircle, Search, UploadCloud, WandSparkles } from "lucide-react";
+import { Check, Download, FileImage, ImagePlus, LoaderCircle, Search, Sparkles, UploadCloud, WandSparkles } from "lucide-react";
 import JSZip from "jszip";
 import { collectResourceEntries, baseName, extOf, type ResourceEntry } from "@/lib/resource/files";
 import { parseUploads } from "@/lib/rage/client";
@@ -10,7 +10,7 @@ import { rebuildYtd } from "@/lib/rage/resource-rebuild";
 import type { ParsedAsset, ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { choosePrimaryVehicleYft } from "@/lib/vehicle/primary-resource";
 import { isPaintableVehicleMesh, liveryPanelLabel, preferredBodyTexture } from "@/lib/vehicle/livery-mapper";
-import { bakeSheetIntoOriginalTexture, buildPhotoshopLiverySheet, drawPhotoshopLiveryGuide } from "@/lib/vehicle/livery-sheet";
+import { bakeSheetIntoOriginalTexture, bakeSheetIntoUv, buildPhotoshopLiverySheet, drawPhotoshopLiveryGuide } from "@/lib/vehicle/livery-sheet";
 import { downloadBlobWithCredits } from "@/lib/credits/client";
 import { clearWorkspaceFiles, loadWorkspaceFiles, saveWorkspaceFiles } from "@/lib/browser/session-files";
 import { saveUploadedFiles } from "@/lib/browser/upload-library";
@@ -70,6 +70,7 @@ async function imageFileToCanvas(file: File, size: number) {
 export function LiveryMapper({ onBack }: { onBack: () => void }) {
   const sourceInput = useRef<HTMLInputElement>(null);
   const artInput = useRef<HTMLInputElement>(null);
+  const neonInput = useRef<HTMLInputElement>(null);
   const guideRef = useRef<HTMLCanvasElement>(null);
   const recoveredRef = useRef(false);
 
@@ -81,6 +82,8 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
   const [includeUnderside, setIncludeUnderside] = useState(false);
   const [search, setSearch] = useState("");
   const [artCanvas, setArtCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [neonCanvas, setNeonCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [neonLayerCreated, setNeonLayerCreated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState("Envie o ZIP do veículo. O ATLAS prepara a UV automaticamente.");
@@ -100,6 +103,72 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
     const text = `${mesh.name} ${mesh.drawableName} ${mesh.materialName} ${liveryPanelLabel(mesh)}`.toLowerCase();
     return !search || text.includes(search.toLowerCase());
   }), [vehicleMeshes, search]);
+  const emissiveTargets = useMemo(() => {
+    const map = new Map<string, { name: string; texture: ParsedTexture; entry: ResourceEntry; meshIds: string[]; uvChannel: number }>();
+    for (const mesh of selectedMeshes) {
+      for (const ref of mesh.textureReferences || []) {
+        if (ref.slot !== "emissive" && !/emissive|emiss|emit|glow/i.test(ref.name)) continue;
+        const texture = textures.find((item) => item.name.toLowerCase() === ref.name.toLowerCase());
+        const entry = texture ? ytdEntryForTexture(entries, texture) : undefined;
+        if (!texture || !entry) continue;
+        const liveryReference = (mesh.textureReferences || []).find((candidate) => candidate.slot === "livery" || (candidate.parameterName || "").toLowerCase() === "diffusesampler2");
+        const uvChannel = ref.uvChannel ?? liveryReference?.uvChannel ?? mesh.uvChannel ?? 0;
+        const key = `${entry.path.toLowerCase()}::${texture.name.toLowerCase()}`;
+        const current = map.get(key);
+        if (current) { if (!current.meshIds.includes(mesh.id)) current.meshIds.push(mesh.id); }
+        else map.set(key, { name: texture.name, texture, entry, meshIds: [mesh.id], uvChannel });
+      }
+    }
+    return [...map.values()];
+  }, [selectedMeshes, textures, entries]);
+  const hasEmissive = emissiveTargets.length > 0;
+
+  const previewLiveTextureCanvases = useMemo(() => {
+    if (!artCanvas || !sheetPlan) return undefined;
+    const result: Record<string, HTMLCanvasElement> = {};
+    const normalTargets = new Map<string, { texture: ParsedTexture; meshes: ParsedMesh[] }>();
+    for (const mesh of selectedMeshes) {
+      const texture = preferredBodyTexture(mesh, textures);
+      if (!texture) continue;
+      const key = texture.name.toLowerCase();
+      const current = normalTargets.get(key);
+      if (current) current.meshes.push(mesh);
+      else normalTargets.set(key, { texture, meshes: [mesh] });
+    }
+    for (const target of normalTargets.values()) {
+      const canvas = textureCanvas(target.texture);
+      for (const mesh of target.meshes) bakeSheetIntoOriginalTexture(canvas, artCanvas, mesh, sheetPlan);
+      if (neonLayerCreated && neonCanvas) {
+        const related = emissiveTargets.filter((item) => item.meshIds.some((id) => target.meshes.some((mesh) => mesh.id === id)));
+        if (related.length) {
+          const glow = makeCanvas(canvas.width, canvas.height);
+          const glowCtx = glow.getContext("2d");
+          if (glowCtx) {
+            glowCtx.fillStyle = "#000";
+            glowCtx.fillRect(0, 0, glow.width, glow.height);
+            for (const item of related) {
+              for (const meshId of item.meshIds) {
+                const mesh = selectedMeshes.find((candidate) => candidate.id === meshId);
+                if (!mesh) continue;
+                const uvSet = mesh.uvSets?.find((set) => set.channel === item.uvChannel)?.uvs || mesh.uvs;
+                bakeSheetIntoUv(glow, neonCanvas, mesh, sheetPlan, uvSet);
+              }
+            }
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+              ctx.save();
+              ctx.globalCompositeOperation = "screen";
+              ctx.globalAlpha = 1;
+              ctx.drawImage(glow, 0, 0);
+              ctx.restore();
+            }
+          }
+        }
+      }
+      result[target.texture.name] = canvas;
+    }
+    return result;
+  }, [artCanvas, neonCanvas, neonLayerCreated, sheetPlan, selectedMeshes, textures, emissiveTargets]);
 
   // This plan is intentionally PER-TRIANGLE. The previous implementation stored
   // one projected UV per shared vertex, which is why top/side seams became a web.
@@ -115,7 +184,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
   }, [sheetPlan, selectedMeshes, sheetSize]);
 
   // A template change invalidates an art file painted against the previous map.
-  useEffect(() => { setArtCanvas(null); }, [sheetSize, includeUnderside, selectedIds]);
+  useEffect(() => { setArtCanvas(null); setNeonCanvas(null); setNeonLayerCreated(false); }, [sheetSize, includeUnderside, selectedIds]);
 
   const loadVehicle = async (files: File[]) => {
     const start = performance.now();
@@ -140,6 +209,8 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
       setAssets(parsed.assets);
       setSelectedIds(new Set(auto.map((m) => m.id)));
       setArtCanvas(null);
+      setNeonCanvas(null);
+      setNeonLayerCreated(false);
       await saveWorkspaceFiles("atlas-livery-mapper-source", files).catch(() => undefined);
       void saveUploadedFiles(files, "livery-mapper").catch(() => undefined);
       const seconds = Math.max(1, Math.round((performance.now() - start) / 1000));
@@ -177,6 +248,37 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
     }
   };
 
+  const importNeonArt = async (file: File) => {
+    try {
+      if (!hasEmissive) {
+        setNotice("Este veículo não possui sampler emissivo comprovado no YFT. O ATLAS não vai fingir um neon que não seria carregado pelo jogo.");
+        return;
+      }
+      const canvas = await imageFileToCanvas(file, sheetSize);
+      // Emissive maps use black as the zero-emission value. Keep the user's
+      // transparent PNG transparent in the editor, but bake it over black on export.
+      setNeonCanvas(canvas);
+      setNeonLayerCreated(true);
+      setNotice(`Camada NEON criada em ${sheetSize}×${sheetSize}. Tudo que estiver colorido na arte será gravado no emissive.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Falha ao carregar a arte Neon.");
+    }
+  };
+
+  const createNeonLayer = () => {
+    if (!hasEmissive) {
+      setNotice("Este YFT não possui EmissiveSampler/EmissionSampler detectável. Para esse carro seria necessário alterar o material do YFT.");
+      return;
+    }
+    const canvas = makeCanvas(sheetSize, sheetSize);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, sheetSize, sheetSize);
+    setNeonCanvas(canvas);
+    setNeonLayerCreated(true);
+    setNotice("Camada NEON criada. Baixe o mesmo UV, faça a arte Neon e envie o PNG da camada.");
+  };
+
   const exportYtd = async () => {
     if (!sheetPlan || !artCanvas || !selectedMeshes.length) {
       setNotice("Baixe o template, faça a arte e envie o PNG antes de gerar o YTD.");
@@ -207,19 +309,44 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
       }
       if (!bakedTriangles) throw new Error("Nenhum triângulo pôde ser reprojetado. O YFT pode usar um layout ainda não suportado.");
 
+      // NEON is a separate emissive sampler and therefore must never be merged
+      // into the normal livery texture. It is exported as a second YTD texture
+      // so the game's material adds it visually above the painted body.
+      const emissiveBakes = new Map<string, { texture: ParsedTexture; entry: ResourceEntry; canvas: HTMLCanvasElement; meshes: ParsedMesh[] }>();
+      if (neonLayerCreated && neonCanvas && hasEmissive) {
+        for (const target of emissiveTargets) {
+          const canvas = textureCanvas(target.texture);
+          // Clear the original emissive pixels on the selected body triangles,
+          // then draw the new layer. Non-body emissive details remain untouched.
+          for (const meshId of target.meshIds) {
+            const mesh = selectedMeshes.find((item) => item.id === meshId);
+            if (!mesh) continue;
+            const uvSet = mesh.uvSets?.find((set) => set.channel === target.uvChannel)?.uvs || mesh.uvs;
+            bakeSheetIntoUv(canvas, neonCanvas, mesh, sheetPlan, uvSet);
+          }
+          emissiveBakes.set(`${target.entry.path.toLowerCase()}::${target.texture.name.toLowerCase()}`, { texture: target.texture, entry: target.entry, canvas, meshes: target.meshIds.map((id) => selectedMeshes.find((mesh) => mesh.id === id)).filter((mesh): mesh is ParsedMesh => Boolean(mesh)) });
+        }
+      }
+      if (neonLayerCreated && !hasEmissive) throw new Error("Camada NEON criada, mas o YFT não possui EmissiveSampler/EmissionSampler detectável. O ATLAS não altera shaders do YFT automaticamente.");
+
       setNotice("Recriando YTD, compressão e mipmaps…");
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const perYtd = new Map<string, ExportTexture[]>();
+      const perYtd = new Map<string, { entry: ResourceEntry; replacements: Array<{ texture: ParsedTexture; canvas: HTMLCanvasElement }> }>();
       for (const target of targets.values()) {
-        const list = perYtd.get(target.entry.path) || [];
-        list.push(target);
-        perYtd.set(target.entry.path, list);
+        const bucket = perYtd.get(target.entry.path) || { entry: target.entry, replacements: [] };
+        bucket.replacements.push({ texture: target.texture, canvas: target.canvas });
+        perYtd.set(target.entry.path, bucket);
+      }
+      for (const target of emissiveBakes.values()) {
+        const bucket = perYtd.get(target.entry.path) || { entry: target.entry, replacements: [] };
+        bucket.replacements.push({ texture: target.texture, canvas: target.canvas });
+        perYtd.set(target.entry.path, bucket);
       }
 
       const outputs: Array<{ path: string; bytes: Uint8Array }> = [];
-      for (const [path, list] of perYtd) {
-        const original = list[0].entry.bytes;
-        const replacements = list.map(({ texture, canvas }) => {
+      for (const [path, bucket] of perYtd) {
+        const original = bucket.entry.bytes;
+        const replacements = bucket.replacements.map(({ texture, canvas }) => {
           const ctx = canvas.getContext("2d", { willReadFrequently: true });
           if (!ctx) throw new Error(`Falha ao preparar ${texture.name}.`);
           const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -255,6 +382,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
   return <ToolShell title="LIVERY MAPPER" badge="PHOTOSHOP FLOW" onBack={onBack} status="ZIP → UV ORGANIZADA → PNG → YTD">
     <input ref={sourceInput} hidden type="file" multiple accept=".zip,.oiv,.rpf,.yft,.ytd,.meta,.xml" onChange={(event) => { const files = Array.from(event.target.files || []); if (files.length) void loadVehicle(files); event.currentTarget.value = ""; }}/>
     <input ref={artInput} hidden type="file" accept="image/png,image/webp,image/jpeg" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importArt(file); event.currentTarget.value = ""; }}/>
+    <input ref={neonInput} hidden type="file" accept="image/png,image/webp,image/jpeg" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importNeonArt(file); event.currentTarget.value = ""; }}/>
 
     {!vehicleAsset ? <button className="tool-drop-large" onClick={() => sourceInput.current?.click()} disabled={loading}>
       {loading ? <ThoughtLine working label={`Organizando UV… ${elapsed}s`} steps={["Abrindo resource", "Lendo YFT/YTD", "Detectando carroceria", "Projetando 6 vistas", "Montando template"]} fontSize={12} showTimer/> : <><UploadCloud size={30}/><strong>Enviar veículo</strong><span>ZIP completo ou YFT + YTD</span><b>{notice}</b></>}
@@ -266,17 +394,19 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
           <div className="atlas-livery-sheet-toolbar"><div><b>UVMAP ORGANIZADA</b><span>{sheetSize}×{sheetSize} edição · {exportSize}×{exportSize} exportação · {selectedMeshes.length} painéis · {triCount.toLocaleString("pt-BR")} tris</span></div><div><button onClick={() => guideRef.current && downloadCanvas(guideRef.current, `${primaryStem || "vehicle"}-uvmap-organizada.png`)}><Download size={13}/> Baixar UVMap</button><button className="tool-primary" onClick={() => artInput.current?.click()}><ImagePlus size={13}/> Enviar arte pronta</button></div></div>
           <div className="atlas-livery-sheet-canvas-wrap">
             <canvas ref={guideRef}/>
-            {artCanvas && <canvas className="atlas-livery-art-overlay" ref={(node) => { if (!node) return; node.width = sheetSize; node.height = sheetSize; const ctx = node.getContext("2d"); ctx?.clearRect(0, 0, sheetSize, sheetSize); ctx?.drawImage(artCanvas, 0, 0); }}/>}          
+            {artCanvas && <canvas className="atlas-livery-art-overlay" ref={(node) => { if (!node) return; node.width = sheetSize; node.height = sheetSize; const ctx = node.getContext("2d"); ctx?.clearRect(0, 0, sheetSize, sheetSize); ctx?.drawImage(artCanvas, 0, 0); }}/>}
+            {neonLayerCreated && neonCanvas && <canvas className="atlas-livery-neon-overlay" ref={(node) => { if (!node) return; node.width = sheetSize; node.height = sheetSize; const ctx = node.getContext("2d"); ctx?.clearRect(0, 0, sheetSize, sheetSize); ctx?.drawImage(neonCanvas, 0, 0); }}/>}
           </div>
           <div className="atlas-livery-sheet-foot"><span>{viewSummary}</span><b>O template é só para editar. A exportação reprojeta sua arte para a UV original antes de escrever o YTD.</b></div>
         </main>
 
         <aside className="atlas-livery-live-side">
-          <section className="atlas-livery-preview"><header><b>CARRO</b><span>PAINÉIS DETECTADOS</span></header><div><ModelPreview meshes={vehicleMeshes} textures={textures} selectedIds={selectedForPreview} framing="vehicle" textureDomain="vehicle" showGrid showroom viewportQuality="high" maxFps={30}/></div></section>
+          <section className="atlas-livery-preview"><header><b>CARRO</b><span>PAINÉIS DETECTADOS</span></header><div><ModelPreview meshes={vehicleMeshes} textures={textures} selectedIds={selectedForPreview} liveTextureCanvases={previewLiveTextureCanvases} liveTextureRevision={previewLiveTextureCanvases ? 1 : undefined} framing="vehicle" textureDomain="vehicle" showGrid showroom viewportQuality="high" maxFps={30}/></div></section>
           <section><header><b>FLUXO</b><span>SEM UV BUGADA</span></header><p>1. O ATLAS cria uma folha em 6 vistas usando normal de cada triângulo, sem depender da UV bagunçada original.<br/>2. Você baixa o PNG e faz a arte no Photoshop.<br/>3. Envia o PNG pronto.<br/>4. O ATLAS bakeia triângulo por triângulo na textura original e entrega o YTD.</p></section>
           <section><header><b>TEMPLATE</b><span>AJUSTES</span></header><label>Resolução para editar<select value={sheetSize} onChange={(event) => setSheetSize(Number(event.target.value))}><option value={1024}>1024</option><option value={2048}>2048 · recomendado</option><option value={4096}>4096</option></select></label><label>Resolução final do YTD<select value={exportSize} onChange={(event) => setExportSize(Number(event.target.value))}><option value={1024}>1024</option><option value={2048}>2048 · recomendado</option><option value={4096}>4096</option></select></label><label className="atlas-livery-check"><input type="checkbox" checked={includeUnderside} onChange={(event) => setIncludeUnderside(event.target.checked)}/> Incluir parte de baixo</label></section>
+          <section className="atlas-livery-neon-panel"><header><b>NEON / EMISSIVE</b><span>{hasEmissive ? `${emissiveTargets.length} slot(s)` : "NÃO DETECTADO"}</span></header><p>Cria uma camada separada da pintura. A mesma UV organizada é usada para a arte Neon e o YTD grava a textura no EmissiveSampler do carro.</p><div className="atlas-livery-neon-actions"><button className="tool-primary" onClick={createNeonLayer} disabled={!hasEmissive}><Sparkles size={13}/> {neonLayerCreated ? "Camada Neon criada" : "Criar camada Neon"}</button>{neonLayerCreated && <button onClick={() => neonInput.current?.click()}><ImagePlus size={13}/> Enviar arte Neon</button>}</div>{hasEmissive && <small>{emissiveTargets.map((target) => target.name).join(" · ")}</small>}</section>
           <section><header><b>PAINÉIS</b><span>{selectedIds.size}</span></header><label className="atlas-livery-search"><Search size={13}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Ajustar detecção…"/></label><div className="atlas-livery-panel-list atlas-livery-panel-list-compact">{visiblePanels.map((mesh) => <button key={mesh.id} className={selectedIds.has(mesh.id) ? "selected" : ""} onClick={() => togglePanel(mesh.id)}><span className="check">{selectedIds.has(mesh.id) && <Check size={11}/>}</span><span><b>{liveryPanelLabel(mesh)}</b><small>{mesh.name}</small></span></button>)}</div></section>
-          <section className="atlas-livery-export"><header><b>GERAR YTD</b><span>{artCanvas ? "ARTE PRONTA" : "AGUARDANDO PNG"}</span></header><p>O YFT original fica intacto neste modo. O resultado é um YTD já alinhado ao UV real do carro.</p><button className="tool-primary" disabled={!artCanvas || exporting || !sheetPlan} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={14}/> : <FileImage size={14}/>} {exporting ? "Gerando YTD…" : "Baixar YTD pronto"}</button></section>
+          <section className="atlas-livery-export"><header><b>GERAR YTD</b><span>{neonLayerCreated && neonCanvas ? "LIVERY + NEON PRONTOS" : artCanvas ? "ARTE PRONTA" : "AGUARDANDO PNG"}</span></header><p>O YFT original fica intacto neste modo. O resultado é um YTD já alinhado ao UV real do carro.</p><button className="tool-primary" disabled={!artCanvas || exporting || !sheetPlan || (neonLayerCreated && !neonCanvas)} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={14}/> : <FileImage size={14}/>} {exporting ? "Gerando YTD…" : "Baixar YTD pronto"}</button></section>
           <small className="atlas-livery-notice">{notice}</small>
         </aside>
       </div>

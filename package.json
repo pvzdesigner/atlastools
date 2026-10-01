@@ -1,6 +1,6 @@
 {
   "name": "atlas-fivem-tools",
-  "version": "8.36.11",
+  "version": "8.36.12",
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
@@ -29,7 +29,8 @@
     "test:login-clerk": "node scripts/test-login-clerk-v8341.mjs",
     "test:workspace-login": "node scripts/test-workspace-login-v8342.mjs",
     "test:true-livery-repack": "node scripts/test-true-livery-repack-v8350.mjs",
-    "test:livery-photoshop-flow": "node scripts/test-livery-photoshop-flow-v8360.mjs"
+    "test:livery-photoshop-flow": "node scripts/test-livery-photoshop-flow-v8360.mjs",
+    "test:livery-neon": "node scripts/test-livery-neon-v83612.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "7.8.0",
