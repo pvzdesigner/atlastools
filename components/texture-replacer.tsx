@@ -191,14 +191,16 @@ function findEmissiveTargets(selectedTexture: ParsedTexture | undefined, meshes:
   const linked = allMatchingUvMeshes(meshes, selectedTexture);
   if (!linked.length) return [];
   const map = new Map<string, EmissiveTarget>();
+
+  // First try the exact shader bindings on the meshes that consume the selected livery.
   for (const mesh of linked) {
     const liveryRef = textureReferenceForMesh(mesh, selectedTexture);
     const sourceUvChannel = bridge?.plan.sourceChannel ?? liveryRef?.uvChannel ?? mesh.uvChannel ?? 0;
     const refs = (mesh.textureReferences || []).filter(isEmissiveReference);
     const candidates = refs.map((ref) => ({ name: ref.name, targetUvChannel: ref.uvChannel ?? mesh.uvChannel ?? sourceUvChannel }));
     if (!candidates.length) {
-      for (const name of mesh.textureNames || []) if (/emissive|emiss|emit|glow/i.test(name)) candidates.push({ name, targetUvChannel: sourceUvChannel });
-      if (mesh.textureName && /emissive|emiss|emit|glow/i.test(mesh.textureName)) candidates.push({ name: mesh.textureName, targetUvChannel: sourceUvChannel });
+      for (const name of mesh.textureNames || []) if (/emissive|emiss|emit|glow|neon/i.test(name)) candidates.push({ name, targetUvChannel: sourceUvChannel });
+      if (mesh.textureName && /emissive|emiss|emit|glow|neon/i.test(mesh.textureName)) candidates.push({ name: mesh.textureName, targetUvChannel: sourceUvChannel });
     }
     for (const candidate of candidates) {
       const texture = textures.find((item) => textureKey(item.name) === textureKey(candidate.name));
@@ -212,9 +214,71 @@ function findEmissiveTargets(selectedTexture: ParsedTexture | undefined, meshes:
       map.set(key, current);
     }
   }
-  return [...map.values()];
-}
 
+  if (map.size) return [...map.values()];
+
+  // Some GTA/FiveM assets expose the emissive sampler in the shader/material,
+  // but the parser cannot prove that the emissive texture is attached to the
+  // exact same mesh as DiffuseSampler2. In that case do not disable the creator:
+  // pick the most plausible emissive texture from the same YTD and bake the
+  // livery UV directly into it. This is the workflow used by existing neon YTDs.
+  const sourceEntry = sourceEntryForTexture(entries, selectedTexture);
+  const sourcePath = sourceEntry?.path.toLowerCase();
+  const emissiveRefs = new Map<string, { texture: ParsedTexture; entry: ResourceEntry; score: number; targetMeshes: ParsedMesh[] }>();
+  for (const mesh of meshes) {
+    for (const ref of mesh.textureReferences || []) {
+      if (!isEmissiveReference(ref)) continue;
+      const texture = textures.find((item) => textureKey(item.name) === textureKey(ref.name));
+      if (!texture) continue;
+      const entry = sourceEntryForTexture(entries, texture);
+      if (!entry) continue;
+      const key = `${entry.path.toLowerCase()}::${texture.name.toLowerCase()}`;
+      const sameYtd = sourcePath && entry.path.toLowerCase() === sourcePath;
+      const name = textureKey(texture.name);
+      let score = sameYtd ? 100 : 0;
+      if (texture.width === selectedTexture.width && texture.height === selectedTexture.height) score += 45;
+      if (/neon|livery|decal|sign|wrap|emissive|emiss|emit|glow/i.test(name)) score += 35;
+      if (/head|tail|brake|turn|indicator|lamp|light|dash|interior|glass/i.test(name)) score -= 80;
+      if (Math.max(texture.width, texture.height) >= 512) score += 15;
+      const current = emissiveRefs.get(key) || { texture, entry, score, targetMeshes: [] };
+      current.score = Math.max(current.score, score);
+      if (!current.targetMeshes.some((candidate) => candidate.id === mesh.id)) current.targetMeshes.push(mesh);
+      emissiveRefs.set(key, current);
+    }
+  }
+
+  // Name-based fallback for YTDs where the shader binding is not exposed in the
+  // parsed mesh references but the texture itself is clearly emissive.
+  for (const texture of textures) {
+    if (!/neon|livery|decal|sign|emissive|emiss|emit|glow/i.test(textureKey(texture.name))) continue;
+    const entry = sourceEntryForTexture(entries, texture);
+    if (!entry) continue;
+    const key = `${entry.path.toLowerCase()}::${texture.name.toLowerCase()}`;
+    const sameYtd = sourcePath && entry.path.toLowerCase() === sourcePath;
+    let score = sameYtd ? 80 : 0;
+    if (texture.width === selectedTexture.width && texture.height === selectedTexture.height) score += 45;
+    if (/head|tail|brake|turn|indicator|lamp|light|dash|interior|glass/i.test(textureKey(texture.name))) score -= 80;
+    const current = emissiveRefs.get(key) || { texture, entry, score, targetMeshes: [] };
+    current.score = Math.max(current.score, score);
+    emissiveRefs.set(key, current);
+  }
+
+  const best = [...emissiveRefs.values()].sort((a, b) => b.score - a.score)[0];
+  if (!best || best.score < 70) return [];
+
+  const targetMeshById = new Map(best.targetMeshes.map((mesh) => [mesh.id, mesh]));
+  const bindings: EmissiveBinding[] = [];
+  for (const mesh of linked) {
+    const liveryRef = textureReferenceForMesh(mesh, selectedTexture);
+    const sourceUvChannel = bridge?.plan.sourceChannel ?? liveryRef?.uvChannel ?? mesh.uvChannel ?? 0;
+    const targetMesh = targetMeshById.get(mesh.id);
+    const targetRef = targetMesh ? (targetMesh.textureReferences || []).find((ref) => textureKey(ref.name) === textureKey(best.texture.name) && isEmissiveReference(ref)) : undefined;
+    const targetUvChannel = targetRef?.uvChannel ?? targetMesh?.uvChannel ?? sourceUvChannel;
+    bindings.push({ mesh, sourceUvChannel, targetUvChannel });
+  }
+  if (!bindings.length) return [];
+  return [{ texture: best.texture, entry: best.entry, bindings }];
+}
 function bakeUvToUv(source: HTMLCanvasElement, target: HTMLCanvasElement, binding: EmissiveBinding) {
   const ctx = target.getContext("2d");
   if (!ctx) return 0;
