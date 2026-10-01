@@ -124,6 +124,11 @@ export type ParsedMesh = {
     uvSets?: Array<{ channel: number; offset: number; type: number }>;
     triangleMap?: Uint32Array;
     fileName?: string;
+    /** Native Legacy RSC7 addresses used by binary-safe YFT layer creation. */
+    drawableAddress?: number;
+    modelAddress?: number;
+    geometryAddress?: number;
+    shaderGroupAddress?: number;
     /** Preview-only geometry synthesized from another native mesh. Never patch this source on export. */
     synthetic?: boolean;
   };

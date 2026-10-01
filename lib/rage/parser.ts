@@ -604,6 +604,9 @@ function parseGeometry(
   geometry: number,
   context: {
     drawableName: string;
+    drawableAddress?: number;
+    modelAddress?: number;
+    shaderGroupAddress?: number;
     lod: number;
     modelIndex: number;
     geometryIndex: number;
@@ -832,6 +835,10 @@ function parseGeometry(
       uvChannel: primaryUvSet?.channel,
       uvSets: uvSets.map((set) => ({ channel: set.channel, offset: set.offset, type: set.type })),
       triangleMap: Uint32Array.from(validTriangleMap),
+      drawableAddress: context.drawableAddress,
+      modelAddress: context.modelAddress,
+      geometryAddress: geometry,
+      shaderGroupAddress: context.shaderGroupAddress,
     },
   };
 }
@@ -850,9 +857,10 @@ function parseDrawable(
   let materials: ParsedMaterial[] = inheritedMaterials?.length
     ? inheritedMaterials
     : [{ name: "material_0" }];
+  let shaderGroupAddress: number | undefined;
   try {
     const shaderGroup = reader.ptr(address + 16);
-    if (shaderGroup) materials = parseMaterials(reader, shaderGroup);
+    if (shaderGroup) { shaderGroupAddress = shaderGroup; materials = parseMaterials(reader, shaderGroup); }
   } catch {
     // Materiais não são necessários para extrair geometria e UV.
   }
@@ -907,6 +915,9 @@ function parseDrawable(
           const materialIndex = rawMaterialIndex < materials.length ? rawMaterialIndex : 0;
           const mesh = parseGeometry(reader, geometry, {
             drawableName: name,
+            drawableAddress: address,
+            modelAddress: model,
+            shaderGroupAddress,
             lod,
             modelIndex,
             geometryIndex,

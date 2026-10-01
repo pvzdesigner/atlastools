@@ -1,5 +1,6 @@
 import { deflateSync, inflateSync } from "fflate";
 import type { ParsedMesh } from "./types";
+import { VEHICLE_LIGHTSEMISSIVE_PARAMETER_BYTES, VEHICLE_LIGHTSEMISSIVE_PARAMETER_COUNT, VEHICLE_LIGHTSEMISSIVE_PARAMETER_HASHES, VEHICLE_LIGHTSEMISSIVE_SHADER_BYTES, VEHICLE_LIGHTSEMISSIVE_SHADER_FILE_HASH } from "./neon-template";
 
 const RSC_CPU_DATA = 5;
 const RSC_GPU_DATA = 6;
@@ -548,6 +549,200 @@ export function patchYftTextureNames(originalFile: Uint8Array, patches: YftTextu
     if (nameOffset == null) throw new Error(`YFT: não foi possível alocar o nome ${patch.textureName}.`);
     view.setUint32(patch.textureObjectOffset + 40, cpuPointer(nameOffset), true);
   }
+  headerView.setUint32(8, cpuFlag.flag, true);
+  return repackRsc7(header, data);
+}
+
+
+export type TrueNeonYftBinding = {
+  geometryAddress: number;
+  modelAddress: number;
+  shaderGroupAddress: number;
+  diffuseTextureObjectOffset: number;
+  dirtTextureObjectOffset?: number;
+  specTextureObjectOffset?: number;
+};
+
+const TRUE_NEON_SHADER_OBJECT_SIZE = 40;
+const TRUE_NEON_TEXTURE_OBJECT_SIZE = 128;
+const TRUE_NEON_TEMPLATE_SHADER_OFFSET = 384;
+const TRUE_NEON_TEMPLATE_PARAMETER_OFFSET = 448;
+const TRUE_NEON_TEMPLATE_PARAMETER_SIZE = 664;
+const TRUE_NEON_TEMPLATE_PARAMETER_HASH_OFFSET = 592;
+const TRUE_NEON_DIFFUSE_HASH = VEHICLE_LIGHTSEMISSIVE_PARAMETER_HASHES.DiffuseSampler;
+const TRUE_NEON_DIRT_HASH = VEHICLE_LIGHTSEMISSIVE_PARAMETER_HASHES.DirtSampler;
+const TRUE_NEON_SPEC_HASH = VEHICLE_LIGHTSEMISSIVE_PARAMETER_HASHES.SpecSampler;
+
+function readCollection(view: DataView, cpuSize: number, offset: number) {
+  return {
+    data: ptr(view, cpuSize, offset),
+    count: view.getUint16(offset + 8, true),
+    capacity: view.getUint16(offset + 10, true),
+  };
+}
+
+function copyPointerArray(view: DataView, data: Uint8Array, cpuSize: number, source: number | null, count: number, itemSize: number) {
+  if (!source || count <= 0) return new Uint8Array(0);
+  const bytes = new Uint8Array(count * itemSize);
+  bytes.set(data.subarray(source, source + bytes.byteLength));
+  return bytes;
+}
+
+/**
+ * Creates a real emissive overlay in the native YFT, following the same
+ * structure used by existing neon vehicles: duplicate the livery geometry,
+ * assign vehicle_lightsemissive to the duplicate, and leave the original
+ * livery geometry/material untouched underneath it. The new YTD texture is
+ * referenced by the duplicated material's DiffuseSampler.
+ */
+export function patchYftCreateTrueNeonLayer(originalFile: Uint8Array, bindings: TrueNeonYftBinding[], textureName: string) {
+  if (!bindings.length) return originalFile.slice();
+  const opened = openRsc7(originalFile);
+  const oldData = opened.data;
+  const oldCpuSize = opened.cpuSize;
+  const oldGpuSize = opened.gpuSize;
+  const oldView = new DataView(oldData.buffer, oldData.byteOffset, oldData.byteLength);
+  const normalized = bindings
+    .filter((binding) => Number.isInteger(binding.geometryAddress) && Number.isInteger(binding.modelAddress) && Number.isInteger(binding.shaderGroupAddress) && Number.isInteger(binding.diffuseTextureObjectOffset))
+    .filter((binding) => binding.geometryAddress >= 0 && binding.modelAddress >= 0 && binding.shaderGroupAddress >= 0 && binding.diffuseTextureObjectOffset >= 0);
+  if (!normalized.length) return originalFile.slice();
+
+  const unique = Array.from(new Map(normalized.map((binding) => [`${binding.shaderGroupAddress}:${binding.modelAddress}:${binding.geometryAddress}`, binding])).values());
+  const groups = new Map<number, TrueNeonYftBinding[]>();
+  for (const binding of unique) {
+    const list = groups.get(binding.shaderGroupAddress) || [];
+    list.push(binding);
+    groups.set(binding.shaderGroupAddress, list);
+  }
+  const cleanTextureName = textureName.trim();
+  if (!cleanTextureName) throw new Error("YFT Neon: nome da textura vazio.");
+
+  // Every new shader group gets its own ShaderFX object and texture wrapper, but
+  // all wrappers point to the same YTD texture name. The actual texture bytes are
+  // added to the YTD separately by Texture Studio.
+  let extra = 0x100;
+  extra += alignUp(cleanTextureName.length + 1, 4);
+  for (const [shaderGroupAddress, list] of groups) {
+    const collection = readCollection(oldView, oldCpuSize, shaderGroupAddress + 16);
+    if (!collection.data) throw new Error(`YFT Neon: ShaderGroup ${shaderGroupAddress} sem coleção de shaders.`);
+    extra += alignUp((collection.count + 1) * 8, 8) + TRUE_NEON_SHADER_OBJECT_SIZE + TRUE_NEON_TEMPLATE_PARAMETER_SIZE + TRUE_NEON_TEXTURE_OBJECT_SIZE + 0x80;
+    const models = new Map<number, number>();
+    for (const binding of list) models.set(binding.modelAddress, 1);
+    for (const modelAddress of models.keys()) {
+      const geometryCollection = readCollection(oldView, oldCpuSize, modelAddress + 8);
+      extra += alignUp((geometryCollection.count + 1) * 8, 8) + alignUp((geometryCollection.count + 1) * 2, 2) + 0x20;
+    }
+  }
+
+  const header = opened.header.slice();
+  const headerView = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  const cpuFlag = sizeFlagForMinimumBytes(oldCpuSize + extra, headerView.getUint32(8, true));
+  const newCpuSize = cpuFlag.size;
+  const data = new Uint8Array(newCpuSize + oldGpuSize);
+  data.set(oldData.subarray(0, oldCpuSize), 0);
+  if (oldGpuSize) data.set(oldData.subarray(oldCpuSize, oldCpuSize + oldGpuSize), newCpuSize);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let cursor = alignUp(oldCpuSize, 0x10);
+
+  const textureNameBytes = new TextEncoder().encode(cleanTextureName);
+  const textureNameOffset = cursor;
+  data.set(textureNameBytes, cursor); data[cursor + textureNameBytes.length] = 0;
+  cursor += alignUp(textureNameBytes.length + 1, 4);
+
+  const groupShaderIndex = new Map<number, number>();
+  for (const [shaderGroupAddress, list] of groups) {
+    const collection = readCollection(oldView, oldCpuSize, shaderGroupAddress + 16);
+    if (!collection.data) throw new Error(`YFT Neon: ShaderGroup ${shaderGroupAddress} inválido.`);
+    const shaderIndex = collection.count;
+    groupShaderIndex.set(shaderGroupAddress, shaderIndex);
+
+    const shaderPointersOffset = cursor;
+    cursor += alignUp((collection.count + 1) * 8, 8);
+    for (let i = 0; i < collection.count; i += 1) {
+      const value = oldView.getUint32(collection.data + i * 8, true);
+      view.setUint32(shaderPointersOffset + i * 8, value, true);
+    }
+
+    const shaderOffset = cursor; cursor += TRUE_NEON_SHADER_OBJECT_SIZE;
+    const parameterOffset = cursor; cursor += TRUE_NEON_TEMPLATE_PARAMETER_SIZE;
+    const textureObjectOffset = cursor; cursor += TRUE_NEON_TEXTURE_OBJECT_SIZE;
+
+    // Clone the known-good vehicle_lightsemissive ShaderFX object.
+    data.set(VEHICLE_LIGHTSEMISSIVE_SHADER_BYTES, shaderOffset);
+    data.set(VEHICLE_LIGHTSEMISSIVE_PARAMETER_BYTES, parameterOffset);
+    const first = list[0];
+    if (first.diffuseTextureObjectOffset + TRUE_NEON_TEXTURE_OBJECT_SIZE > oldCpuSize) throw new Error("YFT Neon: textura DiffuseSampler fora da área CPU.");
+    data.set(oldData.subarray(first.diffuseTextureObjectOffset, first.diffuseTextureObjectOffset + TRUE_NEON_TEXTURE_OBJECT_SIZE), textureObjectOffset);
+
+    // Relocate pointers that belong to the template's own parameter block.
+    for (let i = 0; i < VEHICLE_LIGHTSEMISSIVE_PARAMETER_COUNT; i += 1) {
+      const parameter = parameterOffset + i * 16;
+      const dataType = view.getUint8(parameter);
+      const parameterHash = view.getUint32(parameterOffset + TRUE_NEON_TEMPLATE_PARAMETER_HASH_OFFSET + i * 4, true);
+      const pointerValue = view.getUint32(parameter + 8, true);
+      const pointerType = pointerValue >>> 28;
+      const pointerOffset = pointerValue & 0x0fffffff;
+      if (dataType === 0) {
+        if (parameterHash === TRUE_NEON_DIFFUSE_HASH) {
+          view.setUint32(parameter + 8, cpuPointer(textureObjectOffset), true);
+        } else if (parameterHash === TRUE_NEON_DIRT_HASH) {
+          view.setUint32(parameter + 8, first.dirtTextureObjectOffset != null ? cpuPointer(first.dirtTextureObjectOffset) : 0, true);
+        } else if (parameterHash === TRUE_NEON_SPEC_HASH) {
+          view.setUint32(parameter + 8, first.specTextureObjectOffset != null ? cpuPointer(first.specTextureObjectOffset) : 0, true);
+        }
+      } else if (pointerType === RSC_CPU_DATA && pointerOffset >= TRUE_NEON_TEMPLATE_PARAMETER_OFFSET && pointerOffset < TRUE_NEON_TEMPLATE_PARAMETER_OFFSET + TRUE_NEON_TEMPLATE_PARAMETER_SIZE) {
+        view.setUint32(parameter + 8, cpuPointer(parameterOffset + (pointerOffset - TRUE_NEON_TEMPLATE_PARAMETER_OFFSET)), true);
+      }
+    }
+
+    // Rebind the new material name/hash and parameter block pointer.
+    view.setUint32(shaderOffset, cpuPointer(parameterOffset), true);
+    view.setUint32(shaderOffset + 8, joaat(`atlas_neon_${cleanTextureName}`), true);
+    view.setUint8(shaderOffset + 16, VEHICLE_LIGHTSEMISSIVE_PARAMETER_COUNT);
+    view.setUint32(shaderOffset + 24, VEHICLE_LIGHTSEMISSIVE_SHADER_FILE_HASH >>> 0, true);
+
+    // The cloned texture object keeps all native flags but points to the new YTD name.
+    view.setUint32(textureObjectOffset + 40, cpuPointer(textureNameOffset), true);
+    view.setUint32(shaderPointersOffset + collection.count * 8, cpuPointer(shaderOffset), true);
+    view.setUint32(shaderGroupAddress + 16, cpuPointer(shaderPointersOffset), true);
+    view.setUint16(shaderGroupAddress + 24, collection.count + 1, true);
+    view.setUint16(shaderGroupAddress + 26, collection.count + 1, true);
+  }
+
+  // Duplicate every livery geometry into its model collection. The geometry
+  // pointer itself is reused; only the material index changes, so vertices,
+  // indices, UVs, normals and skinning remain byte-identical to the livery.
+  const byModel = new Map<number, TrueNeonYftBinding[]>();
+  for (const binding of unique) {
+    const list = byModel.get(binding.modelAddress) || [];
+    list.push(binding);
+    byModel.set(binding.modelAddress, list);
+  }
+  for (const [modelAddress, list] of byModel) {
+    const geometryCollection = readCollection(oldView, oldCpuSize, modelAddress + 8);
+    if (!geometryCollection.data) throw new Error(`YFT Neon: model ${modelAddress} sem coleção de geometria.`);
+    const shaderGroupAddress = list[0].shaderGroupAddress;
+    const newShaderIndex = groupShaderIndex.get(shaderGroupAddress);
+    if (newShaderIndex == null) throw new Error("YFT Neon: material emissivo não foi criado.");
+    const uniqueGeometries = Array.from(new Map(list.map((item) => [item.geometryAddress, item])).values());
+    const newCount = geometryCollection.count + uniqueGeometries.length;
+    const geometryPointersOffset = cursor; cursor += alignUp(newCount * 8, 8);
+    for (let i = 0; i < geometryCollection.count; i += 1) view.setUint32(geometryPointersOffset + i * 8, oldView.getUint32(geometryCollection.data + i * 8, true), true);
+    const shaderMapSource = ptr(oldView, oldCpuSize, modelAddress + 32);
+    if (!shaderMapSource || geometryCollection.count <= 0) throw new Error(`YFT Neon: shader map ausente no model ${modelAddress}.`);
+    const shaderMapOffset = cursor; cursor += alignUp(newCount * 2, 2);
+    for (let i = 0; i < geometryCollection.count; i += 1) view.setUint16(shaderMapOffset + i * 2, oldView.getUint16(shaderMapSource + i * 2, true), true);
+    for (let i = 0; i < uniqueGeometries.length; i += 1) {
+      view.setUint32(geometryPointersOffset + (geometryCollection.count + i) * 8, cpuPointer(uniqueGeometries[i].geometryAddress), true);
+      view.setUint16(shaderMapOffset + (geometryCollection.count + i) * 2, newShaderIndex, true);
+    }
+    view.setUint32(modelAddress + 8, cpuPointer(geometryPointersOffset), true);
+    view.setUint16(modelAddress + 16, newCount, true);
+    view.setUint16(modelAddress + 18, newCount, true);
+    view.setUint32(modelAddress + 32, cpuPointer(shaderMapOffset), true);
+  }
+
+  if (cursor > newCpuSize) throw new Error("YFT Neon: a nova camada ultrapassou a área CPU reservada.");
   headerView.setUint32(8, cpuFlag.flag, true);
   return repackRsc7(header, data);
 }

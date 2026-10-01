@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, Eye, EyeOff, FileImage, ImagePlus, Layers3, LoaderCircle, Maximize2, Minimize2, Move, RefreshCcw, RotateCcw, ScanLine, Sparkles, UploadCloud } from "lucide-react";
 import { collectResourceEntries, baseName, extOf, type ResourceEntry } from "@/lib/resource/files";
 import { parseRageFile, parseUploads, readableBytes } from "@/lib/rage/client";
-import { rebuildYtd, addYtdTexture, patchYftTextureNames, patchDrawableUvs, type DrawableUvPatch } from "@/lib/rage/resource-rebuild";
+import { rebuildYtd, addYtdTexture, patchYftCreateTrueNeonLayer, patchDrawableUvs, type DrawableUvPatch, type TrueNeonYftBinding } from "@/lib/rage/resource-rebuild";
 import { decodeTexture } from "@/lib/rage/texture";
 import type { ParsedAsset, ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { decodeTextureReplacement } from "@/lib/ped-studio/replacement";
@@ -186,98 +186,24 @@ function isEmissiveReference(ref: NonNullable<ParsedMesh["textureReferences"]>[n
   return ref.slot === "emissive" || /emissive|emiss|emit|glow/i.test(`${ref.name} ${ref.parameterName || ""}`);
 }
 
-function findEmissiveTargets(selectedTexture: ParsedTexture | undefined, meshes: ParsedMesh[], textures: ParsedTexture[], entries: ResourceEntry[], bridge: LiveryUvBridge | null): EmissiveTarget[] {
+function findEmissiveTargets(selectedTexture: ParsedTexture | undefined, meshes: ParsedMesh[], _textures: ParsedTexture[], entries: ResourceEntry[], bridge: LiveryUvBridge | null): EmissiveTarget[] {
   if (!selectedTexture) return [];
-  const linked = allMatchingUvMeshes(meshes, selectedTexture);
+  const linked = allMatchingUvMeshes(meshes, selectedTexture).filter((mesh) => mesh.source?.geometryAddress != null && mesh.source?.modelAddress != null && mesh.source?.shaderGroupAddress != null);
   if (!linked.length) return [];
-  const map = new Map<string, EmissiveTarget>();
+  const entry = sourceEntryForTexture(entries, selectedTexture);
+  if (!entry) return [];
 
-  // First try the exact shader bindings on the meshes that consume the selected livery.
-  for (const mesh of linked) {
-    const liveryRef = textureReferenceForMesh(mesh, selectedTexture);
-    const sourceUvChannel = bridge?.plan.sourceChannel ?? liveryRef?.uvChannel ?? mesh.uvChannel ?? 0;
-    const refs = (mesh.textureReferences || []).filter(isEmissiveReference);
-    const candidates = refs.map((ref) => ({ name: ref.name, targetUvChannel: ref.uvChannel ?? mesh.uvChannel ?? sourceUvChannel }));
-    if (!candidates.length) {
-      for (const name of mesh.textureNames || []) if (/emissive|emiss|emit|glow|neon/i.test(name)) candidates.push({ name, targetUvChannel: sourceUvChannel });
-      if (mesh.textureName && /emissive|emiss|emit|glow|neon/i.test(mesh.textureName)) candidates.push({ name: mesh.textureName, targetUvChannel: sourceUvChannel });
-    }
-    for (const candidate of candidates) {
-      const texture = textures.find((item) => textureKey(item.name) === textureKey(candidate.name));
-      if (!texture) continue;
-      const entry = sourceEntryForTexture(entries, texture);
-      if (!entry) continue;
-      const key = `${entry.path.toLowerCase()}::${texture.name.toLowerCase()}`;
-      const current = map.get(key) || { texture, entry, bindings: [] };
-      const exists = current.bindings.some((binding) => binding.mesh.id === mesh.id && binding.sourceUvChannel === sourceUvChannel && binding.targetUvChannel === candidate.targetUvChannel);
-      if (!exists) current.bindings.push({ mesh, sourceUvChannel, targetUvChannel: candidate.targetUvChannel });
-      map.set(key, current);
-    }
-  }
-
-  if (map.size) return [...map.values()];
-
-  // Some GTA/FiveM assets expose the emissive sampler in the shader/material,
-  // but the parser cannot prove that the emissive texture is attached to the
-  // exact same mesh as DiffuseSampler2. In that case do not disable the creator:
-  // pick the most plausible emissive texture from the same YTD and bake the
-  // livery UV directly into it. This is the workflow used by existing neon YTDs.
-  const sourceEntry = sourceEntryForTexture(entries, selectedTexture);
-  const sourcePath = sourceEntry?.path.toLowerCase();
-  const emissiveRefs = new Map<string, { texture: ParsedTexture; entry: ResourceEntry; score: number; targetMeshes: ParsedMesh[] }>();
-  for (const mesh of meshes) {
-    for (const ref of mesh.textureReferences || []) {
-      if (!isEmissiveReference(ref)) continue;
-      const texture = textures.find((item) => textureKey(item.name) === textureKey(ref.name));
-      if (!texture) continue;
-      const entry = sourceEntryForTexture(entries, texture);
-      if (!entry) continue;
-      const key = `${entry.path.toLowerCase()}::${texture.name.toLowerCase()}`;
-      const sameYtd = sourcePath && entry.path.toLowerCase() === sourcePath;
-      const name = textureKey(texture.name);
-      let score = sameYtd ? 100 : 0;
-      if (texture.width === selectedTexture.width && texture.height === selectedTexture.height) score += 45;
-      if (/neon|livery|decal|sign|wrap|emissive|emiss|emit|glow/i.test(name)) score += 35;
-      if (/head|tail|brake|turn|indicator|lamp|light|dash|interior|glass/i.test(name)) score -= 80;
-      if (Math.max(texture.width, texture.height) >= 512) score += 15;
-      const current = emissiveRefs.get(key) || { texture, entry, score, targetMeshes: [] };
-      current.score = Math.max(current.score, score);
-      if (!current.targetMeshes.some((candidate) => candidate.id === mesh.id)) current.targetMeshes.push(mesh);
-      emissiveRefs.set(key, current);
-    }
-  }
-
-  // Name-based fallback for YTDs where the shader binding is not exposed in the
-  // parsed mesh references but the texture itself is clearly emissive.
-  for (const texture of textures) {
-    if (!/neon|livery|decal|sign|emissive|emiss|emit|glow/i.test(textureKey(texture.name))) continue;
-    const entry = sourceEntryForTexture(entries, texture);
-    if (!entry) continue;
-    const key = `${entry.path.toLowerCase()}::${texture.name.toLowerCase()}`;
-    const sameYtd = sourcePath && entry.path.toLowerCase() === sourcePath;
-    let score = sameYtd ? 80 : 0;
-    if (texture.width === selectedTexture.width && texture.height === selectedTexture.height) score += 45;
-    if (/head|tail|brake|turn|indicator|lamp|light|dash|interior|glass/i.test(textureKey(texture.name))) score -= 80;
-    const current = emissiveRefs.get(key) || { texture, entry, score, targetMeshes: [] };
-    current.score = Math.max(current.score, score);
-    emissiveRefs.set(key, current);
-  }
-
-  const best = [...emissiveRefs.values()].sort((a, b) => b.score - a.score)[0];
-  if (!best || best.score < 70) return [];
-
-  const targetMeshById = new Map(best.targetMeshes.map((mesh) => [mesh.id, mesh]));
+  // A true Neon layer is created from scratch. We deliberately do NOT require an
+  // existing emissive sampler/texture in the source vehicle. The exporter will
+  // duplicate the real livery geometry and assign vehicle_lightsemissive to the
+  // duplicate, exactly like a vehicle prepared in Blender/Sollumz.
   const bindings: EmissiveBinding[] = [];
   for (const mesh of linked) {
     const liveryRef = textureReferenceForMesh(mesh, selectedTexture);
     const sourceUvChannel = bridge?.plan.sourceChannel ?? liveryRef?.uvChannel ?? mesh.uvChannel ?? 0;
-    const targetMesh = targetMeshById.get(mesh.id);
-    const targetRef = targetMesh ? (targetMesh.textureReferences || []).find((ref) => textureKey(ref.name) === textureKey(best.texture.name) && isEmissiveReference(ref)) : undefined;
-    const targetUvChannel = targetRef?.uvChannel ?? targetMesh?.uvChannel ?? sourceUvChannel;
-    bindings.push({ mesh, sourceUvChannel, targetUvChannel });
+    bindings.push({ mesh, sourceUvChannel, targetUvChannel: sourceUvChannel });
   }
-  if (!bindings.length) return [];
-  return [{ texture: best.texture, entry: best.entry, bindings }];
+  return bindings.length ? [{ texture: selectedTexture, entry, bindings }] : [];
 }
 function bakeUvToUv(source: HTMLCanvasElement, target: HTMLCanvasElement, binding: EmissiveBinding) {
   const ctx = target.getContext("2d");
@@ -312,10 +238,20 @@ function bakeUvToUv(source: HTMLCanvasElement, target: HTMLCanvasElement, bindin
 
 function buildNeonCanvas(art: Replacement, target: ParsedTexture, bindings: EmissiveBinding[]) {
   const canvas = document.createElement("canvas"); canvas.width = Math.max(1, target.width); canvas.height = Math.max(1, target.height);
-  const ctx = canvas.getContext("2d"); if (!ctx) return canvas;
-  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const ctx = canvas.getContext("2d", { alpha: true }); if (!ctx) return canvas;
+  // vehicle_lightsemissive expects a transparent emissive model/texture. Keep
+  // the canvas transparent instead of painting a black opaque layer over the car.
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   const source = replacementTextureCanvas(art);
   for (const binding of bindings) bakeUvToUv(source, canvas, binding);
+  // A lot of livery artists send a PNG with a pure-black background. Black has
+  // no useful emissive contribution, so make near-black pixels transparent.
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  for (let i = 0; i < image.data.length; i += 4) {
+    const r = image.data[i], g = image.data[i + 1], b = image.data[i + 2], a = image.data[i + 3];
+    if (a < 8 || Math.max(r, g, b) < 8) image.data[i + 3] = 0;
+  }
+  ctx.putImageData(image, 0, 0);
   return canvas;
 }
 
@@ -1137,7 +1073,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
       ]);
       const ytdAssets = parsed.assets.filter((asset) => asset.kind === "ytd" && asset.textures.length); if (!ytdAssets.length) throw new Error("Nenhum YTD editável foi encontrado. Para OBJ, envie também o YTD que receberá a textura.");
       if (browserModel && browserModel !== nextBrowserModel) disposeModel(browserModel.object);
-      setBrowserModel(nextBrowserModel); setAssets(parsed.assets); setEntries(resourceEntries); setSourceFiles(files); setReplacements({}); setReplacementFiles({}); setPreviewCanvases({});
+      setBrowserModel(nextBrowserModel); setAssets(parsed.assets); setEntries(resourceEntries); setSourceFiles(files); setReplacements({}); setReplacementFiles({}); setPreviewCanvases({}); setNeonLayerCreated(false); setNeonReplacement(null);
       void saveWorkspaceFiles("texture-replacer-source", files).catch(() => undefined); void saveUploadedFiles(files, "texture-editor").catch(() => undefined);
       const nativeMeshes = parsed.assets.filter((asset) => asset.kind === "yft" || asset.kind === "ydd").flatMap((asset) => asset.drawables.flatMap((drawable) => drawable.meshes));
       const rankedTextures = ytdAssets.flatMap((asset) => asset.textures).sort((a, b) => textureEditabilityScore(b, nativeMeshes) - textureEditabilityScore(a, nativeMeshes));
@@ -1150,12 +1086,12 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     finally { setLoading(false); }
   };
 
-  const selectTexture = (texture: ParsedTexture) => { const id = textureId(texture); setSelectedTextureId(id); try { window.localStorage.setItem("atlas:texture-studio:selected", id); } catch {} setValidated(false); if (isBlockedTechnicalTexture(texture, allNativeMeshes)) { setStageMode("uv"); setNotice(`${texture.name} é um slot técnico ${texture.width}×${texture.height}. O ATLAS mostra apenas a UV vinculada e bloqueia arte detalhada nesse slot.`); } else if (isEditableNativeLiveryPlaceholder(texture, allNativeMeshes)) { setStageMode("texture-uv"); setNotice(`${texture.name} é o canvas de livery nativa (${texture.width}×${texture.height}) ligado ao shader. Você pode colocar a arte normalmente; o ATLAS expande somente esse slot na exportação.`); } else setNotice(`Editando ${texture.name} · ${texture.width}×${texture.height}.`); };
+  const selectTexture = (texture: ParsedTexture) => { const id = textureId(texture); setSelectedTextureId(id); setNeonLayerCreated(false); setNeonReplacement(null); try { window.localStorage.setItem("atlas:texture-studio:selected", id); } catch {} setValidated(false); if (isBlockedTechnicalTexture(texture, allNativeMeshes)) { setStageMode("uv"); setNotice(`${texture.name} é um slot técnico ${texture.width}×${texture.height}. O ATLAS mostra apenas a UV vinculada e bloqueia arte detalhada nesse slot.`); } else if (isEditableNativeLiveryPlaceholder(texture, allNativeMeshes)) { setStageMode("texture-uv"); setNotice(`${texture.name} é o canvas de livery nativa (${texture.width}×${texture.height}) ligado ao shader. Você pode colocar a arte normalmente; o ATLAS expande somente esse slot na exportação.`); } else setNotice(`Editando ${texture.name} · ${texture.width}×${texture.height}.`); };
   const persistReplacementFiles = (nextFiles: Record<string, File>) => { const pairs = Object.entries(nextFiles); try { window.localStorage.setItem("atlas:texture-studio:replacement-ids", JSON.stringify(pairs.map(([id]) => id))); } catch {} if (pairs.length) void saveWorkspaceFiles("texture-replacer-replacements", pairs.map(([, file]) => file)).catch(() => undefined); else void clearWorkspaceFiles("texture-replacer-replacements").catch(() => undefined); };
   const createNeonLayer = () => {
     if (!selectedIsLivery) { setNotice("Selecione primeiro uma textura de livery/carroceria."); return; }
     if (!emissiveTargets.length) { setNotice("Este carro não possui EmissiveSampler/EmissionSampler ligado à livery selecionada."); return; }
-    setNeonLayerCreated(true); setNeonReplacement(null); setNotice(`Camada NEON criada · ${emissiveTargets.length} slot(s) emissivo(s) detectado(s).`);
+    setNeonLayerCreated(true); setNeonReplacement(null); setNotice(`Camada NEON criada · ${emissiveTargets.length} livery(s) pronta(s) para gerar emissive real no YFT + YTD.`);
   };
   const importNeonArt = async (file: File) => {
     if (!neonLayerCreated || !emissiveTargets.length) return;
@@ -1295,7 +1231,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     const sameYtd = textures.filter((texture) => baseName(texture.sourceFileName || "").toLowerCase() === sourceName || (!texture.sourceFileName && sourceYtd));
     const candidates = exportScope === "selected" ? sameYtd.filter((texture) => textureId(texture) === selectedKey) : sameYtd;
     const changes: Array<{ texture: ParsedTexture; replacement: Replacement; targetWidth: number; targetHeight: number }> = [];
-    const neonCreates: Array<{ target: EmissiveTarget; replacement: Replacement; targetWidth: number; targetHeight: number; entry: ResourceEntry; textureName: string; yftPatches: Array<{ fileName: string; textureObjectOffset: number }> }> = [];
+    const neonCreates: Array<{ target: EmissiveTarget; replacement: Replacement; targetWidth: number; targetHeight: number; entry: ResourceEntry; textureName: string; yftBindingsByFile: Map<string, TrueNeonYftBinding[]> }> = [];
 
     for (const texture of candidates) {
       const key = textureId(texture);
@@ -1312,14 +1248,26 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
         const neonSize = workingTextureDimensions(selectedTexture, neonReplacement, 4096);
         const sourceCanvas = buildNeonCanvas(neonReplacement, { ...target.texture, width: neonSize.width, height: neonSize.height }, target.bindings);
         const replacement = replacementFromCanvas(sourceCanvas, neonReplacement.fileName);
-        const yftPatches: Array<{ fileName: string; textureObjectOffset: number }> = [];
+        const yftBindingsByFile = new Map<string, TrueNeonYftBinding[]>();
         for (const binding of target.bindings) {
-          const ref = (binding.mesh.textureReferences || []).find((candidate) => isEmissiveReference(candidate) && textureKey(candidate.name) === textureKey(target.texture.name) && candidate.textureObjectOffset != null);
-          const fileName = binding.mesh.source?.fileName;
-          if (ref?.textureObjectOffset != null && fileName) yftPatches.push({ fileName, textureObjectOffset: ref.textureObjectOffset });
+          const source = binding.mesh.source;
+          const liveryRef = textureReferenceForMesh(binding.mesh, selectedTexture);
+          const dirtRef = (binding.mesh.textureReferences || []).find((ref) => ref.parameterName === "DirtSampler");
+          const specRef = (binding.mesh.textureReferences || []).find((ref) => ref.parameterName === "SpecSampler");
+          const fileName = source?.fileName;
+          if (!fileName || source?.geometryAddress == null || source?.modelAddress == null || source?.shaderGroupAddress == null || liveryRef?.textureObjectOffset == null) continue;
+          const list = yftBindingsByFile.get(fileName) || [];
+          list.push({
+            geometryAddress: source.geometryAddress,
+            modelAddress: source.modelAddress,
+            shaderGroupAddress: source.shaderGroupAddress,
+            diffuseTextureObjectOffset: liveryRef.textureObjectOffset,
+            dirtTextureObjectOffset: dirtRef?.textureObjectOffset,
+            specTextureObjectOffset: specRef?.textureObjectOffset,
+          });
+          yftBindingsByFile.set(fileName, list);
         }
-        const uniquePatches = Array.from(new Map(yftPatches.map((patch) => [`${patch.fileName.toLowerCase()}:${patch.textureObjectOffset}`, patch])).values());
-        if (!uniquePatches.length) throw new Error(`Neon: a livery ${selectedTexture.name} possui uma textura emissiva, mas o vínculo nativo do sampler no YFT não pôde ser localizado.`);
+        if (!yftBindingsByFile.size) throw new Error(`Neon: não foi possível localizar os endereços nativos do YFT para duplicar a livery ${selectedTexture.name}.`);
         const baseName = `atlas_neon_${fileSlug(selectedTexture.name)}`;
         const existingNames = target.entry.path
           ? [
@@ -1330,7 +1278,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
         let textureName = baseName.slice(0, 48);
         let suffix = 2;
         while (existingNames.some((name) => textureKey(name) === textureKey(textureName))) textureName = `${baseName.slice(0, 43)}_${suffix++}`;
-        neonCreates.push({ target, replacement, targetWidth: neonSize.width, targetHeight: neonSize.height, entry: target.entry, textureName, yftPatches: uniquePatches });
+        neonCreates.push({ target, replacement, targetWidth: neonSize.width, targetHeight: neonSize.height, entry: target.entry, textureName, yftBindingsByFile });
       }
     }
     if (!changes.length && !neonCreates.length) {
@@ -1360,7 +1308,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     }
 
     setExporting(true); setValidated(false);
-    setNotice(neonCreates.length ? `Criando ${neonCreates.length} camada(s) NEON no YTD e vinculando o sampler emissivo no YFT…` : uvBridgePatches.size
+    setNotice(neonCreates.length ? `Criando ${neonCreates.length} camada(s) NEON: duplicando a livery no YFT, criando vehicle_lightsemissive e adicionando a textura ao YTD…` : uvBridgePatches.size
       ? `UV Bridge: reconstruindo ${changes.length} textura(s) e corrigindo o canal de livery em ${uvBridgePatches.size} arquivo(s)…`
       : `FiveM Safe: reconstruindo ${changes.length} textura(s); placeholders de livery podem ganhar resolução real…`);
     try {
@@ -1387,7 +1335,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
             cloneFrom: create.target.texture.name,
             targetWidth: create.targetWidth,
             targetHeight: create.targetHeight,
-            targetFormat: create.target.texture.format,
+            targetFormat: GTA_DXT5,
             targetMipLevels: Math.max(1, Math.floor(Math.log2(Math.max(create.targetWidth, create.targetHeight))) + 1),
           });
         }
@@ -1409,24 +1357,20 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
           const check = reparsed.textures.find((item) => item.name.toLowerCase() === create.textureName.toLowerCase());
           if (!check) throw new Error(`Validação Neon: ${create.textureName} não foi criada no YTD.`);
           if (check.width !== create.targetWidth || check.height !== create.targetHeight) throw new Error(`Validação Neon: ${create.textureName} ficou ${check.width}×${check.height}, esperado ${create.targetWidth}×${create.targetHeight}.`);
-          if (check.format !== create.target.texture.format) throw new Error(`Validação Neon: formato de ${create.textureName} não corresponde ao sampler emissivo.`);
+          if (check.format !== GTA_DXT5) throw new Error(`Validação Neon: ${create.textureName} não foi gravada em DXT5/BC3.`);
         }
       }
 
-      const yftNeonPatches = new Map<string, Array<{ textureObjectOffset: number; textureName: string }>>();
-      for (const create of neonCreates) {
-        for (const patch of create.yftPatches) {
-          const list = yftNeonPatches.get(patch.fileName) || [];
-          const key = `${patch.textureObjectOffset}:${create.textureName}`;
-          if (!list.some((item) => `${item.textureObjectOffset}:${item.textureName}` === key)) list.push({ textureObjectOffset: patch.textureObjectOffset, textureName: create.textureName });
-          yftNeonPatches.set(patch.fileName, list);
-        }
-      }
       const patchedNeonYfts = new Map<string, Uint8Array>();
-      for (const [fileName, patches] of yftNeonPatches) {
-        const entry = entries.find((item) => baseName(item.path).toLowerCase() === fileName.toLowerCase());
-        if (!entry) throw new Error(`Neon: YFT ${fileName} não foi encontrado no resource.`);
-        patchedNeonYfts.set(fileName.toLowerCase(), patchYftTextureNames(entry.bytes, patches));
+      for (const create of neonCreates) {
+        for (const [fileName, bindings] of create.yftBindingsByFile) {
+          const key = baseName(fileName).toLowerCase();
+          const entry = entries.find((item) => baseName(item.path).toLowerCase() === key);
+          if (!entry) throw new Error(`Neon: YFT ${fileName} não foi encontrado no resource.`);
+          const current = patchedNeonYfts.get(key) || entry.bytes;
+          const patched = patchYftCreateTrueNeonLayer(current, bindings, create.textureName);
+          patchedNeonYfts.set(key, patched);
+        }
       }
 
       const patchedDrawables = new Map<string, Uint8Array>();
@@ -1466,7 +1410,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
         zip.file("ATLAS_UV_BRIDGE.txt", `ATLAS Texture Studio
 
 YTDs reconstruídos: ${[...rebuiltByEntry.keys()].map((path) => baseName(path)).join(", ")}
-${neonCreates.length ? `Camadas Neon reais criadas no YTD: ${neonCreates.map((create) => `${create.textureName} → ${create.target.texture.name}`).join(", ")} · sampler emissivo rebindado no YFT.
+${neonCreates.length ? `Camadas Neon reais criadas: ${neonCreates.map((create) => `${create.textureName} → malha duplicada + vehicle_lightsemissive`).join(", ")} · YTD + YFT reconstruídos.
 ` : ""}${uvBridgeDescriptions.length ? `UV Bridge: ${uvBridgeDescriptions.join(" · ")}
 ` : ""}`);
         const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
@@ -1478,7 +1422,7 @@ ${neonCreates.length ? `Camadas Neon reais criadas no YTD: ${neonCreates.map((cr
       }
       setValidated(true);
       setNotice(neonCreates.length
-        ? `Neon real criado: ${neonCreates.length} textura(s) nova(s) adicionada(s) ao YTD e ${patchedNeonYfts.size} YFT(s) rebindado(s) ao sampler emissivo.`
+        ? `Neon real criado: ${neonCreates.length} textura(s) nova(s) no YTD e ${patchedNeonYfts.size} YFT(s) com malha emissiva duplicada.`
         : uvBridgePatches.size
           ? `UV Bridge validado: ${changes.length} textura(s) reconstruída(s) e ${[...uvBridgePatches.values()].reduce((sum, list) => sum + list.length, 0)} mesh(es) com UV de livery corrigida.`
           : `FiveM Safe validado: ${changes.length} slot(s) reconstruído(s); YFT/YDD e demais texturas preservados.`);
@@ -1577,8 +1521,8 @@ ${neonCreates.length ? `Camadas Neon reais criadas no YTD: ${neonCreates.map((cr
           </section>
 
           <section className="atlas-texture-neon-panel">
-            <div className="atlas-texture-neon-head"><span><Sparkles size={13}/> CAMADA NEON / EMISSIVE</span><b>{emissiveTargets.length ? `${emissiveTargets.length} SLOT(S)` : selectedIsLivery ? "NÃO DETECTADO" : "SELECIONE A LIVERY"}</b></div>
-            <small>{selectedIsLivery ? (emissiveTargets.length ? "A camada usa a mesma UV da livery. A arte enviada será gravada no sampler emissivo, separada da pintura normal." : "Este carro não expôs um EmissiveSampler/EmissionSampler ligado à livery selecionada.") : "Selecione uma textura de livery/carroceria para criar a camada Neon."}</small>
+            <div className="atlas-texture-neon-head"><span><Sparkles size={13}/> CAMADA NEON / EMISSIVE</span><b>{emissiveTargets.length ? `${emissiveTargets.length} LIVERY(S)` : selectedIsLivery ? "PRONTO" : "SELECIONE A LIVERY"}</b></div>
+            <small>{selectedIsLivery ? (emissiveTargets.length ? "O ATLAS vai duplicar a malha da livery, criar um material vehicle_lightsemissive e adicionar uma nova textura emissiva no YTD. A pintura normal permanece intacta." : "Não foi possível localizar a malha nativa da livery para gerar o emissive.") : "Selecione uma textura de livery/carroceria para criar a camada Neon."}</small>
             <div className="atlas-texture-neon-actions"><button className="tool-primary" disabled={!selectedIsLivery || !emissiveTargets.length} onClick={createNeonLayer}><Sparkles size={13}/>{neonLayerCreated ? "Camada Neon criada" : "Criar camada Neon"}</button>{neonLayerCreated && <button onClick={() => neonInputRef.current?.click()}><ImagePlus size={13}/>{neonReplacement ? "Trocar arte Neon" : "Colocar arte Neon"}</button>}</div>
             {neonReplacement && <small className="atlas-texture-neon-file">{neonReplacement.fileName} · {emissiveTargets.map((target) => target.texture.name).join(" · ")}</small>}
           </section>
