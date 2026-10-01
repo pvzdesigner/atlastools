@@ -219,6 +219,19 @@ async function migrateCoreKeyTable(sql: SqlClient) {
   await bestEffortSchema("key expiry index", () => sql`CREATE INDEX IF NOT EXISTS atlas_access_keys_expiry_idx ON atlas_access_keys(expires_at)`);
 }
 
+async function repairUnboundStockKeys(sql: SqlClient) {
+  // Old batch generations incorrectly marked inventory as active and started the
+  // countdown immediately. Only untouched stock is repaired; bound/sold licenses stay active.
+  await sql`
+    UPDATE atlas_access_keys
+    SET active = FALSE, expires_at = NULL
+    WHERE discord_user_id LIKE 'stock:%'
+      AND clerk_user_id IS NULL
+      AND last_used_at IS NULL
+      AND (active = TRUE OR expires_at IS NOT NULL)
+  `;
+}
+
 export function ensureKeySchema() {
   if (!keySchemaPromise) {
     keySchemaPromise = (async () => {
@@ -229,6 +242,7 @@ export function ensureKeySchema() {
       // na mensagem falsa de "migração automática".
       try {
         await verifyKeySchema(sql);
+        await repairUnboundStockKeys(sql);
         return;
       } catch (error) {
         if (!isMissingSchemaError(error)) throw error;
@@ -237,6 +251,7 @@ export function ensureKeySchema() {
       await migrateCoreKeyTable(sql);
       // Confere o que realmente interessa ao fluxo de licença.
       await verifyKeySchema(sql);
+      await repairUnboundStockKeys(sql);
     })().catch((error) => {
       keySchemaPromise = null;
       throw error;
@@ -533,6 +548,7 @@ export async function issueAccessKey(discordUserId: string, discordUsername: str
   return { accessKey, record: toRecord(rows[0]) };
 }
 
+/** Pre-generates sale inventory. Stock keys stay inactive and have no expiry until bound. */
 export async function issueStockAccessKeysBatch(batches: Array<{ planTier: string; duration: string; count: number }>) {
   await ensureKeySchema();
   const sql = getSql();
@@ -585,7 +601,7 @@ export async function issueStockAccessKeysBatch(batches: Array<{ planTier: strin
         durationCode,
         planTier,
         credits,
-        expiresAt: expirationFor(durationCode),
+        expiresAt: null,
         groupKey: `${planTier}:${durationCode}`,
       });
     }
@@ -602,7 +618,7 @@ export async function issueStockAccessKeysBatch(batches: Array<{ planTier: strin
     client_name: item.clientName,
     key_digest: item.keyDigest,
     key_hint: item.keyHint,
-    active: true,
+    active: false,
     session_version: 1,
     duration_code: item.durationCode,
     plan_tier: item.planTier,
@@ -863,7 +879,24 @@ export async function getActiveAccessByClerkUserId(clerkUserId: string) {
 export async function bindAccessKeyToClerk(accessKey: string, clerkUserId: string) {
   await ensureKeySchema();
   const sql = getSql();
-  const record = await findActiveKey(accessKey);
+  const digest = hashAccessKey(accessKey);
+  // Normal licenses must already be active. Pre-generated stock keys are the one
+  // exception: they are intentionally inactive until the customer binds them.
+  const rows = await sql`
+    SELECT * FROM atlas_access_keys
+    WHERE key_digest = ${digest}
+      AND (
+        (active = TRUE AND (expires_at IS NULL OR expires_at > NOW()))
+        OR (
+          active = FALSE
+          AND discord_user_id LIKE 'stock:%'
+          AND clerk_user_id IS NULL
+          AND last_used_at IS NULL
+        )
+      )
+    LIMIT 1
+  ` as unknown as Record<string, unknown>[];
+  const record = rows[0] ? toRecord(rows[0]) : null;
   if (!record) return { ok: false as const, reason: "invalid" as const, record: null };
 
   if (record.clerkUserId && record.clerkUserId !== clerkUserId) {
@@ -876,14 +909,22 @@ export async function bindAccessKeyToClerk(accessKey: string, clerkUserId: strin
     SET clerk_user_id = NULL, updated_at = NOW()
     WHERE clerk_user_id = ${clerkUserId} AND id <> ${record.id} AND key_hint <> 'FREE'
   `;
-  const expiresAtOnBind = record.discordUserId.startsWith("stock:") && !record.lastUsedAt && !record.expiresAt ? expirationFor(record.durationCode) : record.expiresAt;
+  const isUnboundStock = record.discordUserId.startsWith("stock:") && !record.clerkUserId && !record.lastUsedAt;
+  const expiresAtOnBind = isUnboundStock ? expirationFor(record.durationCode) : record.expiresAt;
   const rows = await sql`
     UPDATE atlas_access_keys
-    SET clerk_user_id = ${clerkUserId}, expires_at = ${expiresAtOnBind}, last_used_at = NOW(), updated_at = NOW()
+    SET
+      clerk_user_id = ${clerkUserId},
+      active = TRUE,
+      expires_at = ${expiresAtOnBind},
+      last_used_at = NOW(),
+      updated_at = NOW()
     WHERE id = ${record.id}
-      AND active = TRUE
-      AND (expires_at IS NULL OR expires_at > NOW())
       AND (clerk_user_id IS NULL OR clerk_user_id = ${clerkUserId})
+      AND (
+        (active = TRUE AND (expires_at IS NULL OR expires_at > NOW()))
+        OR (active = FALSE AND discord_user_id LIKE 'stock:%' AND last_used_at IS NULL)
+      )
     RETURNING *
   ` as unknown as Record<string, unknown>[];
 
