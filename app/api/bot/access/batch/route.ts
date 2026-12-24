@@ -54,7 +54,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, ...result });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro desconhecido.";
-    console.error("ATLAS batch key error", message);
+    console.error("RageCore batch key error", message);
 
     // O bot precisa receber o motivo real quando o backend rejeitar um lote.
     // Nunca devolvemos DATABASE_URL, senha ou stack trace.

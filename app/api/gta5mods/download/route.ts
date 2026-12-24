@@ -58,7 +58,7 @@ export async function POST(request: Request) {
       },
     }).finally(() => clearTimeout(timeout));
 
-    if (!response.ok || !response.body) return NextResponse.json({ error: `O download respondeu ${response.status}. Tente baixar o arquivo manualmente e enviar ao ATLAS.` }, { status: 502 });
+    if (!response.ok || !response.body) return NextResponse.json({ error: `O download respondeu ${response.status}. Tente baixar o arquivo manualmente e enviar ao RageCore.` }, { status: 502 });
     const contentType = (response.headers.get("content-type") || "application/octet-stream").toLowerCase();
     if (contentType.includes("text/html")) return NextResponse.json({ error: "O GTA5-Mods devolveu uma página em vez do arquivo. Use o download manual desta página." }, { status: 422 });
     const declared = Number(response.headers.get("content-length") || 0);
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
     return new Response(response.body, { status: 200, headers });
   } catch (error) {
     const message = error instanceof Error && error.name === "AbortError"
-      ? "O download demorou demais. Baixe o arquivo manualmente e envie o ZIP ao ATLAS."
+      ? "O download demorou demais. Baixe o arquivo manualmente e envie o ZIP ao RageCore."
       : "Não foi possível baixar este mod automaticamente.";
     return NextResponse.json({ error: message }, { status: 502 });
   }

@@ -81,14 +81,14 @@ export async function POST(request: Request) {
   try {
     if (interaction.data.name === "gerarkey") {
       if (!hasAccessRole(interaction)) {
-        return reply("Você ainda não possui o cargo necessário para acessar o ATLAS.");
+        return reply("Você ainda não possui o cargo necessário para acessar o RageCore.");
       }
       const displayName = user.global_name || user.username;
       const requestedName = interaction.data.options?.find((option) => option.name === "nome")?.value;
       const clientName = String(requestedName || displayName).trim().slice(0, 80) || displayName;
       const { accessKey } = await issueAccessKey(user.id, displayName, clientName);
       return reply([
-        `## Key do ATLAS · ${clientName}`,
+        `## Key do RageCore · ${clientName}`,
         `\`${accessKey}\``,
         "",
         "Use esta key na tela de acesso do site. Ela continua válida mesmo se você gerar outras keys depois.",
@@ -112,7 +112,7 @@ export async function POST(request: Request) {
 
     return reply("Comando desconhecido.");
   } catch (error) {
-    console.error("ATLAS Discord interaction error", error instanceof Error ? error.message : "unknown");
+    console.error("RageCore Discord interaction error", error instanceof Error ? error.message : "unknown");
     return reply("O sistema de keys está indisponível no momento. Tente novamente em instantes.");
   }
 }

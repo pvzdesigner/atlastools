@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     const project = await saveAtlasProject(access.id, migration.kind, name, migration.payload);
     return NextResponse.json({ ok: true, project });
   } catch (error) {
-    console.error("ATLAS project save", error instanceof Error ? error.message : "unknown");
+    console.error("RageCore project save", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: "Não foi possível salvar o projeto." }, { status: 500 });
   }
 }

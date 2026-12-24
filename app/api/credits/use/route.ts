@@ -60,7 +60,7 @@ export async function POST(request: Request) {
       unlimitedCredits: result.unlimited,
     });
   } catch (error) {
-    console.error("ATLAS credits export error", error instanceof Error ? error.message : "unknown");
+    console.error("RageCore credits export error", error instanceof Error ? error.message : "unknown");
     return Response.json({ error: "Não foi possível validar os créditos da exportação." }, { status: 500 });
   }
 }

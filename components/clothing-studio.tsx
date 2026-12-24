@@ -26,7 +26,7 @@ function openTextureReplacer() {
 }
 
 function ExportOverview({ onBack, onNavigate }: { onBack: () => void; onNavigate: (module: ClothingStudioModule) => void }) {
-  return <ToolShell title="ATLAS CLOTHING STUDIO" badge="EXPORT" onBack={onBack}>
+  return <ToolShell title="RageCore CLOTHING STUDIO" badge="EXPORT" onBack={onBack}>
     <div className="clothing-studio-export">
       <header><Download size={27}/><span><b>Exports mais simples</b><small>O Clothing Studio ficou focado em catálogo e packs. A troca de YTD agora vive numa ferramenta própria.</small></span></header>
       <div>
@@ -72,7 +72,7 @@ export function ClothingStudio({ initialModule = "catalog", onBack }: { initialM
     <header className="clothing-studio-header">
       <button className="tool-back" onClick={onBack}><ArrowLeft size={15}/> hub</button>
       <BrandMark/>
-      <div className="clothing-studio-title"><strong>ATLAS CLOTHING STUDIO</strong><span>Catálogo e packs, sem ferramentas duplicadas</span></div>
+      <div className="clothing-studio-title"><strong>RageCore CLOTHING STUDIO</strong><span>Catálogo e packs, sem ferramentas duplicadas</span></div>
       <nav aria-label="Módulos do Clothing Studio">
         {MODULES.map(({ id, label, icon: Icon }) => <button key={id} className={activeModule === id ? "active" : ""} onClick={() => navigate(id)}><Icon size={13}/>{label}</button>)}
       </nav>

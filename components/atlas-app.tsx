@@ -11,7 +11,7 @@ import { isClerkConfigured } from "@/lib/clerk";
 export async function AtlasApp({ initialTool = null, initialClothingModule = "catalog" }: { initialTool?: AtlasToolId | null; initialClothingModule?: ClothingStudioModule }) {
   const localDevBypass = process.env.NODE_ENV !== "production" && process.env.ATLAS_LOCAL_DEV_BYPASS === "1";
   if (localDevBypass) {
-    return <AtlasWorkspace initialTool={initialTool} initialClothingModule={initialClothingModule} clerkEnabled={false} accessUser={{ username: "Teste Local", keyHint: "LOCAL", durationLabel: "Desenvolvimento", planTier: "titan", planLabel: "ATLAS TITAN", creditsBalance: -1, planCreditsBalance: -1, packCreditsBalance: 0, referralCreditsBalance: 0, creditsGranted: -1, expiresAt: null }} />;
+    return <AtlasWorkspace initialTool={initialTool} initialClothingModule={initialClothingModule} clerkEnabled={false} accessUser={{ username: "Teste Local", keyHint: "LOCAL", durationLabel: "Desenvolvimento", planTier: "titan", planLabel: "RageCore TITAN", creditsBalance: -1, planCreditsBalance: -1, packCreditsBalance: 0, referralCreditsBalance: 0, creditsGranted: -1, expiresAt: null }} />;
   }
 
   const clerkConfigured = isClerkConfigured();
@@ -23,7 +23,7 @@ export async function AtlasApp({ initialTool = null, initialClothingModule = "ca
   try {
     ({ userId } = await auth());
   } catch (error) {
-    console.error("ATLAS Clerk auth error", error);
+    console.error("RageCore Clerk auth error", error);
     return <AccessGate unavailable clerkConfigured clerkSignedIn={false} unavailableReason="clerk-runtime" />;
   }
 
@@ -33,13 +33,13 @@ export async function AtlasApp({ initialTool = null, initialClothingModule = "ca
   // Todas as ferramentas podem ser abertas/testadas no FREE; o backend continua
   // obrigatório para saldo, vínculo de key e exportações cobradas.
   const profile = await currentUser().catch(() => null);
-  const displayName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ") || profile?.username || "Usuário ATLAS";
+  const displayName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ") || profile?.username || "Usuário RageCore";
   const freeWorkspaceUser = {
     username: displayName,
     keyHint: "FREE",
     durationLabel: "Conta FREE",
     planTier: "free",
-    planLabel: "ATLAS FREE",
+    planLabel: "RageCore FREE",
     creditsBalance: 0,
     planCreditsBalance: 0,
     packCreditsBalance: 0,
@@ -50,7 +50,7 @@ export async function AtlasApp({ initialTool = null, initialClothingModule = "ca
 
   const accessConfigured = isAccessConfigured();
   if (!accessConfigured) {
-    console.warn("ATLAS access backend not configured; opening authenticated FREE workspace with exports locked by server-side credit checks.");
+    console.warn("RageCore access backend not configured; opening authenticated FREE workspace with exports locked by server-side credit checks.");
     return <AtlasWorkspace initialTool={initialTool} initialClothingModule={initialClothingModule} clerkEnabled accessUser={freeWorkspaceUser} />;
   }
 
@@ -83,7 +83,7 @@ export async function AtlasApp({ initialTool = null, initialClothingModule = "ca
     // Falha temporária do banco/licenças não pode prender um usuário já autenticado
     // na landing. O fallback FREE libera somente o workspace; endpoints de exportação
     // continuam validando saldo/acesso no servidor e não ganham bypass.
-    console.error("ATLAS access backend error; using FREE workspace fallback", error);
+    console.error("RageCore access backend error; using FREE workspace fallback", error);
     return <AtlasWorkspace initialTool={initialTool} initialClothingModule={initialClothingModule} clerkEnabled accessUser={freeWorkspaceUser} />;
   }
 }

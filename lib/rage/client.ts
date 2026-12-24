@@ -23,7 +23,7 @@ export async function downloadBlob(blob: Blob, name: string) {
     await downloadBlobWithCredits(blob, name);
     return true;
   } catch (error) {
-    console.warn("ATLAS export blocked:", error instanceof Error ? error.message : error);
+    console.warn("RageCore export blocked:", error instanceof Error ? error.message : error);
     return false;
   }
 }

@@ -8,10 +8,10 @@ export type ParsedTextureReference = {
   parameterIndex?: number;
   /** Raw Jenkins/MetaName hash stored beside the shader parameter. */
   parameterHash?: number;
-  /** Resolved shader parameter name when ATLAS can prove it from the hash. */
+  /** Resolved shader parameter name when RageCore can prove it from the hash. */
   parameterName?: string;
   slot?: ParsedTextureSlot;
-  /** UV channel hard-wired by the shader for this sampler when ATLAS can prove it. 0 = ZModeler UV#1, 1 = UV#2. */
+  /** UV channel hard-wired by the shader for this sampler when RageCore can prove it. 0 = ZModeler UV#1, 1 = UV#2. */
   uvChannel?: number;
   /** CPU offset of the native RAGE texture object referenced by this shader parameter. */
   textureObjectOffset?: number;
