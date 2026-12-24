@@ -37,7 +37,7 @@ export const metadata: Metadata = {
     images: [{ url: "/ragecore-logo.png", alt: "RageCore" }],
   },
   icons: {
-    icon: [{ url: "/ragecore.svg", type: "image/svg+xml" }, { url: "/favicon.ico" }],
+    icon: [{ url: "/favicon.ico" }, { url: "/ragecore-logo.png", type: "image/png" }],
     shortcut: "/favicon.ico",
     apple: "/ragecore-logo.png",
   },
