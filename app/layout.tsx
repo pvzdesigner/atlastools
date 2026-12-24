@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { ragecoreClerkAppearance } from "@/lib/clerk-appearance";
+import { ragecoreClerkAppearance, ragecoreClerkLocalization } from "@/lib/clerk-appearance";
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { LanguageProvider } from "@/components/language-provider";
@@ -51,6 +51,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         {isClerkConfigured() ? (
           <ClerkProvider
             appearance={ragecoreClerkAppearance}
+            localization={ragecoreClerkLocalization}
             signInUrl="/sign-in"
             signInFallbackRedirectUrl="/"
             signUpFallbackRedirectUrl="/"

@@ -35,3 +35,17 @@ export const ragecoreClerkAppearance = {
     footerActionLink: { color: "#f2f0ea", textDecoration: "underline" },
   },
 };
+
+/** O nome do app vem do painel do Clerk ("Atlas Tools"); estes textos mostram a marca atual. */
+export const ragecoreClerkLocalization = {
+  signIn: {
+    start: { title: "Sign in to RageCore", titleCombined: "Continue to RageCore" },
+    emailCode: { subtitle: "to continue to RageCore" },
+    emailCodeMfa: { subtitle: "to continue to RageCore" },
+    emailLink: { subtitle: "to continue to RageCore" },
+    emailLinkMfa: { subtitle: "to continue to RageCore" },
+    phoneCode: { subtitle: "to continue to RageCore" },
+    alternativePhoneCodeProvider: { subtitle: "to continue to RageCore" },
+  },
+  signUp: { emailLink: { subtitle: "to continue to RageCore" } },
+};
