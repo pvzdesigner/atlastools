@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import './CircularGallery.css';
 
 // React Bits CircularGallery (JS-CSS registry) adapted only to expose
-// onActiveIndexChange so ATLAS can keep the selected clothing asset in sync.
+// onActiveIndexChange so RageCore can keep the selected clothing asset in sync.
 function lerp(a, b, t) { return a + (b - a) * t; }
 function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
 function fontSize(font) { const m = String(font).match(/(\d+)px/); return m ? Number(m[1]) : 30; }

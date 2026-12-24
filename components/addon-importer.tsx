@@ -176,9 +176,9 @@ export function AddonImporter({ onBack }: { onBack: () => void }) {
       throw new Error(archiveWarning || "Nenhum asset FiveM foi encontrado. O pacote precisa conter YFT/YTD/YDR/YDD/YBN/YMAP/YTYP/AWC ou um RPF7 OPEN/NONE.");
     }
 
-    root.file("fxmanifest.lua", makeFxmanifest(normalized, `ATLAS · ${resourceId}`));
-    root.file("README_ATLAS.txt", [
-      "ATLAS GTA5-Mods → FiveM",
+    root.file("fxmanifest.lua", makeFxmanifest(normalized, `RageCore · ${resourceId}`));
+    root.file("README_RAGECORE.txt", [
+      "RageCore GTA5-Mods → FiveM",
       "",
       `Resource: ${resourceId}`,
       `Input files: ${files.length}`,
@@ -193,7 +193,7 @@ export function AddonImporter({ onBack }: { onBack: () => void }) {
       ...collection.warnings.map((item) => `Warning: ${item}`),
       "",
       `Instalação: coloque a pasta ${resourceId} em resources/ e adicione ensure ${resourceId} no server.cfg.`,
-      "Revise os metas e a licença do autor antes de publicar. O ATLAS não remove créditos/licenças do mod original.",
+      "Revise os metas e a licença do autor antes de publicar. O RageCore não remove créditos/licenças do mod original.",
     ].filter(Boolean).join("\r\n"));
 
     const blob = await out.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
@@ -252,14 +252,14 @@ export function AddonImporter({ onBack }: { onBack: () => void }) {
     <input ref={fileInputRef} type="file" accept=".zip,.oiv,.rpf,.rar,.7z,.yft,.ytd,.ydr,.ydd,.ybn,.ymap,.ytyp,.awc,.meta,.lua,.xml" multiple hidden onChange={(event) => { setFiles(Array.from(event.target.files || [])); event.currentTarget.value = ""; }}/>
     <input ref={folderInputRef} type="file" multiple hidden {...folderAttrs} onChange={(event) => { setFiles(Array.from(event.target.files || [])); event.currentTarget.value = ""; }}/>
     <div className="importer-center importer-gta5mods v87-gta-importer">
-      <div className="importer-heading"><h2>Link → addon FiveM</h2><p>Cole a página do veículo. O ATLAS tenta baixar o arquivo oficial, abre ZIP/OIV/RPF compatível, encontra stream + metas e entrega uma pasta de resource pronta.</p></div>
+      <div className="importer-heading"><h2>Link → addon FiveM</h2><p>Cole a página do veículo. O RageCore tenta baixar o arquivo oficial, abre ZIP/OIV/RPF compatível, encontra stream + metas e entrega uma pasta de resource pronta.</p></div>
       <div className="gta5mods-link-box"><label className="importer-url"><ExternalLink size={15}/><input placeholder="https://www.gta5-mods.com/vehicles/..." value={referenceUrl} onChange={(event) => { setReferenceUrl(event.target.value); setLinkError(""); }}/></label><button className="tool-secondary gta-check" onClick={() => void inspectLink()} disabled={checking || !referenceUrl.trim()}>{checking ? <LoaderCircle className="spin" size={14}/> : <Search size={14}/>} Verificar</button></div>
       <button className="v87-auto-convert" onClick={() => void downloadAndConvert()} disabled={!referenceUrl.trim() || downloading || busy}>{downloading ? <LoaderCircle className="spin" size={18}/> : <WandSparkles size={18}/>}<span><b>{downloading ? "Baixando e montando resource…" : "Baixar + converter automaticamente"}</b><small>Usa o download oficial exposto pela própria página</small></span></button>
       {linkError && <div className="gta-link-error">{linkError}</div>}
       {linkInfo && <div className="gta-mod-card">{linkInfo.image ? <img src={linkInfo.image} alt=""/> : <div className="gta-mod-placeholder"><FileArchive size={28}/></div>}<div><span>GTA5-MODS</span><h3>{linkInfo.title}</h3><p>{linkInfo.description || "Página reconhecida."}</p><a href={linkInfo.url} target="_blank" rel="noreferrer"><ExternalLink size={12}/> Abrir página</a><small>{linkInfo.canAutoDownload ? "Download oficial localizado." : "Download automático não localizado; use o arquivo local se necessário."}</small></div></div>}
       <div className="v87-import-separator"><span>OU USE UM ARQUIVO QUE VOCÊ JÁ BAIXOU</span></div>
       <div className="gta-source-buttons"><button className="tool-drop-large compact" onClick={() => fileInputRef.current?.click()}><UploadCloud size={25}/><strong>{sourceFiles.length ? `${sourceFiles.length} arquivo(s) selecionado(s)` : "Selecionar pacote / arquivos"}</strong><span>{sourceFiles.length === 1 ? `${sourceFiles[0].name} · ${readableBytes(sourceFiles[0].size)}` : "ZIP/OIV/RPF, YFT, YTD, YDR, META…"}</span>{sourceFiles.length > 0 && <b><FileArchive size={12}/> pronto para montar</b>}</button><button className="tool-folder-pick" onClick={() => folderInputRef.current?.click()}><FolderOpen size={17}/><span><strong>Selecionar pasta extraída</strong><small>Fallback para RAR/7Z ou DLC criptografado</small></span></button></div>
-      <p className="gta-legal-note">O ATLAS usa apenas o link de download que a página oficial disponibiliza. Não contorna login, captcha, proteção, escrow ou RPF criptografado, e preserva os arquivos/licenças do pacote.</p>
+      <p className="gta-legal-note">O RageCore usa apenas o link de download que a página oficial disponibiliza. Não contorna login, captcha, proteção, escrow ou RPF criptografado, e preserva os arquivos/licenças do pacote.</p>
     </div>
   </ToolShell>;
 }

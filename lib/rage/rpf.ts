@@ -221,7 +221,7 @@ function maybeStandaloneResource(bytes: Uint8Array, entry: RpfResourceEntry) {
 
   // Some builders store the compressed resource payload without a standalone
   // header. Recreate the normal RSC7 wrapper from the TOC flags so the output
-  // can be opened by CodeWalker/OpenIV/ATLAS parsers.
+  // can be opened by CodeWalker/OpenIV/RageCore parsers.
   const version = (((entry.systemFlags >>> 28) & 0xf) << 4) | ((entry.graphicsFlags >>> 28) & 0xf);
   const header = new Uint8Array(16 + raw.length);
   header.set([0x52, 0x53, 0x43, 0x37], 0); // RSC7

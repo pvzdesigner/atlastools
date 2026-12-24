@@ -136,8 +136,8 @@ void main() {
 const ctxMap = new WeakMap();
 
 const AcidSquares = ({
-  color1 = '#5227FF',
-  color2 = '#A855F7',
+  color1 = '#3d4047',
+  color2 = '#75787f',
   color3 = '#FFFFFF',
   detail = 'medium',
   speed = 0.7,

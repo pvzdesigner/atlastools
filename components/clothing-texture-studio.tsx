@@ -80,7 +80,7 @@ export function ClothingTextureStudio({ onBack, initialCatalogItem = null }: { o
   const [assets, setAssets] = useState<ParsedAsset[]>([]);
   const [entries, setEntries] = useState<ResourceEntry[]>([]);
   const [loading, setLoading] = useState(false);
-  const [notice, setNotice] = useState("Abra o YDD da peça. YTD é opcional: se não existir, o ATLAS cria um novo a partir do PNG.");
+  const [notice, setNotice] = useState("Abra o YDD da peça. YTD é opcional: se não existir, o RageCore cria um novo a partir do PNG.");
   const [drawableKey, setDrawableKey] = useState("");
   const [selectedTextureName, setSelectedTextureName] = useState("");
   const [liveCanvas, setLiveCanvas] = useState<HTMLCanvasElement | null>(null);
@@ -141,7 +141,7 @@ export function ClothingTextureStudio({ onBack, initialCatalogItem = null }: { o
       setDrawableKey("");
       setSelectedTextureName("");
       const textureCount = parsed.assets.reduce((sum, asset) => sum + asset.textures.length, 0);
-      setNotice(textureCount ? "YDD + YTD carregados. Importe o PNG, ajuste a camada e gere o YTD." : "YDD carregado sem YTD. Importe o PNG e o ATLAS criará um YTD de uma textura usando o nome esperado pela peça.");
+      setNotice(textureCount ? "YDD + YTD carregados. Importe o PNG, ajuste a camada e gere o YTD." : "YDD carregado sem YTD. Importe o PNG e o RageCore criará um YTD de uma textura usando o nome esperado pela peça.");
     } catch (error) {
       setAssets([]);
       setEntries([]);
@@ -212,7 +212,7 @@ export function ClothingTextureStudio({ onBack, initialCatalogItem = null }: { o
   const aside = <div className="v80-side-stack v87-clothing-side">
     <section><h3>1 · PEÇA</h3><button className="tool-primary" onClick={() => inputRef.current?.click()}><UploadCloud size={14}/> Abrir YDD {textures.length ? "+ YTD" : ""}</button>{drawableOptions.length > 1 && <label>Drawable<select value={activeDrawable?.key || ""} onChange={(event) => setDrawableKey(event.target.value)}>{drawableOptions.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}<div className="v86-part-chip"><b>{activeDrawable?.label || "Nenhuma peça"}</b><small>{meshes.length} malha(s) LOD0</small></div></section>
     <section><h3>2 · TEXTURA</h3><div className="v87-texture-target"><span>Texture name do YDD</span><b>{targetTextureName}</b><small>{selectedTexture ? `YTD existente · ${selectedTexture.width}×${selectedTexture.height}` : "YTD será criado automaticamente · 512×512 BC3"}</small></div>{textures.length > 1 && <label>Texture sheet<select value={selectedTexture?.name || selectedTextureName} onChange={(event) => setSelectedTextureName(event.target.value)}>{textures.map((texture) => <option key={`${texture.sourceFileName}-${texture.name}`} value={texture.name}>{texture.name} · {texture.width}×{texture.height}</option>)}</select></label>}<button disabled={!meshes.length} onClick={() => pngRef.current?.click()}><ImagePlus size={14}/> Adicionar PNG</button><small>Sem pincel. O PNG vira uma camada e pode ser movido, escalado, rotacionado e ter opacidade ajustada.</small></section>
-    <section><h3>3 · GERAR</h3><button className="tool-primary" disabled={!meshes.length} onClick={() => void exportYtd()}><Download size={14}/> Gerar YTD</button><small>Se você enviou um YTD, o ATLAS substitui a diffuse correta. Se enviou só YDD, cria um novo YTD usando o nome de textura referenciado pelo modelo.</small></section>
+    <section><h3>3 · GERAR</h3><button className="tool-primary" disabled={!meshes.length} onClick={() => void exportYtd()}><Download size={14}/> Gerar YTD</button><small>Se você enviou um YTD, o RageCore substitui a diffuse correta. Se enviou só YDD, cria um novo YTD usando o nome de textura referenciado pelo modelo.</small></section>
     <section className="v87-status"><p>{notice}</p></section>
   </div>;
 

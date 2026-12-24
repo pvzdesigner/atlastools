@@ -39,7 +39,7 @@ function botAccessFailure(error: unknown) {
   if (lower.includes("atlas_supabase_pooler_user")) return { code: "DB_POOLER_USER", error: `Usuário do Supabase Pooler incorreto. Ele precisa ser postgres.PROJECT_REF. Copie a URI inteira em Connect. (${build})` };
   if (lower.includes("atlas_supabase_pooler_port")) return { code: "DB_POOLER_PORT", error: `Porta do Supabase Pooler incorreta. Use 6543 (Transaction) ou 5432 (Session). (${build})` };
   if (lower.includes("atlas_db_url_invalid")) return { code: "DB_URL", error: `DATABASE_URL inválida. Copie novamente a URI PostgreSQL do Supabase sem alterar host/usuário. (${build})` };
-  if (lower.includes("atlas_db_config") || lower.includes("database_url") || lower.includes("postgres_url")) return { code: "DB_CONFIG", error: `Banco do ATLAS não configurado na Vercel. (${build})` };
+  if (lower.includes("atlas_db_config") || lower.includes("database_url") || lower.includes("postgres_url")) return { code: "DB_CONFIG", error: `Banco do RageCore não configurado na Vercel. (${build})` };
 
   if (code === "28P01" || lower.includes("password authentication failed") || lower.includes("authentication failed")) {
     return { code: "DB_AUTH", error: `Supabase recusou o usuário/senha da DATABASE_URL. Redefina a senha do banco e copie novamente o Shared Pooler. (${build})` };
@@ -64,7 +64,7 @@ function botAccessFailure(error: unknown) {
   if (lower.includes("key_pepper")) return { code: "KEY_PEPPER", error: `KEY_PEPPER inválido: configure pelo menos 32 caracteres na Vercel. (${build})` };
 
   // Não expõe senha, query ou stack. O código técnico já é suficiente para diagnóstico.
-  return { code: code ? `DB_${code}` : "KEY_INTERNAL", error: `Falha ao acessar o banco do ATLAS (${code || "sem código"}). Abra Vercel > Logs e procure “ATLAS bot access error”. (${build})` };
+  return { code: code ? `DB_${code}` : "KEY_INTERNAL", error: `Falha ao acessar o banco do RageCore (${code || "sem código"}). Abra Vercel > Logs e procure “RageCore bot access error”. (${build})` };
 }
 
 export async function POST(request: Request) {
@@ -224,7 +224,7 @@ export async function POST(request: Request) {
 
     return Response.json({ error: "Ação inválida." }, { status: 400 });
   } catch (error) {
-    console.error("ATLAS bot access error", error instanceof Error ? error.stack || error.message : "unknown");
+    console.error("RageCore bot access error", error instanceof Error ? error.stack || error.message : "unknown");
     const failure = botAccessFailure(error);
     return Response.json(failure, { status: 500 });
   }

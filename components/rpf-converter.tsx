@@ -61,9 +61,9 @@ function uniquePath(existing: Set<string>, desired: string) {
 
 async function exactZip(result: RpfScanResult) {
   const zip = new JSZip();
-  const root = zip.folder("ATLAS_RPF_EXTRACT")!;
+  const root = zip.folder("RAGECORE_RPF_EXTRACT")!;
   for (const file of result.files) root.file(file.path, file.bytes);
-  root.file("ATLAS_EXTRACT_REPORT.txt", buildReport(result, false));
+  root.file("RAGECORE_EXTRACT_REPORT.txt", buildReport(result, false));
   return zip.generateAsync({ type: "blob", compression: "STORE" });
 }
 
@@ -72,7 +72,7 @@ function buildFxManifest(files: RpfExtractedFile[], pathMap: Map<RpfExtractedFil
     "fx_version 'cerulean'",
     "game 'gta5'",
     "",
-    "-- Gerado automaticamente pelo ATLAS DLC.RPF Converter",
+    "-- Gerado automaticamente pelo RageCore DLC.RPF Converter",
     "-- Revise metas específicos antes de publicar o resource.",
     "",
   ];
@@ -120,7 +120,7 @@ async function fivemZip(result: RpfScanResult) {
   }
 
   root.file("fxmanifest.lua", buildFxManifest(result.files, pathMap));
-  root.file("ATLAS_CONVERSION_REPORT.txt", buildReport(result, true));
+  root.file("RAGECORE_CONVERSION_REPORT.txt", buildReport(result, true));
   return zip.generateAsync({ type: "blob", compression: "STORE" });
 }
 
@@ -128,7 +128,7 @@ function buildReport(result: RpfScanResult, fivem: boolean) {
   const byExt = new Map<string, number>();
   for (const file of result.files) byExt.set(file.extension || "sem extensão", (byExt.get(file.extension || "sem extensão") || 0) + 1);
   return [
-    "ATLAS TOOLS · DLC.RPF CONVERTER",
+    "RageCore TOOLS · DLC.RPF CONVERTER",
     "================================",
     `Arquivo: ${result.archiveName}`,
     `RPFs lidos: ${result.archivesScanned}`,
@@ -197,7 +197,7 @@ export function RpfConverter({ onBack }: { onBack: () => void }) {
       const blob = await exactZip(result);
       await downloadBlobWithCredits(blob, `${cleanBaseName(sourceName.replace(/\.rpf$/i, ""))}_atlas_extracted.zip`, "rpfconverter");
     } catch (cause) {
-      console.warn("ATLAS RPF export blocked:", cause instanceof Error ? cause.message : cause);
+      console.warn("RageCore RPF export blocked:", cause instanceof Error ? cause.message : cause);
     } finally { setExporting(null); }
   };
 
@@ -208,13 +208,13 @@ export function RpfConverter({ onBack }: { onBack: () => void }) {
       const blob = await fivemZip(result);
       await downloadBlobWithCredits(blob, `${cleanBaseName(sourceName.replace(/\.rpf$/i, ""))}_fivem.zip`, "rpfconverter");
     } catch (cause) {
-      console.warn("ATLAS RPF export blocked:", cause instanceof Error ? cause.message : cause);
+      console.warn("RageCore RPF export blocked:", cause instanceof Error ? cause.message : cause);
     } finally { setExporting(null); }
   };
 
   const aside = result ? <div className="rpf-aside">
     <section><h3>CONVERSÃO</h3><div className="rpf-summary"><span><FileArchive size={14}/>RPFs</span><b>{result.archivesScanned}</b></div><div className="rpf-summary"><span><FileCog size={14}/>Assets</span><b>{counts.stream}</b></div><div className="rpf-summary"><span><FolderOutput size={14}/>Metas/XML</span><b>{counts.data}</b></div><div className="rpf-summary"><span><Archive size={14}/>Extraído</span><b>{formatBytes(counts.size)}</b></div></section>
-    <section><h3>EXPORTAR</h3><button className="tool-primary" disabled={Boolean(exporting)} onClick={() => void downloadFiveM()}>{exporting === "fivem" ? <LoaderCircle className="spin" size={14}/> : <PackageOpen size={14}/>} Gerar resource FiveM</button><button className="tool-secondary" disabled={Boolean(exporting)} onClick={() => void downloadExact()}>{exporting === "exact" ? <LoaderCircle className="spin" size={14}/> : <Download size={14}/>} Extrair estrutura original</button><small className="tool-fineprint">O ATLAS entra automaticamente em RPFs internos, como <b>vehicles.rpf</b> e <b>vehiclemods.rpf</b>.</small></section>
+    <section><h3>EXPORTAR</h3><button className="tool-primary" disabled={Boolean(exporting)} onClick={() => void downloadFiveM()}>{exporting === "fivem" ? <LoaderCircle className="spin" size={14}/> : <PackageOpen size={14}/>} Gerar resource FiveM</button><button className="tool-secondary" disabled={Boolean(exporting)} onClick={() => void downloadExact()}>{exporting === "exact" ? <LoaderCircle className="spin" size={14}/> : <Download size={14}/>} Extrair estrutura original</button><small className="tool-fineprint">O RageCore entra automaticamente em RPFs internos, como <b>vehicles.rpf</b> e <b>vehiclemods.rpf</b>.</small></section>
     <section><h3>COMPATIBILIDADE</h3><div className="rpf-ok"><CheckCircle2 size={14}/><span>RPF7 OPEN/NONE</span></div><div className="rpf-warn"><ShieldAlert size={14}/><span>AES/NG oficial não é descriptografado</span></div></section>
   </div> : undefined;
 

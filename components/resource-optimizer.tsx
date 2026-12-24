@@ -60,7 +60,7 @@ function optimizerRecommendations(mode: OptimizerMode, rage: Array<Record<string
     if (mode === "vehicle" && meshes > 140) lines.push(`${file}: ${meshes} malhas no drawable. Revise partes redundantes e LODs.`);
     if (mode === "map" && meshes > 500) lines.push(`${file}: ${meshes} malhas. Considere separar/LOD/occlusion no pipeline de mapa.`);
   }
-  if (!lines.length) lines.push("Nenhum gargalo óbvio foi detectado pelas regras seguras do ATLAS.");
+  if (!lines.length) lines.push("Nenhum gargalo óbvio foi detectado pelas regras seguras do RageCore.");
   return [...new Set(lines)];
 }
 
@@ -140,10 +140,10 @@ export function ResourceOptimizer({ mode, onBack }: { mode: OptimizerMode; onBac
       } catch { /* optional analysis */ }
 
       const recommendations = optimizerRecommendations(activeMode, rageReport, duplicates, maxSide);
-      const report = { mode: activeMode, source: file.name, originalBytes, outputBytes, savedBytes: Math.max(0, originalBytes - outputBytes), settings: { maxSide, smallLimit, quality }, optimizedImages, keptFiles, duplicates, recommendations, note: "RAGE binaries (.ytd/.yft/.ydr/.ydd) are analysed but kept byte-identical in safe mode; ATLAS never rewrites a proprietary binary unless it has a verified writer.", imageChanges: details, rage: rageReport };
-      out.file("ATLAS_OPTIMIZER_REPORT.json", JSON.stringify(report, null, 2));
-      out.file("ATLAS_OPTIMIZER_ACTIONS.txt", recommendations.map((line, index) => `${index + 1}. ${line}`).join("\r\n"));
-      out.file("README_OPTIMIZER.txt", "ATLAS Safe Optimiser\r\n\r\nImagens PNG/JPG/WebP grandes são reduzidas de verdade. Binários RAGE são medidos e diagnosticados, mas permanecem byte-idênticos para evitar corrupção silenciosa. O ZIP inclui relatório, duplicados exatos e uma lista objetiva de ações para Sollumz/CodeWalker quando geometria ou YTD precisam de otimização nativa.\r\n");
+      const report = { mode: activeMode, source: file.name, originalBytes, outputBytes, savedBytes: Math.max(0, originalBytes - outputBytes), settings: { maxSide, smallLimit, quality }, optimizedImages, keptFiles, duplicates, recommendations, note: "RAGE binaries (.ytd/.yft/.ydr/.ydd) are analysed but kept byte-identical in safe mode; RageCore never rewrites a proprietary binary unless it has a verified writer.", imageChanges: details, rage: rageReport };
+      out.file("RAGECORE_OPTIMIZER_REPORT.json", JSON.stringify(report, null, 2));
+      out.file("RAGECORE_OPTIMIZER_ACTIONS.txt", recommendations.map((line, index) => `${index + 1}. ${line}`).join("\r\n"));
+      out.file("README_OPTIMIZER.txt", "RageCore Safe Optimiser\r\n\r\nImagens PNG/JPG/WebP grandes são reduzidas de verdade. Binários RAGE são medidos e diagnosticados, mas permanecem byte-idênticos para evitar corrupção silenciosa. O ZIP inclui relatório, duplicados exatos e uma lista objetiva de ações para Sollumz/CodeWalker quando geometria ou YTD precisam de otimização nativa.\r\n");
       const blob = await out.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 7 } });
       if (!(await downloadBlob(blob, `${file.name.replace(/\.[^.]+$/, "")}_atlas_optimized.zip`))) {
         throw new Error("Exportação não concluída. Verifique seus créditos.");

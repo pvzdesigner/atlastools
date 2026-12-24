@@ -82,9 +82,9 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
     { label: t("navPlans"), href: "#plans" },
   ];
 
-  return <ClickSpark sparkColor="#ff8a6e" sparkSize={9} sparkRadius={18} sparkCount={8} duration={380}>
+  return <ClickSpark sparkColor="#f2f0ea" sparkSize={9} sparkRadius={18} sparkCount={8} duration={380}>
   <main className="atlas-landing-clean">
-    <div className="atlas-shape-waves-bg" aria-hidden><ShapeWaves text="ATLAS" fontFamily='Geist, "Geist Sans", system-ui, sans-serif' fontWeight={600} textSize={0.42} shapes="mixed" cellSize={13} dotSize={0.62} color="#727b80" hoverColor="#ff6846" backgroundColor="#080a0b" speed={0.28} scale={1} contrast={0.9} brightness={0.22} flow={0.12} direction={0.25} fade={0.52} interactive splashRadius={45} splashStrength={0.35} glow={0.25} intro introDuration={1.4}/></div>
+    <div className="atlas-shape-waves-bg" aria-hidden><ShapeWaves text="RAGECORE" fontFamily='Geist, "Geist Sans", system-ui, sans-serif' fontWeight={600} textSize={0.42} shapes="mixed" cellSize={13} dotSize={0.62} color="#727b80" hoverColor="#f2f0ea" backgroundColor="#080a0b" speed={0.28} scale={1} contrast={0.9} brightness={0.22} flow={0.12} direction={0.25} fade={0.52} interactive splashRadius={45} splashStrength={0.35} glow={0.25} intro introDuration={1.4}/></div>
     <div className="atlas-landing-noise" aria-hidden/>
     <div className="atlas-landing-orb orb-a" aria-hidden/>
     <div className="atlas-landing-orb orb-b" aria-hidden/>
@@ -116,8 +116,8 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
         </div>
       </div>
 
-      <div className="atlas-app-preview atlas-real-hero-preview" aria-label="Preview 3D real de um YFT no ATLAS">
-        <div className="atlas-real-preview-bar"><span><i/><i/><i/></span><b>ATLAS / VEHICLE PREVIEW</b><em>REAL YFT</em></div>
+      <div className="atlas-app-preview atlas-real-hero-preview" aria-label="Preview 3D real de um YFT no RageCore">
+        <div className="atlas-real-preview-bar"><span><i/><i/><i/></span><b>RageCore / VEHICLE PREVIEW</b><em>REAL YFT</em></div>
         <div className="atlas-real-preview-stage"><VehicleRealPreview/></div>
         <GradualBlur target="parent" position="bottom" height="5rem" strength={1.5} divCount={5} curve="bezier" exponential opacity={0.72}/>
       </div>
@@ -134,7 +134,7 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
       <header>
         <span>PREVIEWS REAIS</span>
         <h2>Veja o fluxo antes de abrir o workspace.</h2>
-        <p>Três ferramentas centrais do ATLAS mostradas com assets reais do próprio projeto.</p>
+        <p>Três ferramentas centrais do RageCore mostradas com assets reais do próprio projeto.</p>
       </header>
 
       <div className="atlas-showcase-stack">
@@ -142,7 +142,7 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
           <div className="atlas-showcase-copy">
             <span>01 / VEHICLE</span>
             <h3>Blindagem de veículos.</h3>
-            <p>Selecione os vidros, escolha o perfil e acompanhe o veículo em 3D antes de exportar. O preview abaixo usa um YFT real do ATLAS.</p>
+            <p>Selecione os vidros, escolha o perfil e acompanhe o veículo em 3D antes de exportar. O preview abaixo usa um YFT real do RageCore.</p>
             <div className="atlas-showcase-points"><b><Check size={13}/> Vidros independentes</b><b><Check size={13}/> Perfis 16T e FULL</b><b><Check size={13}/> Preview 3D ao vivo</b></div>
           </div>
           <LandingArmorDemo/>
@@ -153,7 +153,7 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
           <div className="atlas-showcase-copy">
             <span>02 / CLOTHING</span>
             <h3>Catálogo de roupas.</h3>
-            <p>Encontre peças prontas em OBJ e YDD visualmente, sem procurar arquivo por arquivo em pastas. As miniaturas abaixo vêm do catálogo real do ATLAS.</p>
+            <p>Encontre peças prontas em OBJ e YDD visualmente, sem procurar arquivo por arquivo em pastas. As miniaturas abaixo vêm do catálogo real do RageCore.</p>
             <div className="atlas-showcase-points"><b><Check size={13}/> OBJ e YDD</b><b><Check size={13}/> Busca visual</b><b><Check size={13}/> Asset pronto para abrir</b></div>
           </div>
         </article>
@@ -220,7 +220,7 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
 
     <section className="atlas-clean-access" id="access">
       <div className="atlas-clean-access-copy">
-        <span>ATLAS ACCOUNT</span>
+        <span>RageCore ACCOUNT</span>
         <h2>{clerkSignedIn ? "Conta conectada.\nAgora vincule sua key." : "Entre com Google.\nComece pelo FREE."}</h2>
         <p>{clerkSignedIn ? "Sua conta Google já pode abrir o workspace. Vincular uma key adiciona seu plano e os créditos correspondentes." : "Crie sua conta, conheça as ferramentas e use créditos apenas quando for finalizar seus exports."}</p>
         <div><span><Check size={14}/> Conta FREE</span><span><Check size={14}/> Ferramentas disponíveis</span><span><Check size={14}/> Créditos por export</span></div>
@@ -228,7 +228,7 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
       <div className="atlas-clean-auth-panel">
         {unavailable ? <>
           <div className="atlas-clean-key-icon"><LockKeyhole size={24}/></div>
-          <span>{unavailableReason === "access-config" || unavailableReason === "access-runtime" ? "ACESSO ATLAS" : "CONFIGURAÇÃO"}</span>
+          <span>{unavailableReason === "access-config" || unavailableReason === "access-runtime" ? "ACESSO RageCore" : "CONFIGURAÇÃO"}</span>
           <h3>{clerkSignedIn ? "Conta Google conectada" : "Login temporariamente indisponível"}</h3>
           <p>{
             unavailableReason === "clerk"
@@ -249,12 +249,12 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
         </> : needsKey ? <>
           <div className="atlas-clean-auth-account"><span><ShieldCheck size={14}/> Google conectado</span><ClerkAccountButton enabled={clerkConfigured}/></div>
           <div className="atlas-clean-key-icon"><KeyRound size={24}/></div><span>{t("connectLicense")}</span><h3>{t("enterKey")}</h3><p>{t("keyWarning")}</p>
-          <form onSubmit={submit}><label htmlFor="access-key">{t("keyLabel")}</label><div><KeyRound size={17}/><input id="access-key" autoComplete="off" spellCheck={false} placeholder="ATL-XXXXX-XXXXX-XXXXX-XXXXX" value={accessKey} onChange={event => setAccessKey(event.target.value.toUpperCase())} maxLength={27}/></div>{error && <aside>{error}</aside>}<button type="submit" disabled={loading || accessKey.length < 20}>{loading ? <LoaderCircle className="spin" size={17}/> : <KeyRound size={17}/>} {loading ? t("linking") : t("linkAndOpen")}<ArrowRight size={16}/></button></form>
+          <form onSubmit={submit}><label htmlFor="access-key">{t("keyLabel")}</label><div><KeyRound size={17}/><input id="access-key" autoComplete="off" spellCheck={false} placeholder="RAGECORE-XXXX-XXXXX-XXXX" value={accessKey} onChange={event => setAccessKey(event.target.value.toUpperCase())} maxLength={27}/></div>{error && <aside>{error}</aside>}<button type="submit" disabled={loading || accessKey.length < 20}>{loading ? <LoaderCircle className="spin" size={17}/> : <KeyRound size={17}/>} {loading ? t("linking") : t("linkAndOpen")}<ArrowRight size={16}/></button></form>
         </> : null}
       </div>
     </section>
 
-    <footer className="atlas-clean-footer"><BrandMark/><span>ATLAS FiveM Tools</span><small>FiveM · RAGE · Asset Workflow</small></footer>
+    <footer className="atlas-clean-footer"><BrandMark/><span>RageCore FiveM Tools</span><small>FiveM · RAGE · Asset Workflow</small></footer>
   </main>
   </ClickSpark>;
 }

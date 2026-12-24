@@ -62,12 +62,12 @@ export function VehicleRealPreview({ compact = false }: { compact?: boolean }) {
 }
 
 export function RealUvPreview() {
-  return <div className="landing-uv-real"><img src="/demo/clothing-uv.png" alt="UV Map extraído de um OBJ real do catálogo ATLAS"/><span><ScanLine size={13}/> UV extraído de OBJ real</span></div>;
+  return <div className="landing-uv-real"><img src="/demo/clothing-uv.png" alt="UV Map extraído de um OBJ real do catálogo RageCore"/><span><ScanLine size={13}/> UV extraído de OBJ real</span></div>;
 }
 
 export function ClothingCatalogPreview() {
   return <div className="landing-catalog-real">
-    <div className="landing-catalog-real-grid">{thumbs.map((src, index) => <div key={src} className={index === 1 ? "selected" : ""}><img src={src} alt="Peça real do catálogo de roupas ATLAS"/><span>{index < 4 ? "OBJ" : "YDD"}</span></div>)}</div>
+    <div className="landing-catalog-real-grid">{thumbs.map((src, index) => <div key={src} className={index === 1 ? "selected" : ""}><img src={src} alt="Peça real do catálogo de roupas RageCore"/><span>{index < 4 ? "OBJ" : "YDD"}</span></div>)}</div>
     <footer><span><Shirt size={13}/> CATÁLOGO REAL</span><b>96 assets</b></footer>
   </div>;
 }
@@ -126,13 +126,13 @@ export function LandingUvDemo() {
   return <div className="landing-uv-workspace">
     <aside>
       <header><ScanLine size={14}/><span>ASSET UV MAP</span></header>
-      <div className="landing-uv-file"><b>obj-006-blusa-m.obj</b><small>OBJ real do catálogo ATLAS</small></div>
+      <div className="landing-uv-file"><b>obj-006-blusa-m.obj</b><small>OBJ real do catálogo RageCore</small></div>
       <div className="landing-uv-metrics"><span><b>2048</b><small>resolução</small></span><span><b>OBJ</b><small>origem</small></span></div>
       <div className="landing-uv-tabs"><button className={view === "uv" ? "active" : ""} onClick={() => setView("uv")}>UV Map</button><button className={view === "asset" ? "active" : ""} onClick={() => setView("asset")}>Asset</button></div>
       <footer><span>UV extraído da malha</span><b>READY</b></footer>
     </aside>
     <section className="landing-uv-stage">
-      {view === "uv" ? <img src="/demo/clothing-uv.png" alt="UV Map real extraído de um OBJ do catálogo ATLAS"/> : <div className="landing-uv-asset-card"><img src="/clothing-catalog/thumbs/obj-006-blusa-m.png" alt="OBJ real do catálogo ATLAS"/><span>obj-006-blusa-m.obj</span></div>}
+      {view === "uv" ? <img src="/demo/clothing-uv.png" alt="UV Map real extraído de um OBJ do catálogo RageCore"/> : <div className="landing-uv-asset-card"><img src="/clothing-catalog/thumbs/obj-006-blusa-m.png" alt="OBJ real do catálogo RageCore"/><span>obj-006-blusa-m.obj</span></div>}
       <div className="landing-uv-stage-badge"><ScanLine size={12}/>{view === "uv" ? "UV REAL" : "ASSET REAL"}</div>
     </section>
   </div>;
@@ -144,16 +144,16 @@ function paintTexture(mode: number) {
   const ctx = canvas.getContext("2d")!;
   if (mode === 0) {
     ctx.fillStyle = "#24282b"; ctx.fillRect(0, 0, 512, 512);
-    ctx.fillStyle = "#d8dbdc"; ctx.font = "700 56px Arial"; ctx.textAlign = "center"; ctx.fillText("ATLAS", 256, 280);
+    ctx.fillStyle = "#d8dbdc"; ctx.font = "700 56px Arial"; ctx.textAlign = "center"; ctx.fillText("RageCore", 256, 280);
   } else if (mode === 1) {
     ctx.fillStyle = "#111416"; ctx.fillRect(0, 0, 512, 512);
-    ctx.strokeStyle = "#ff6846"; ctx.lineWidth = 8;
+    ctx.strokeStyle = "#f2f0ea"; ctx.lineWidth = 8;
     for (let i = -512; i < 1024; i += 74) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 512, 512); ctx.stroke(); }
-    ctx.fillStyle = "#f3f3ef"; ctx.font = "800 52px Arial"; ctx.textAlign = "center"; ctx.fillText("ATLAS", 256, 276);
+    ctx.fillStyle = "#f3f3ef"; ctx.font = "800 52px Arial"; ctx.textAlign = "center"; ctx.fillText("RageCore", 256, 276);
   } else {
     ctx.fillStyle = "#eeeae3"; ctx.fillRect(0, 0, 512, 512);
     ctx.fillStyle = "#171a1c"; ctx.fillRect(0, 180, 512, 150);
-    ctx.fillStyle = "#ff6846"; ctx.fillRect(0, 330, 512, 18);
+    ctx.fillStyle = "#f2f0ea"; ctx.fillRect(0, 330, 512, 18);
     ctx.fillStyle = "#f6f3ec"; ctx.font = "800 46px Arial"; ctx.textAlign = "center"; ctx.fillText("RAGE TOOLS", 256, 270);
   }
   return canvas;
