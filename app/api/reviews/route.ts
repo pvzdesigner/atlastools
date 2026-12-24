@@ -44,7 +44,7 @@ export async function GET(request: Request) {
       canModerate,
     }, { headers: { "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff" } });
   } catch (error) {
-    console.error("ATLAS reviews list error", error instanceof Error ? error.message : "unknown");
+    console.error("RageCore reviews list error", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ reviews: [], count: 0, average: 0, error: "Avaliações indisponíveis." }, { status: 500 });
   }
 }
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Muitas tentativas. Aguarde alguns minutos." }, { status: 429 });
     }
     const access = await getActiveAccessByClerkUserId(userId);
-    if (!access) return NextResponse.json({ error: "Uma licença ATLAS ativa é necessária para avaliar." }, { status: 403 });
+    if (!access) return NextResponse.json({ error: "Uma licença RageCore ativa é necessária para avaliar." }, { status: 403 });
 
     const payload = await request.json().catch(() => null) as { rating?: unknown; body?: unknown } | null;
     const rating = Number(payload?.rating);
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
     const review = await upsertReviewForAccess(access, userId, rating, text);
     return NextResponse.json({ ok: true, review: publicReview(review) });
   } catch (error) {
-    console.error("ATLAS review create error", error instanceof Error ? error.message : "unknown");
+    console.error("RageCore review create error", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: "Não foi possível publicar sua avaliação." }, { status: 500 });
   }
 }
@@ -88,7 +88,7 @@ export async function PATCH(request: Request) {
     if (!review) return NextResponse.json({ error: "Avaliação não encontrada." }, { status: 404 });
     return NextResponse.json({ ok: true, review: publicReview(review, true) });
   } catch (error) {
-    console.error("ATLAS review moderation error", error instanceof Error ? error.message : "unknown");
+    console.error("RageCore review moderation error", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: "Não foi possível alterar a avaliação." }, { status: 500 });
   }
 }
@@ -105,7 +105,7 @@ export async function DELETE(request: Request) {
     const removed = await deleteReview(id);
     return NextResponse.json({ ok: removed });
   } catch (error) {
-    console.error("ATLAS review delete error", error instanceof Error ? error.message : "unknown");
+    console.error("RageCore review delete error", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: "Não foi possível remover a avaliação." }, { status: 500 });
   }
 }

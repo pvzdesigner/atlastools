@@ -17,7 +17,7 @@ const glb = (name: string, file = name) => `${KH}/${name}/glTF-Binary/${file}.gl
 const shot = (name: string) => `${KH}/${name}/screenshot/screenshot.jpg`;
 
 // Curadoria de assets públicos do Khronos glTF Sample Assets. Cada cartão mostra
-// o screenshot oficial do próprio repositório e o backend do ATLAS continua
+// o screenshot oficial do próprio repositório e o backend do RageCore continua
 // proxyando o GLB para não depender de CORS durante o carregamento do viewport.
 export const CURATED_MODELS: CuratedModel[] = [
   { id:"water-bottle", title:"Water Bottle", category:"Props", description:"Garrafa PBR simples para material, escala e colisão.", license:"CC0", author:"Microsoft / Khronos", sourceUrl:repo("WaterBottle"), downloadUrl:glb("WaterBottle"), thumbnail:shot("WaterBottle"), defaultHeight:.28 },

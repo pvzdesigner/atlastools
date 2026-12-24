@@ -143,7 +143,7 @@ export async function validatePropExportZip(input: Uint8Array | ArrayBuffer | Bl
     optional: { ytd: ytds.length > 0, ybn: ybns.length > 0, ytyp: ytyps.length > 0, fxmanifest },
     checks: [
       "Assinatura e envelope RSC7",
-      "Reimportação do YDR pelo parser ATLAS",
+      "Reimportação do YDR pelo parser RageCore",
       "Drawable, Geometry, vertices e indices",
       "Materials, shaders, UV e bounds",
       ...(ytds.length ? ["YTD RSC7 com pelo menos uma textura"] : []),

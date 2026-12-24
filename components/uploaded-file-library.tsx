@@ -65,11 +65,11 @@ export function UploadedFileLibrary({ compact = false, accept = ".zip,.oiv,.rpf,
     <div className="atlas-file-library-list">{filtered.length ? filtered.map((record) => <article key={record.id}>
       <button className="atlas-file-main" onClick={() => openRecord(record)}>{iconFor(record)}<span><b>{record.name}</b><small>{record.ext.toUpperCase()} · {readableBytes(record.size)}</small></span></button>
       <div><button title="Abrir" onClick={() => openRecord(record)}><FolderOpen size={13}/></button><button title="Baixar cópia" onClick={() => { const url = URL.createObjectURL(record.blob); const a = document.createElement("a"); a.href = url; a.download = record.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }}><Download size={13}/></button><button title="Excluir" onClick={() => void deleteUploadedFile(record.id)}><Trash2 size={13}/></button></div>
-    </article>) : <div className="atlas-file-library-empty"><FolderOpen size={22}/><b>Nenhum arquivo salvo</b><span>Arquivos enviados ao ATLAS podem ficar disponíveis aqui no navegador.</span></div>}</div>
+    </article>) : <div className="atlas-file-library-empty"><FolderOpen size={22}/><b>Nenhum arquivo salvo</b><span>Arquivos enviados ao RageCore podem ficar disponíveis aqui no navegador.</span></div>}</div>
     <footer><div><span>Armazenamento local</span><b>{readableBytes(usage.usage)}{usage.quota ? ` de ${readableBytes(usage.quota)}` : ""}</b></div><i><em style={{ width: `${usedPct}%` }}/></i>{records.length > 0 && <button onClick={() => void clearUploadedFiles()}>Limpar biblioteca</button>}</footer>
   </section>;
 }
 
 export function AssetLibraryTool({ onBack }: { onBack: () => void }) {
-  return <div className="atlas-library-tool"><header><button onClick={onBack}>← Hub</button><div><span>ATLAS / STORAGE</span><h1>Biblioteca de arquivos</h1><p>Seus uploads ficam salvos localmente neste navegador para reutilizar sem procurar o arquivo de novo.</p></div></header><UploadedFileLibrary title="Biblioteca local"/></div>;
+  return <div className="atlas-library-tool"><header><button onClick={onBack}>← Hub</button><div><span>RageCore / STORAGE</span><h1>Biblioteca de arquivos</h1><p>Seus uploads ficam salvos localmente neste navegador para reutilizar sem procurar o arquivo de novo.</p></div></header><UploadedFileLibrary title="Biblioteca local"/></div>;
 }

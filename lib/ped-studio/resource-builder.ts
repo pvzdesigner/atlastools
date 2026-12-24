@@ -10,7 +10,7 @@ export function buildPedFxmanifest(resourceName: string) {
     "game 'gta5'",
     "lua54 'yes'",
     "",
-    "author 'ATLAS FiveM Tools'",
+    "author 'RageCore FiveM Tools'",
     `description '${clean(resourceName)} ped resource'`,
     "",
     "files {",

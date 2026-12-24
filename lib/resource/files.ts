@@ -21,7 +21,7 @@ function cleanPath(value:string){
 }
 
 /**
- * Reads the resource formats used by the ATLAS editors.
+ * Reads the resource formats used by the RageCore editors.
  * ZIP and OIV are both ZIP containers. RPF7 is extracted when the index is
  * OPEN/NONE; encrypted official archives still need the user's extracted copy.
  */
@@ -129,11 +129,11 @@ function inferredDataFileType(entry: ResourceEntry) {
   return "";
 }
 
-export function makeFxmanifest(entries:ResourceEntry[],description='ATLAS resource'){
+export function makeFxmanifest(entries:ResourceEntry[],description='RageCore resource'){
   const typedEntries=entries.map((entry)=>({entry,type:inferredDataFileType(entry)})).filter((item)=>item.type);
   const xmlEntries=entries.filter(e=>extOf(e.path)==='xml');
   const declared=[...typedEntries.map(({entry})=>entry.path),...xmlEntries.map(e=>e.path)].filter((v,i,a)=>a.indexOf(v)===i);
-  const lines=["fx_version 'cerulean'","game 'gta5'","lua54 'yes'","","author 'ATLAS FiveM Tools'",`description '${description.replace(/'/g,'').slice(0,100)}'`];
+  const lines=["fx_version 'cerulean'","game 'gta5'","lua54 'yes'","","author 'RageCore FiveM Tools'",`description '${description.replace(/'/g,'').slice(0,100)}'`];
   if(declared.length){lines.push('', 'files {');for(const f of declared)lines.push(`  '${f}',`);lines.push('}');}
   for(const {entry,type} of typedEntries)lines.push('',`data_file '${type}' '${entry.path}'`);
   return `${lines.join('\n')}\n`;

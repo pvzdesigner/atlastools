@@ -13,11 +13,11 @@ export function validatePed(input: { detection: PedResourceDetection; metadata: 
   }
   if (detection.conflicts.length) detection.conflicts.forEach((detail, index) => issues.push(issue("files", "major", `conflict-${index}`, "Arquivos conflitantes", detail)));
   detection.warnings.forEach((detail, index) => issues.push(issue("drawable", /index buffer|vertex|stride|parser/i.test(detail) ? "major" : "warning", `parser-warning-${index}`, "Diagnóstico do parser", detail)));
-  if (detection.manifest === "legacy") issues.push(issue("resource", "warning", "legacy-manifest", "Manifest legado", "__resource.lua foi detectado. O Atlas pode gerar fxmanifest.lua sem apagar o original.", "upgrade-manifest"));
+  if (detection.manifest === "legacy") issues.push(issue("resource", "warning", "legacy-manifest", "Manifest legado", "__resource.lua foi detectado. O RageCore pode gerar fxmanifest.lua sem apagar o original.", "upgrade-manifest"));
   if (detection.manifest === "missing") issues.push(issue("resource", "major", "missing-manifest", "Manifest ausente", "Nenhum fxmanifest.lua ou __resource.lua foi encontrado.", "upgrade-manifest"));
   if (!meshes.length) issues.push(issue("drawable", "major", "no-meshes", "Geometria não carregada", "YDD/YFT foram encontrados, mas o parser não recuperou meshes para preview."));
   const drawableNames = [...new Set(meshes.map((mesh) => mesh.drawableName))];
-  if (drawableNames.length > 1) issues.push(issue("drawable", "warning", "multiple-drawables", "Múltiplos Drawables independentes", `${drawableNames.length} Drawables foram recuperados. O Atlas mantém cada Drawable isolado por padrão em vez de compor alternativas sem prova do YMT.`));
+  if (drawableNames.length > 1) issues.push(issue("drawable", "warning", "multiple-drawables", "Múltiplos Drawables independentes", `${drawableNames.length} Drawables foram recuperados. O RageCore mantém cada Drawable isolado por padrão em vez de compor alternativas sem prova do YMT.`));
   if (meshes.some((mesh) => mesh.positions.length % 3 !== 0 || mesh.indices.length % 3 !== 0)) issues.push(issue("drawable", "critical", "invalid-geometry", "Geometria inconsistente", "Uma ou mais meshes possuem buffers com cardinalidade inválida."));
   for (const mesh of meshes) {
     const vertexCount = mesh.positions.length / 3;

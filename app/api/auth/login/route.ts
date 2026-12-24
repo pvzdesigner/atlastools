@@ -6,7 +6,7 @@ import {
   markAccessUsed,
   registerLoginAttempt,
 } from "@/lib/auth/database";
-import { hashRateLimitIdentity, isAccessConfigured, normalizeAccessKey } from "@/lib/auth/keys";
+import { hashRateLimitIdentity, isAccessConfigured, isAccessKeyFormat, normalizeAccessKey } from "@/lib/auth/keys";
 import { ACCESS_COOKIE, accessCookieOptions, createSessionToken } from "@/lib/auth/session";
 import { isClerkConfigured } from "@/lib/clerk";
 import { hasHumanishClient, isSameOriginRequest, jsonBodySizeAllowed } from "@/lib/security/request";
@@ -22,16 +22,16 @@ function safeAccessFailure(error: unknown) {
   const message = error instanceof Error ? error.message : String(error || "");
   const lower = message.toLowerCase();
   if (lower.includes("database_url") || lower.includes("postgres_url")) {
-    return "Banco de dados do ATLAS não está configurado na Vercel.";
+    return "Banco de dados do RageCore não está configurado na Vercel.";
   }
   if (lower.includes("connect") || lower.includes("fetch failed") || lower.includes("enotfound") || lower.includes("timeout")) {
-    return "O banco de dados do ATLAS não respondeu. Tente novamente em alguns segundos.";
+    return "O banco de dados do RageCore não respondeu. Tente novamente em alguns segundos.";
   }
   if (lower.includes("permission") || lower.includes("privilege")) {
     return "A conexão do banco não tem permissão para atualizar a tabela principal de keys.";
   }
   if (lower.includes("relation") || lower.includes("column")) {
-    return "A tabela principal de keys está incompleta. O ATLAS tentou corrigir automaticamente, mas o banco recusou a atualização.";
+    return "A tabela principal de keys está incompleta. O RageCore tentou corrigir automaticamente, mas o banco recusou a atualização.";
   }
   return "Não foi possível vincular a key agora.";
 }
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
 
     const body = (await request.json()) as { key?: unknown };
     const accessKey = typeof body.key === "string" ? normalizeAccessKey(body.key) : "";
-    if (!/^ATL-[A-Z2-9]{5}(?:-[A-Z2-9]{5}){3}$/.test(accessKey)) {
+    if (!isAccessKeyFormat(accessKey)) {
       return NextResponse.json({ error: "Formato de key inválido." }, { status: 400 });
     }
 
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Muitas tentativas. Aguarde 10 minutos." }, { status: 429 });
       }
     } catch (error) {
-      console.warn("ATLAS login rate-limit unavailable", error instanceof Error ? error.message : "unknown");
+      console.warn("RageCore login rate-limit unavailable", error instanceof Error ? error.message : "unknown");
     }
 
     const linked = await bindAccessKeyToClerk(accessKey, userId);
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
     if (identityDigest) cleanupTasks.push(clearLoginAttempts(identityDigest));
     const cleanup = await Promise.allSettled(cleanupTasks);
     for (const result of cleanup) {
-      if (result.status === "rejected") console.warn("ATLAS key post-link cleanup failed", result.reason instanceof Error ? result.reason.message : "unknown");
+      if (result.status === "rejected") console.warn("RageCore key post-link cleanup failed", result.reason instanceof Error ? result.reason.message : "unknown");
     }
 
     const response = NextResponse.json({
@@ -101,11 +101,11 @@ export async function POST(request: Request) {
     try {
       response.cookies.set(ACCESS_COOKIE, await createSessionToken(linked.record), accessCookieOptions);
     } catch (error) {
-      console.warn("ATLAS legacy access cookie failed", error instanceof Error ? error.message : "unknown");
+      console.warn("RageCore legacy access cookie failed", error instanceof Error ? error.message : "unknown");
     }
     return response;
   } catch (error) {
-    console.error("ATLAS Clerk/key login error", error instanceof Error ? error.stack || error.message : "unknown");
+    console.error("RageCore Clerk/key login error", error instanceof Error ? error.stack || error.message : "unknown");
     return NextResponse.json({ error: safeAccessFailure(error) }, { status: 500 });
   }
 }

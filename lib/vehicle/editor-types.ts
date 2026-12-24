@@ -99,7 +99,7 @@ export type WindowArmorEntry = {
   gtaWindowIndex: number;
   /** Native GTA/FiveM eWindowId used by Smash/IsIntact natives (0..7). */
   nativeWindowIndex?: number;
-  /** Backward-compatible alias kept for projects saved by ATLAS <= 8.24.2. */
+  /** Backward-compatible alias kept for projects saved by RageCore <= 8.24.2. */
   smashWindowIndex?: number;
   /** Exact Fragment physics binding. Different panes must not silently share these. */
   groupIndex?: number;
@@ -187,7 +187,7 @@ export const TIRE_SLOT_LABELS: Record<VehicleTireSlot, string> = {
 };
 
 /**
- * Canonical ATLAS window index = official GTA/FiveM eWindowId.
+ * Canonical RageCore window index = official GTA/FiveM eWindowId.
  * Keep one numbering system everywhere to avoid visual pane / runtime pane mismatches.
  * 0 LF, 1 RF, 2 LR, 3 RR, 4 LM, 5 RM, 6 front windscreen, 7 rear windscreen.
  */

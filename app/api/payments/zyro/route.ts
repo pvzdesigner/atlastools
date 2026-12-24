@@ -65,7 +65,7 @@ export async function POST(request: Request) {
 
     const orderId = findString(payload, ["order_id", "orderId", "transaction_id", "transactionId", "payment_id", "paymentId", "purchase_id", "purchaseId", "reference", "ref_id", "refId", "id"]);
     const customerEmail = findString(payload, ["email", "customer_email", "customerEmail", "buyer_email", "buyerEmail"])?.trim().toLowerCase() || null;
-    const customerName = findString(payload, ["customer_name", "customerName", "buyer_name", "buyerName", "name", "full_name", "fullName"])?.trim() || customerEmail || "Cliente ATLAS";
+    const customerName = findString(payload, ["customer_name", "customerName", "buyer_name", "buyerName", "name", "full_name", "fullName"])?.trim() || customerEmail || "Cliente RageCore";
     const amountRaw = findString(payload, ["amount", "value", "total", "price"]);
     const amount = amountRaw && Number.isFinite(Number(amountRaw)) ? Number(amountRaw) : null;
     const paymentMethod = findString(payload, ["payment_method", "paymentMethod", "method"]) || null;
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
 
     const purchaseDiscordId = `purchase:${orderId}`;
     const trackingCode = `zyro:${orderId}`;
-    const clientName = customerName.slice(0, 80) || "Cliente ATLAS";
+    const clientName = customerName.slice(0, 80) || "Cliente RageCore";
     await claimSale({
       orderId,
       refId: orderId,
@@ -109,11 +109,11 @@ export async function POST(request: Request) {
       ok: true, generated: true,
       orderId, planTier, planLabel: planTierLabel(planTier),
       keyHint: issued.record.keyHint,
-      message: "Pagamento confirmado e key gerada. Use a página de confirmação do ATLAS para visualizar a key.",
+      message: "Pagamento confirmado e key gerada. Use a página de confirmação do RageCore para visualizar a key.",
       checkoutUrls: ATLAS_CHECKOUT_URLS,
     });
   } catch (error) {
-    console.error("ATLAS Zyro webhook error", error instanceof Error ? error.stack || error.message : "unknown");
+    console.error("RageCore Zyro webhook error", error instanceof Error ? error.stack || error.message : "unknown");
     return Response.json({ ok: false, error: error instanceof Error ? error.message.slice(0, 240) : "Falha ao processar webhook." }, { status: 500 });
   }
 }

@@ -2,9 +2,9 @@ export type AtlasPlanTier = "free" | "legacy" | "basic" | "pro" | "titan";
 export type AtlasDurationCode = "30d" | "90d" | "365d" | "lifetime";
 
 export const ATLAS_PLAN_TIERS = {
-  basic: { code: "basic" as const, name: "ATLAS BASIC", description: "Mais créditos para explorar e exportar em qualquer módulo do ATLAS sem mudar seu fluxo de trabalho." },
-  pro: { code: "pro" as const, name: "ATLAS PRO", description: "Reserva maior para produção frequente, Tattoo Creator ilimitado e mais fôlego para módulos avançados." },
-  titan: { code: "titan" as const, name: "ATLAS TITAN", description: "Maior reserva de créditos para produção pesada em todo o workspace, mantendo os benefícios de PRO." },
+  basic: { code: "basic" as const, name: "RageCore BASIC", description: "Mais créditos para explorar e exportar em qualquer módulo do RageCore sem mudar seu fluxo de trabalho." },
+  pro: { code: "pro" as const, name: "RageCore PRO", description: "Reserva maior para produção frequente, Tattoo Creator ilimitado e mais fôlego para módulos avançados." },
+  titan: { code: "titan" as const, name: "RageCore TITAN", description: "Maior reserva de créditos para produção pesada em todo o workspace, mantendo os benefícios de PRO." },
 };
 
 export const ATLAS_CHECKOUT_URLS = {
@@ -114,11 +114,11 @@ export function normalizePlanTier(value?: string): AtlasPlanTier {
 
 export function planTierLabel(value?: string) {
   const tier = normalizePlanTier(value);
-  if (tier === "free") return "ATLAS FREE";
+  if (tier === "free") return "RageCore FREE";
   if (tier === "basic") return ATLAS_PLAN_TIERS.basic.name;
   if (tier === "pro") return ATLAS_PLAN_TIERS.pro.name;
   if (tier === "titan") return ATLAS_PLAN_TIERS.titan.name;
-  return "ATLAS LEGACY";
+  return "RageCore LEGACY";
 }
 
 export function normalizePlanDuration(value?: string): AtlasDurationCode {
@@ -159,7 +159,7 @@ export function canUseTool(planValue: string | undefined, toolId: AtlasCreditToo
 
 export function minimumPlanLabel(toolId: AtlasCreditToolId) {
   const minimum = ATLAS_TOOL_MIN_PLAN[toolId];
-  return minimum === "free" ? "ATLAS FREE" : ATLAS_PLAN_TIERS[minimum].name;
+  return minimum === "free" ? "RageCore FREE" : ATLAS_PLAN_TIERS[minimum].name;
 }
 
 /** PRO e TITAN têm Tattoo Creator ilimitado. */
