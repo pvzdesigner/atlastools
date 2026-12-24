@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     response.cookies.set(ACCESS_COOKIE, "", { ...accessCookieOptions, maxAge: 0 });
     return response;
   } catch (error) {
-    console.error("ATLAS unlink license error", error instanceof Error ? error.message : "unknown");
+    console.error("RageCore unlink license error", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: "Não foi possível sair da licença agora." }, { status: 500 });
   }
 }

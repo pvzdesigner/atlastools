@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import './CurvedInput.css';
 
-// React Bits CurvedInput API, adapted to the ATLAS/Next form flow.
+// React Bits CurvedInput API, adapted to the RageCore/Next form flow.
 export default function CurvedInput({ placeholder = 'Search components...', buttonText = 'Get Started', theme = 'dark', bend = 28, height = 64, width = 450, onSubmit, showButton = true, showIcon = true, type = 'text' }) {
   const [value, setValue] = useState('');
   const radius = useMemo(() => Math.max(16, Math.abs(bend) * 1.2), [bend]);

@@ -7,5 +7,5 @@
   touch-action: pan-y;
 }
 .circular-gallery:active { cursor: grabbing; }
-.circular-gallery:focus-visible { outline: 2px solid #ff6846; outline-offset: 4px; }
+.circular-gallery:focus-visible { outline: 2px solid #f2f0ea; outline-offset: 4px; }
 .circular-gallery canvas { display:block; width:100%; height:100%; }

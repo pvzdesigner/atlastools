@@ -5,7 +5,7 @@ import { normalizeClothingStudioModule } from "@/lib/clothing-studio";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "ATLAS Clothing Studio | Catálogo, texturas, Peds e packs",
+  title: "RageCore Clothing Studio | Catálogo, texturas, Peds e packs",
   description: "Catálogo de roupas, Texture Workspace, preview de Ped e Clothing Pack Builder em um único fluxo.",
   alternates: { canonical: "/clothing-studio" },
 };

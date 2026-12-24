@@ -1,5 +1,6 @@
 import { SignIn } from "@clerk/nextjs";
 import { BrandMark } from "@/components/brand-mark";
+import { ragecoreClerkAppearance } from "@/lib/clerk-appearance";
 import { isClerkConfigured } from "@/lib/clerk";
 
 export const dynamic = "force-dynamic";
@@ -12,10 +13,10 @@ export default function AtlasSignInPage() {
       <section className="atlas-clerk-auth-shell">
         <div className="atlas-clerk-auth-brand">
           <BrandMark />
-          <span>CONTA ATLAS</span>
+          <span>CONTA RAGECORE</span>
           <h1>Entre com sua conta Google</h1>
-          <p>O Google identifica sua conta. A key ATLAS continua controlando plano, validade, módulos e créditos.</p>
-          <a href="/">← Voltar para o ATLAS</a>
+          <p>O Google identifica sua conta. A key RageCore continua controlando plano, validade, módulos e créditos.</p>
+          <a href="/">← Voltar para o RageCore</a>
         </div>
         <div className="atlas-clerk-auth-card">
           {clerkConfigured ? (
@@ -26,23 +27,7 @@ export default function AtlasSignInPage() {
               withSignUp
               fallbackRedirectUrl="/"
               signUpFallbackRedirectUrl="/"
-              appearance={{
-                variables: {
-                  colorPrimary: "#ff7559",
-                  colorBackground: "#0b0f12",
-                  colorForeground: "#f5f7f8",
-                  colorMutedForeground: "#98a2ad",
-                  colorInput: "#11171c",
-                  colorInputForeground: "#f5f7f8",
-                  borderRadius: "12px",
-                },
-                elements: {
-                  rootBox: "atlas-clerk-root",
-                  cardBox: "atlas-clerk-box",
-                  card: "atlas-clerk-card",
-                  footer: "atlas-clerk-footer",
-                },
-              }}
+              appearance={ragecoreClerkAppearance}
             />
           ) : (
             <div className="atlas-clerk-config-warning">

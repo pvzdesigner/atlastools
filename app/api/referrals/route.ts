@@ -13,11 +13,11 @@ export async function GET() {
     const { userId } = await auth();
     if (!userId) return Response.json({ error: "Entre com sua conta Google." }, { status: 401 });
     const access = await getVerifiedAccess();
-    if (!access) return Response.json({ error: "Conta ATLAS ainda não ativada." }, { status: 403 });
+    if (!access) return Response.json({ error: "Conta RageCore ainda não ativada." }, { status: 403 });
     const summary = await getReferralSummary(userId);
     return Response.json({ ok: true, ...summary, referralPath: `/?ref=${summary.code}` });
   } catch (error) {
-    console.error("ATLAS referral summary error", error instanceof Error ? error.message : "unknown");
+    console.error("RageCore referral summary error", error instanceof Error ? error.message : "unknown");
     return Response.json({ error: "Não foi possível carregar seu link de convite." }, { status: 500 });
   }
 }
