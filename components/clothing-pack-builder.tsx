@@ -409,7 +409,7 @@ export function ClothingPackBuilder({ onBack }: { onBack: () => void }) {
       }
 
       const safe = safeResourceName(resourceName);
-      zip.file("fxmanifest.lua", makeFxmanifest(manifestEntries, `${safe} - ATLAS Clothing Pack`));
+      zip.file("fxmanifest.lua", makeFxmanifest(manifestEntries, `${safe} - RageCore Clothing Pack`));
       zip.file("atlas_clothing_manifest.json", JSON.stringify({
         version: 2,
         resource: safe,
@@ -428,8 +428,8 @@ export function ClothingPackBuilder({ onBack }: { onBack: () => void }) {
           complete: groupStatus(group) === "complete",
         })),
       }, null, 2));
-      zip.file("README_ATLAS.txt", [
-        "ATLAS Clothing Pack Builder v2",
+      zip.file("README_RAGECORE.txt", [
+        "RageCore Clothing Pack Builder v2",
         `Resource: ${safe}`,
         `Peças detectadas: ${groups.length}`,
         `Completas: ${completeCount}`,
@@ -443,7 +443,7 @@ export function ClothingPackBuilder({ onBack }: { onBack: () => void }) {
         "- atlas_clothing_manifest.json contém o índice organizado por gênero/categoria/peça.",
         "",
         "IMPORTANTE",
-        "O ATLAS não renomeia binários de roupa porque nomes de streaming/collection podem ser usados pelo jogo e por sistemas de appearance.",
+        "O RageCore não renomeia binários de roupa porque nomes de streaming/collection podem ser usados pelo jogo e por sistemas de appearance.",
         "Pares são detectados pelo padrão real GTA, incluindo jbib_000_u.ydd + jbib_diff_000_a_uni.ytd.",
       ].join("\r\n"));
 
@@ -504,7 +504,7 @@ export function ClothingPackBuilder({ onBack }: { onBack: () => void }) {
 
     {!entries.length ? <div className="clothing-pack-v2-empty">
       <button className="tool-drop-large" disabled={importing} onClick={() => inputRef.current?.click()}>
-        {importing ? <LoaderCircle className="spin" size={30}/> : <PackageOpen size={30}/>}<strong>{importing ? "Abrindo e organizando o ZIP…" : "Selecione ZIP(s) com várias roupas"}</strong><span>ZIP / YDD / YTD / YMT / META · o ATLAS identifica as peças e monta os pares automaticamente</span>
+        {importing ? <LoaderCircle className="spin" size={30}/> : <PackageOpen size={30}/>}<strong>{importing ? "Abrindo e organizando o ZIP…" : "Selecione ZIP(s) com várias roupas"}</strong><span>ZIP / YDD / YTD / YMT / META · o RageCore identifica as peças e monta os pares automaticamente</span>
       </button>
       {importError && <div className="tool-error">{importError}</div>}
       <div className="clothing-pack-v2-features"><span><CheckCircle2 size={14}/> jbib_000_u ↔ jbib_diff_000_*</span><span><Eye size={14}/> Preview 3D somente da roupa + YTD real</span><span><FileArchive size={14}/> ZIP FiveM organizado</span></div>

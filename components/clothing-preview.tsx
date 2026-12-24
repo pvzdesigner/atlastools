@@ -114,7 +114,7 @@ function buildGarment(meshes: ParsedMesh[], textures: ParsedTexture[], selectedT
     garment.add(object);
   });
 
-  // RAGE drawables use Z-up. The supplied ATLAS body OBJs are Y-up.
+  // RAGE drawables use Z-up. The supplied RageCore body OBJs are Y-up.
   garment.rotation.x = -Math.PI / 2;
   garment.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(garment);

@@ -38,7 +38,7 @@ function patchValue(xmlText: string, tag: string, value: number) {
 }
 
 function patchWeaponMeta(source: string, weaponId: string, stats: { damage: number; accuracy: number; recoil: number; cadence: number; reload: number }) {
-  if (!source.trim()) return `<!-- ATLAS generated balance override for ${weaponId} -->\n<CWeaponInfoBlob><Infos><Item><Name>${weaponId}</Name><Damage value="${stats.damage.toFixed(4)}"/><AccuracySpread value="${stats.accuracy.toFixed(4)}"/><RecoilAccuracyMax value="${stats.recoil.toFixed(4)}"/><TimeBetweenShots value="${stats.cadence.toFixed(4)}"/><ReloadTimeMP value="${stats.reload.toFixed(4)}"/></Item></Infos></CWeaponInfoBlob>`;
+  if (!source.trim()) return `<!-- RageCore generated balance override for ${weaponId} -->\n<CWeaponInfoBlob><Infos><Item><Name>${weaponId}</Name><Damage value="${stats.damage.toFixed(4)}"/><AccuracySpread value="${stats.accuracy.toFixed(4)}"/><RecoilAccuracyMax value="${stats.recoil.toFixed(4)}"/><TimeBetweenShots value="${stats.cadence.toFixed(4)}"/><ReloadTimeMP value="${stats.reload.toFixed(4)}"/></Item></Infos></CWeaponInfoBlob>`;
   const index = source.toLowerCase().indexOf(`<name>${weaponId.toLowerCase()}</name>`);
   if (index < 0) return source;
   const start = source.lastIndexOf("<Item", index); const end = source.indexOf("</Item>", index);
@@ -180,8 +180,8 @@ export function WeaponStudio({ onBack, title = "WEAPON SKINS" }: { onBack: () =>
     finally{setLoading(false);}
   };
 
-  const applyArtwork=(file?:File)=>{if(!file)return;if(!selectedTexture){setNotice("Indexe/carregue os assets dessa arma primeiro para o ATLAS saber qual UV usar.");return;}workbenchRef.current?.importImage(file);setNotice(`${file.name} adicionada como camada sobre ${selectedTexture.name}. Arraste, redimensione e rotacione no editor.`);};
-  const replaceTexture=(file?:File)=>{if(!file)return;if(!selectedTexture){setNotice("Carregue a arma primeiro para o ATLAS identificar a diffuse correta.");return;}workbenchRef.current?.replaceBaseImage(file,true);setNotice(`${file.name} aplicada sobre ${selectedTexture.name}. Pixels transparentes preservam a diffuse original e o preview 3D usa exatamente o mesmo composite.`);};
+  const applyArtwork=(file?:File)=>{if(!file)return;if(!selectedTexture){setNotice("Indexe/carregue os assets dessa arma primeiro para o RageCore saber qual UV usar.");return;}workbenchRef.current?.importImage(file);setNotice(`${file.name} adicionada como camada sobre ${selectedTexture.name}. Arraste, redimensione e rotacione no editor.`);};
+  const replaceTexture=(file?:File)=>{if(!file)return;if(!selectedTexture){setNotice("Carregue a arma primeiro para o RageCore identificar a diffuse correta.");return;}workbenchRef.current?.replaceBaseImage(file,true);setNotice(`${file.name} aplicada sobre ${selectedTexture.name}. Pixels transparentes preservam a diffuse original e o preview 3D usa exatamente o mesmo composite.`);};
 
   const saveCurrentSheet = () => {
     if (!selectedTexture || !workbenchRef.current?.isDirty()) return;
@@ -221,9 +221,9 @@ export function WeaponStudio({ onBack, title = "WEAPON SKINS" }: { onBack: () =>
       if (!rebuiltDictionaries) throw new Error("Nenhuma texture sheet editada corresponde aos YTDs carregados.");
       const primaryYtd = ytdEntries[0];
       const ytdBase=safeGameName(baseName(primaryYtd.path).replace(/\.ytd$/i,""));
-      zip.file("fxmanifest.lua",`fx_version 'cerulean'\ngame 'gta5'\nlua54 'yes'\nauthor 'ATLAS Tools'\ndescription '${weaponLabel} texture replacement'\n`);
+      zip.file("fxmanifest.lua",`fx_version 'cerulean'\ngame 'gta5'\nlua54 'yes'\nauthor 'RageCore Tools'\ndescription '${weaponLabel} texture replacement'\n`);
       zip.file("atlas_weapon_project.json",JSON.stringify({weapon:weaponId,txd:ytdBase,sheets:rebuiltSheets,mode:"rebuilt-ytd"},null,2));
-      zip.file("README.txt",`ATLAS Weapon Skins\r\n\r\nWeapon: ${weaponLabel} (${weaponId})\r\nTexture dictionaries rebuilt: ${rebuiltDictionaries}\r\nSheets: ${rebuiltSheets.join(", ")}\r\n\r\nSomente os YTDs editados são enviados. Modelo, stats, attachments e metadata permanecem intactos. Cada sheet continua ligada apenas às malhas que a usam.\r\n`);
+      zip.file("README.txt",`RageCore Weapon Skins\r\n\r\nWeapon: ${weaponLabel} (${weaponId})\r\nTexture dictionaries rebuilt: ${rebuiltDictionaries}\r\nSheets: ${rebuiltSheets.join(", ")}\r\n\r\nSomente os YTDs editados são enviados. Modelo, stats, attachments e metadata permanecem intactos. Cada sheet continua ligada apenas às malhas que a usam.\r\n`);
       await downloadBlobWithCredits(await zip.generateAsync({type:"blob",compression:"DEFLATE",compressionOptions:{level:7}}),`${resource}.zip`);
       setNotice(`${weaponLabel}: ${rebuiltSheets.length} sheet(s) exportada(s) em ${rebuiltDictionaries} YTD(s).`);
     } catch (error) { setNotice(error instanceof Error ? `Falha no export: ${error.message}` : "Falha no export da arma."); }

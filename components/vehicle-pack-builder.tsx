@@ -178,7 +178,7 @@ function makeVehiclePackFxmanifest(metaOutputs: Array<{ output: string; original
     "game 'gta5'",
     "lua54 'yes'",
     "",
-    "author 'ATLAS FiveM Tools'",
+    "author 'RageCore FiveM Tools'",
     `description '${description.replace(/'/g, "").slice(0, 100)}'`,
   ];
   if (declared.length) {
@@ -432,7 +432,7 @@ export function VehiclePackBuilder({ onBack }: { onBack: () => void }) {
       }
 
       const safe = safeResourceName(resourceName);
-      zip.file("fxmanifest.lua", makeVehiclePackFxmanifest(metaOutputs, `${safe} - ATLAS Vehicle Pack`));
+      zip.file("fxmanifest.lua", makeVehiclePackFxmanifest(metaOutputs, `${safe} - RageCore Vehicle Pack`));
       zip.file("atlas_vehicle_manifest.json", JSON.stringify({
         version: 1,
         resource: safe,
@@ -448,8 +448,8 @@ export function VehiclePackBuilder({ onBack }: { onBack: () => void }) {
         })),
         metadata: metaOutputs,
       }, null, 2));
-      zip.file("README_ATLAS.txt", [
-        "ATLAS Vehicle Pack Builder",
+      zip.file("README_RAGECORE.txt", [
+        "RageCore Vehicle Pack Builder",
         `Resource: ${safe}`,
         `Veículos detectados: ${groups.length}`,
         `YFT: ${yftCount}`,
@@ -515,7 +515,7 @@ export function VehiclePackBuilder({ onBack }: { onBack: () => void }) {
       <button className="tool-primary" disabled={!entries.length || building || streamCollisions.length > 0} onClick={() => void build()}>{building ? <LoaderCircle className="spin" size={15}/> : <Download size={15}/>} {building ? `Organizando ${buildProgress}%` : "Gerar pack organizado"}</button>
       {building && <div className="clothing-pack-v2-progress"><span style={{ width: `${buildProgress}%` }}/></div>}
       {buildError && <div className="tool-error">{buildError}</div>}
-      <small className="tool-fineprint">O ATLAS mantém apenas um viewport 3D ativo e carrega _hi sob demanda para evitar travamentos em packs grandes.</small>
+      <small className="tool-fineprint">O RageCore mantém apenas um viewport 3D ativo e carrega _hi sob demanda para evitar travamentos em packs grandes.</small>
     </section>
   </div>;
 
@@ -529,7 +529,7 @@ export function VehiclePackBuilder({ onBack }: { onBack: () => void }) {
 
     {!entries.length ? <div className="clothing-pack-v2-empty">
       <button className="tool-drop-large" disabled={importing} onClick={() => inputRef.current?.click()}>
-        {importing ? <LoaderCircle className="spin" size={30}/> : <PackageOpen size={30}/>}<strong>{importing ? "Abrindo e indexando veículos…" : "Selecione ZIP(s) com vários veículos"}</strong><span>ZIP / YFT / YTD / META · o ATLAS agrupa modelos e só carrega o 3D selecionado</span>
+        {importing ? <LoaderCircle className="spin" size={30}/> : <PackageOpen size={30}/>}<strong>{importing ? "Abrindo e indexando veículos…" : "Selecione ZIP(s) com vários veículos"}</strong><span>ZIP / YFT / YTD / META · o RageCore agrupa modelos e só carrega o 3D selecionado</span>
       </button>
       {importError && <div className="tool-error">{importError}</div>}
       <div className="clothing-pack-v2-features"><span><CheckCircle2 size={14}/> model.yft ↔ model_hi.yft</span><span><Eye size={14}/> Preview 3D + YTD sob demanda</span><span><FileArchive size={14}/> Pack FiveM organizado</span></div>

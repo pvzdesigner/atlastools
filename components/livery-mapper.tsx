@@ -83,7 +83,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
   const [artCanvas, setArtCanvas] = useState<HTMLCanvasElement | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [notice, setNotice] = useState("Envie o ZIP do veículo. O ATLAS prepara a UV automaticamente.");
+  const [notice, setNotice] = useState("Envie o ZIP do veículo. O RageCore prepara a UV automaticamente.");
   const [elapsed, setElapsed] = useState(0);
 
   const yfts = useMemo(() => assets.filter((a) => a.kind === "yft"), [assets]);
@@ -155,7 +155,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
       const best = vehicleAssets.find((a) => pStem && stem(a.fileName) === pStem && /_hi\.yft$/i.test(a.fileName)) || vehicleAssets.find((a) => !pStem || stem(a.fileName) === pStem) || vehicleAssets[0];
       const meshes = best.drawables.flatMap((d) => d.meshes).filter((m) => m.lod === 0 && !physicsMesh(m) && !m.previewOnly);
       const auto = meshes.filter(isPaintableVehicleMesh).filter((m) => preferredBodyTexture(m, parsed.assets.filter((a) => a.kind === "ytd").flatMap((a) => a.textures)));
-      if (!auto.length) throw new Error("O ATLAS não conseguiu provar quais meshes usam a textura de carroceria. Use um veículo desbloqueado com YFT + YTD.");
+      if (!auto.length) throw new Error("O RageCore não conseguiu provar quais meshes usam a textura de carroceria. Use um veículo desbloqueado com YFT + YTD.");
       setEntries(resourceEntries);
       setAssets(parsed.assets);
       setSelectedIds(new Set(auto.map((m) => m.id)));
@@ -258,7 +258,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
       } else {
         const zip = new JSZip();
         for (const out of outputs) zip.file(out.path, out.bytes);
-        zip.file("ATLAS_LIVERY.txt", `UV Photoshop: ${sheetSize}x${sheetSize}\nPainéis: ${selectedMeshes.length}\nTriângulos reprojetados: ${bakedTriangles}\n\nA arte foi bakeada de volta nas UVs originais. Os YFTs não precisam ser substituídos neste modo.`);
+        zip.file("RAGECORE_LIVERY.txt", `UV Photoshop: ${sheetSize}x${sheetSize}\nPainéis: ${selectedMeshes.length}\nTriângulos reprojetados: ${bakedTriangles}\n\nA arte foi bakeada de volta nas UVs originais. Os YFTs não precisam ser substituídos neste modo.`);
         const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
         await downloadBlobWithCredits(blob, `${primaryStem || "vehicle"}-ytd-livery.zip`, "textureeditor");
       }
@@ -294,7 +294,7 @@ export function LiveryMapper({ onBack }: { onBack: () => void }) {
 
         <aside className="atlas-livery-live-side">
           <section className="atlas-livery-preview"><header><b>CARRO</b><span>PAINÉIS DETECTADOS</span></header><div><ModelPreview meshes={vehicleMeshes} textures={textures} selectedIds={selectedForPreview} liveTextureCanvases={previewLiveTextureCanvases} liveTextureRevision={previewLiveTextureCanvases ? 1 : undefined} framing="vehicle" textureDomain="vehicle" showGrid showroom viewportQuality="high" maxFps={30}/></div></section>
-          <section><header><b>FLUXO</b><span>SEM UV BUGADA</span></header><p>1. O ATLAS cria uma folha em 6 vistas usando normal de cada triângulo, sem depender da UV bagunçada original.<br/>2. Você baixa o PNG e faz a arte no Photoshop.<br/>3. Envia o PNG pronto.<br/>4. O ATLAS bakeia triângulo por triângulo na textura original e entrega o YTD.</p></section>
+          <section><header><b>FLUXO</b><span>SEM UV BUGADA</span></header><p>1. O RageCore cria uma folha em 6 vistas usando normal de cada triângulo, sem depender da UV bagunçada original.<br/>2. Você baixa o PNG e faz a arte no Photoshop.<br/>3. Envia o PNG pronto.<br/>4. O RageCore bakeia triângulo por triângulo na textura original e entrega o YTD.</p></section>
           <section><header><b>TEMPLATE</b><span>AJUSTES</span></header><label>Resolução para editar<select value={sheetSize} onChange={(event) => setSheetSize(Number(event.target.value))}><option value={1024}>1024</option><option value={2048}>2048 · recomendado</option><option value={4096}>4096</option></select></label><label>Resolução final do YTD<select value={exportSize} onChange={(event) => setExportSize(Number(event.target.value))}><option value={1024}>1024</option><option value={2048}>2048 · recomendado</option><option value={4096}>4096</option></select></label><label className="atlas-livery-check"><input type="checkbox" checked={includeUnderside} onChange={(event) => setIncludeUnderside(event.target.checked)}/> Incluir parte de baixo</label></section>
           <section><header><b>PAINÉIS</b><span>{selectedIds.size}</span></header><label className="atlas-livery-search"><Search size={13}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Ajustar detecção…"/></label><div className="atlas-livery-panel-list atlas-livery-panel-list-compact">{visiblePanels.map((mesh) => <button key={mesh.id} className={selectedIds.has(mesh.id) ? "selected" : ""} onClick={() => togglePanel(mesh.id)}><span className="check">{selectedIds.has(mesh.id) && <Check size={11}/>}</span><span><b>{liveryPanelLabel(mesh)}</b><small>{mesh.name}</small></span></button>)}</div></section>
           <section className="atlas-livery-export"><header><b>GERAR YTD</b><span>{artCanvas ? "ARTE PRONTA" : "AGUARDANDO PNG"}</span></header><p>O YFT original fica intacto neste modo. O resultado é um YTD já alinhado ao UV real do carro.</p><button className="tool-primary" disabled={!artCanvas || exporting || !sheetPlan} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={14}/> : <FileImage size={14}/>} {exporting ? "Gerando YTD…" : "Baixar YTD pronto"}</button></section>

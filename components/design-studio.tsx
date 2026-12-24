@@ -86,7 +86,7 @@ function drawLayer(context: CanvasRenderingContext2D, layer: Layer, size: number
     context.font = `700 ${fontSize}px Arial, sans-serif`;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    const text = layer.text || "ATLAS";
+    const text = layer.text || "RageCore";
     context.strokeText(text, 0, 0);
     context.fillText(text, 0, 0);
   } else if (layer.image) {
@@ -110,7 +110,7 @@ function estimateLayerBounds(layer: Layer, size: number) {
     const ratio = Math.min(max / width, max / height);
     return { width: (width * ratio * sx) / size, height: (height * ratio * sy) / size };
   }
-  const textLength = Math.max(2, (layer.text || "ATLAS").length);
+  const textLength = Math.max(2, (layer.text || "RageCore").length);
   return {
     width: clamp(textLength * 0.034 * sx, 0.06, 0.95),
     height: clamp(0.08 * sy, 0.04, 0.7),
@@ -293,7 +293,7 @@ export function DesignStudio({
       return;
     }
     const id = crypto.randomUUID();
-    setLayers((value) => [...value, { id, kind: "text", x: 0.5, y: 0.5, scale: 1, scaleX: 1, scaleY: 1, lockAspect: true, rotation: 0, opacity: 1, text: "ATLAS" }]);
+    setLayers((value) => [...value, { id, kind: "text", x: 0.5, y: 0.5, scale: 1, scaleX: 1, scaleY: 1, lockAspect: true, rotation: 0, opacity: 1, text: "RageCore" }]);
     setSelected(id);
   };
 
@@ -456,7 +456,7 @@ export function DesignStudio({
             onPointerMove={onPointerMove}
             onPointerUp={stopDragging}
             onPointerCancel={stopDragging}
-            aria-label="Canvas do Designer ATLAS"
+            aria-label="Canvas do Designer RageCore"
           />
         </div>
 

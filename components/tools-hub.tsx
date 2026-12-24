@@ -13,32 +13,32 @@ import { BorderGlow, GlassSurface, GooeyNav, ShapeBlur, SpotlightCard, TargetCur
 const discordUrl = "https://discord.gg/BefrBmvtv6";
 
 export type AtlasToolId = keyof typeof ATLAS_TOOL_CREDIT_COSTS;
-type Section = "vehicles" | "character" | "assets" | "utilities";
+type Section = "core" | "shield" | "assets";
 type IconName = "box" | "image" | "grid" | "palette" | "rotate" | "zap" | "download" | "layers" | "doctor" | "package" | "shirt" | "car" | "sparkles" | "archive";
 type Tool = { id: AtlasToolId; title: string; description: string; status: "LIVE" | "BETA" | "NEW"; icon: IconName; section: Section; tags: string[]; feature?: boolean };
 
 const tools: Tool[] = [
-  { id: "vehicle", title: "Vehicle Editor", description: "Inspecione o veículo ao vivo, remova peças, configure blindagem, ajuste LODs e exporte o resource sem misturar edição de textura.", status: "LIVE", icon: "car", section: "vehicles", tags: ["PARTS", "ARMOR", "YFT"] },
-  { id: "handlinglab", title: "ATLAS Handling Lab", description: "Edite handling.meta em modo Basic ou Advanced, compare veículos, aplique presets, valide e exporte preservando entradas não alteradas.", status: "LIVE", icon: "car", section: "vehicles", tags: ["HANDLING.META", "PHYSICS", "DIFF"] },
-  { id: "vehiclepack", title: "Vehicle Pack Builder", description: "Importe vários veículos, agrupe YFT/YTD/META e revise o carro selecionado antes de gerar um pack FiveM organizado.", status: "LIVE", icon: "car", section: "vehicles", tags: ["ZIP", "YFT", "YTD"] },
-  { id: "sirens", title: "Siren Studio", description: "Monte padrões de luz em 32 etapas, importe carcols.meta, visualize o veículo e gere o sequencer pronto para FiveM.", status: "NEW", icon: "zap", section: "vehicles", tags: ["CARCOLS", "SIREN", "32 STEP"] },
-  { id: "clothingstudio", title: "ATLAS Clothing Studio", description: "Catálogo e criação de packs de roupas em um workspace mais limpo, sem editor de Ped ou pintura de textura.", status: "LIVE", icon: "shirt", section: "character", tags: ["CATALOG", "YDD", "PACK"] },
-  { id: "tattoo", title: "Tattoo Creator", description: "Crie tattoos nos corpos masculino/feminino e gere o pack FiveM. PRO+ exporta sem gastar créditos.", status: "BETA", icon: "layers", section: "character", tags: ["PED", "YTD"] },
+  { id: "vehicle", title: "Vehicle Editor", description: "Inspecione o veículo ao vivo, remova peças, configure blindagem, ajuste LODs e exporte o resource sem misturar edição de textura.", status: "LIVE", icon: "car", section: "shield", tags: ["PARTS", "ARMOR", "YFT"] },
+  { id: "handlinglab", title: "RageCore Handling Lab", description: "Edite handling.meta em modo Basic ou Advanced, compare veículos, aplique presets, valide e exporte preservando entradas não alteradas.", status: "LIVE", icon: "car", section: "shield", tags: ["HANDLING.META", "PHYSICS", "DIFF"] },
+  { id: "vehiclepack", title: "Vehicle Pack Builder", description: "Importe vários veículos, agrupe YFT/YTD/META e revise o carro selecionado antes de gerar um pack FiveM organizado.", status: "LIVE", icon: "car", section: "assets", tags: ["ZIP", "YFT", "YTD"] },
+  { id: "sirens", title: "Siren Studio", description: "Monte padrões de luz em 32 etapas, importe carcols.meta, visualize o veículo e gere o sequencer pronto para FiveM.", status: "NEW", icon: "zap", section: "assets", tags: ["CARCOLS", "SIREN", "32 STEP"] },
+  { id: "clothingstudio", title: "RageCore Clothing Studio", description: "Catálogo e criação de packs de roupas em um workspace mais limpo, sem editor de Ped ou pintura de textura.", status: "LIVE", icon: "shirt", section: "assets", tags: ["CATALOG", "YDD", "PACK"] },
+  { id: "tattoo", title: "Tattoo Creator", description: "Crie tattoos nos corpos masculino/feminino e gere o pack FiveM. PRO+ exporta sem gastar créditos.", status: "BETA", icon: "layers", section: "assets", tags: ["PED", "YTD"] },
   { id: "weapons", title: "Weapon Studio", description: "Arsenal local, preview 3D, UV, camadas de textura e exportação Replace Vanilla em um único fluxo.", status: "LIVE", icon: "zap", section: "assets", tags: ["WEAPONS", "PNG", "UV"] },
-  { id: "textureeditor", title: "Texture Studio", description: "Edite a livery pela camada real do YTD: o ATLAS detecta o slot e o canal UV nativo, mostra o wireframe correto, posiciona sua arte com preview 3D ao vivo e exporta sem inventar UV.", status: "LIVE", icon: "image", section: "vehicles", tags: ["YFT", "YTD", "UV REAL"] },
+  { id: "textureeditor", title: "Texture Studio", description: "Edite a livery pela camada real do YTD: o RageCore detecta o slot e o canal UV nativo, mostra o wireframe correto, posiciona sua arte com preview 3D ao vivo e exporta sem inventar UV.", status: "LIVE", icon: "image", section: "assets", tags: ["YFT", "YTD", "UV REAL"] },
   { id: "extractor", title: "Asset Extractor", description: "Inspecione YDD/YDR/YFT/YTD e extraia OBJ, UV, PNG ou DDS sem alterar o asset original.", status: "LIVE", icon: "box", section: "assets", tags: ["YDD", "YDR", "OBJ"] },
-  { id: "xray", title: "ATLAS X-Ray", description: "Analise dependências, arquivos órfãos, duplicados e risco de remoção dentro do resource.", status: "LIVE", icon: "doctor", section: "utilities", tags: ["DEPENDENCIES", "SCAN", "SAFE DELETE"] },
-  { id: "addon", title: "GTA5-Mods → FiveM", description: "Cole o link, extraia formatos compatíveis e gere o addon FiveM organizado automaticamente.", status: "LIVE", icon: "download", section: "utilities", tags: ["ADD-ON", "RESOURCE"] },
-  { id: "rpfconverter", title: "DLC.RPF Converter", description: "Abra dlc.rpf, navegue por RPFs internos e extraia assets compatíveis para FiveM.", status: "LIVE", icon: "archive", section: "utilities", tags: ["RPF7", "DLC", "FIVEM"] },
-  { id: "textures", title: "YTD Texture Explorer", description: "Abra um YTD, visualize todas as texturas e extraia PNG/DDS em lote.", status: "LIVE", icon: "image", section: "utilities", tags: ["YTD", "DDS"] },
-  { id: "files", title: "Biblioteca de Arquivos", description: "Reutilize uploads salvos localmente no navegador, pesquise assets e mantenha seus arquivos de trabalho organizados.", status: "NEW", icon: "archive", section: "utilities", tags: ["STORAGE", "LOCAL", "FILES"] },
-  { id: "doctor", title: "Resource Doctor", description: "Encontre manifest ausente, META não declarado, pares quebrados e arquivos pesados.", status: "LIVE", icon: "doctor", section: "utilities", tags: ["REPAIR", "SCAN"] },
-  { id: "builder", title: "Resource Builder", description: "Transforme arquivos soltos, ZIPs ou pastas em uma estrutura limpa com fxmanifest.", status: "LIVE", icon: "package", section: "utilities", tags: ["BUILD", "FXMANIFEST"] },
-  { id: "optimiser", title: "ATLAS Optimiser", description: "Um único optimizador para veículos, mapas/MLOs e resources, com ações conservadoras e relatório.", status: "LIVE", icon: "zap", section: "utilities", tags: ["CAR", "MAP", "MEMORY"] },
+  { id: "xray", title: "RageCore X-Ray", description: "Analise dependências, arquivos órfãos, duplicados e risco de remoção dentro do resource.", status: "LIVE", icon: "doctor", section: "shield", tags: ["DEPENDENCIES", "SCAN", "SAFE DELETE"] },
+  { id: "addon", title: "GTA5-Mods → FiveM", description: "Cole o link, extraia formatos compatíveis e gere o addon FiveM organizado automaticamente.", status: "LIVE", icon: "download", section: "core", tags: ["ADD-ON", "RESOURCE"] },
+  { id: "rpfconverter", title: "DLC.RPF Converter", description: "Abra dlc.rpf, navegue por RPFs internos e extraia assets compatíveis para FiveM.", status: "LIVE", icon: "archive", section: "core", tags: ["RPF7", "DLC", "FIVEM"] },
+  { id: "textures", title: "YTD Texture Explorer", description: "Abra um YTD, visualize todas as texturas e extraia PNG/DDS em lote.", status: "LIVE", icon: "image", section: "assets", tags: ["YTD", "DDS"] },
+  { id: "files", title: "Biblioteca de Arquivos", description: "Reutilize uploads salvos localmente no navegador, pesquise assets e mantenha seus arquivos de trabalho organizados.", status: "NEW", icon: "archive", section: "core", tags: ["STORAGE", "LOCAL", "FILES"] },
+  { id: "doctor", title: "Resource Doctor", description: "Encontre manifest ausente, META não declarado, pares quebrados e arquivos pesados.", status: "LIVE", icon: "doctor", section: "shield", tags: ["REPAIR", "SCAN"] },
+  { id: "builder", title: "Resource Builder", description: "Transforme arquivos soltos, ZIPs ou pastas em uma estrutura limpa com fxmanifest.", status: "LIVE", icon: "package", section: "core", tags: ["BUILD", "FXMANIFEST"] },
+  { id: "optimiser", title: "RageCore Optimiser", description: "Um único optimizador para veículos, mapas/MLOs e resources, com ações conservadoras e relatório.", status: "LIVE", icon: "zap", section: "core", tags: ["CAR", "MAP", "MEMORY"] },
  ];
 
 const toolDescriptionsEn: Partial<Record<AtlasToolId, string>> = {
-  files: "Reuse files saved locally in this browser across ATLAS workflows.",
+  files: "Reuse files saved locally in this browser across RageCore workflows.",
   sirens: "Build 32-step emergency light patterns, import carcols.meta and export a valid siren setting.",
   extractor: "Extract clothing UVs from YDD plus OBJ, PNG and DDS. For vehicles, use Organized UV in Vehicle Editor.",
   clothingstudio: "Clothing catalog and pack creation in a cleaner workspace, without ped or texture-paint editors.",
@@ -62,7 +62,7 @@ const toolDescriptionsEn: Partial<Record<AtlasToolId, string>> = {
 };
 
 const toolDescriptionsEs: Partial<Record<AtlasToolId, string>> = {
-  files: "Reutiliza archivos guardados localmente en este navegador dentro de ATLAS.",
+  files: "Reutiliza archivos guardados localmente en este navegador dentro de RageCore.",
   sirens: "Crea patrones de luces de emergencia de 32 pasos, importa carcols.meta y exporta el ajuste de sirena.",
   extractor: "Extrae UV de ropa YDD además de OBJ, PNG y DDS. Para vehículos, usa UV Organizado en Vehicle Editor.",
   clothingstudio: "Catálogo y creación de packs de ropa en un workspace más limpio, sin editor de Ped ni pintura de texturas.",
@@ -115,10 +115,10 @@ function ToolCard({ tool, planTier, onOpen, opening }: { tool: Tool; planTier: s
   const unlocked = canUseTool(planTier, tool.id);
   const unlimited = isUnlimitedTool(planTier, tool.id);
   const cost = creditCostForTool(tool.id, planTier);
-  return <SpotlightCard className="v892-tool-spotlight" spotlightColor="rgba(255, 104, 70, 0.16)">
+  return <SpotlightCard className="v892-tool-spotlight" spotlightColor="rgba(242,240,234,0.099)">
     <button className={`v7-tool-card ${tool.feature ? "v74-ai-feature-card" : ""} ${unlocked ? "" : "locked"}`} onClick={() => onOpen(tool.id)} disabled={opening}>
       {tool.feature && <div className="v74-ai-card-orbit" aria-hidden><i/><i/><i/></div>}
-      <div className="v7-tool-card-top"><span className="v7-tool-icon"><ToolIcon name={tool.icon}/></span><div className="v7-card-badges">{!unlocked ? <b className="v7-plan-lock"><LockKeyhole size={11}/>{minimumPlanLabel(tool.id).replace("ATLAS ", "")}+</b> : <b className="v7-credit-cost"><Coins size={11}/>{unlimited ? t("included") : cost === 0 ? t("free") : `${cost} cr/export`}</b>}<b className={`v7-status ${tool.status.toLowerCase()}`}>{tool.status}</b></div></div>
+      <div className="v7-tool-card-top"><span className="v7-tool-icon"><ToolIcon name={tool.icon}/></span><div className="v7-card-badges">{!unlocked ? <b className="v7-plan-lock"><LockKeyhole size={11}/>{minimumPlanLabel(tool.id).replace("RageCore ", "")}+</b> : <b className="v7-credit-cost"><Coins size={11}/>{unlimited ? t("included") : cost === 0 ? t("free") : `${cost} cr/export`}</b>}<b className={`v7-status ${tool.status.toLowerCase()}`}>{tool.status}</b></div></div>
       <div className="v7-tool-copy"><h3>{tool.title}</h3><p>{tool.description}</p></div>
       <div className="v7-tool-bottom"><div>{tool.tags.slice(0,3).map(tag => <span key={tag}>{tag}</span>)}</div><i>{opening ? <LoaderCircle className="spin" size={15}/> : unlocked ? "↗" : <LockKeyhole size={14}/>}</i></div>
     </button>
@@ -174,7 +174,7 @@ function ReferralCard() {
     try { await navigator.clipboard.writeText(link); setCopied(true); window.setTimeout(() => setCopied(false), 1800); }
     catch { setError("Não foi possível copiar automaticamente. Selecione o link manualmente."); }
   };
-  return <SpotlightCard className="v8102-referral-card" spotlightColor="rgba(255, 104, 70, 0.18)">
+  return <SpotlightCard className="v8102-referral-card" spotlightColor="rgba(242,240,234,0.112)">
     <div className="v8102-referral-inner">
       <div className="v8102-referral-copy"><span><Gift size={14}/> CONVIDE E GANHE</span><h3>+10 créditos por novo usuário</h3><p>Compartilhe seu link. Quando uma conta nova entrar pela primeira vez, os 10 créditos caem na sua carteira de convites. Auto-convite e contas já ativadas não geram recompensa.</p></div>
       <div className="v8102-referral-stats"><div><Users size={15}/><strong>{summary?.invites ?? "—"}</strong><small>convites válidos</small></div><div><Coins size={15}/><strong>{summary?.earnedCredits ?? "—"}</strong><small>cr ganhos</small></div><div><Zap size={15}/><strong>{summary?.balance ?? "—"}</strong><small>cr disponíveis</small></div></div>
@@ -200,14 +200,14 @@ function ToolsDashboard({ user, onOpen, creditError, openingTool }: { user: HubU
     <section className="v7-dashboard v892-dashboard">
       {!performance.lite && <div className="v892-hub-shape" aria-hidden><ShapeBlur variation={0} pixelRatioProp={performance.pixelRatio} shapeSize={0.42} roundness={0.58} borderSize={0.035} circleSize={0.42} circleEdge={1}/></div>}
       <div className="v7-hero-copy"><span className="v7-eyebrow"><i/> {t("workspace")}</span><h1>{t("workspaceTitle")}</h1><p>{t("workspaceText")}</p><div className="v7-hero-chips"><span>{user.planLabel}</span><span>{creditText(user.creditsBalance, locale)}</span><span>EXPORT CREDITS</span></div>{creditError && <div className="v7-credit-error">{creditError}</div>}</div>
-      <BorderGlow className="v892-command-glow" edgeSensitivity={34} glowColor="11 100 64" backgroundColor="#0e1114" borderRadius={18} glowRadius={26} glowIntensity={0.72} coneSpread={22} colors={["#ff6846", "#ff8e72", "#ffd6cc"]}>
+      <BorderGlow className="v892-command-glow" edgeSensitivity={34} glowColor="11 100 64" backgroundColor="#0e1114" borderRadius={18} glowRadius={26} glowIntensity={0.72} coneSpread={22} colors={["#f2f0ea", "#f2f0ea", "#f2f0ea"]}>
         <div className="v7-command-card"><div className="v7-command-head"><span>{t("toolFinder")}</span><b>⌘ K</b></div><div className="v7-search"><Search size={17}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder={t("searchTool")}/></div><div className="v7-command-stats"><div><strong>FOCO</strong><small>workflows integrados</small></div><div><strong>{creditText(user.creditsBalance, locale)}</strong><small>{t("totalBalance")}</small></div><div><strong>{user.packCreditsBalance.toLocaleString(locale)}</strong><small>{t("packCredits")}</small></div></div></div>
       </BorderGlow>
     </section>
 
-    <section className="v74-stat-strip"><article><Grid3X3 size={19}/><div><strong>SUÍTE</strong><span>workflows com função clara</span></div></article><article><Coins size={19}/><div><strong>{creditText(user.creditsBalance, locale)}</strong><span>{t("availableBalance")}</span></div></article><article><ShieldCheck size={19}/><div><strong>{user.planLabel.replace("ATLAS ", "")}</strong><span>{t("currentAccess")}</span></div></article><article><Sparkles size={19}/><div><strong>RAGE / FiveM</strong><span>YDD · YFT · YDR · YTD · YMAP</span></div></article></section>
+    <section className="v74-stat-strip"><article><Grid3X3 size={19}/><div><strong>SUÍTE</strong><span>workflows com função clara</span></div></article><article><Coins size={19}/><div><strong>{creditText(user.creditsBalance, locale)}</strong><span>{t("availableBalance")}</span></div></article><article><ShieldCheck size={19}/><div><strong>{user.planLabel.replace("RageCore ", "")}</strong><span>{t("currentAccess")}</span></div></article><article><Sparkles size={19}/><div><strong>RAGE / FiveM</strong><span>YDD · YFT · YDR · YTD · YMAP</span></div></article></section>
 
-    <section className="v7-tools-section" id="tools"><header><div><span>{t("toolLibrary")}</span><h2>{section === "all" ? "Workflows ATLAS" : section === "vehicles" ? "Vehicles" : section === "character" ? "Character" : section === "assets" ? "Assets" : "Utilities"}</h2></div><div className="v74-tool-controls"><div><button className={section === "all" ? "active" : ""} onClick={() => setSection("all")}>{t("all")}</button><button className={section === "vehicles" ? "active" : ""} onClick={() => setSection("vehicles")}>Vehicles</button><button className={section === "character" ? "active" : ""} onClick={() => setSection("character")}>Character</button><button className={section === "assets" ? "active" : ""} onClick={() => setSection("assets")}>Assets</button><button className={section === "utilities" ? "active" : ""} onClick={() => setSection("utilities")}>Utilities</button></div><b>WORKFLOWS</b></div></header><div className="v7-tools-grid">{visible.map(tool => <ToolCard key={tool.id} tool={tool} planTier={user.planTier} onOpen={onOpen} opening={openingTool === tool.id}/>)}</div></section>
+    <section className="v7-tools-section" id="tools"><header><div><span>{t("toolLibrary")}</span><h2>{section === "all" ? "Workflows RageCore" : section === "core" ? "RageCore Core" : section === "shield" ? "RageCore Shield" : "RageCore Assets"}</h2></div><div className="v74-tool-controls"><div><button className={section === "all" ? "active" : ""} onClick={() => setSection("all")}>{t("all")}</button><button className={section === "core" ? "active" : ""} onClick={() => setSection("core")}>Core</button><button className={section === "shield" ? "active" : ""} onClick={() => setSection("shield")}>Shield</button><button className={section === "assets" ? "active" : ""} onClick={() => setSection("assets")}>Assets</button></div><b>WORKFLOWS</b></div></header><div className="v7-tools-grid">{visible.map(tool => <ToolCard key={tool.id} tool={tool} planTier={user.planTier} onOpen={onOpen} opening={openingTool === tool.id}/>)}</div></section>
 
     <section className="v8103-referral-bottom" aria-label="Programa de indicação"><ReferralCard/></section>
   </>;
@@ -226,11 +226,11 @@ export function ToolsHub({ user, onOpen, onLogout, onUnlinkLicense, creditError 
   const { t, locale } = useAtlasLanguage();
   const performance = usePerformanceMode();
   return <main className="v7-hub v74-hub v892-hub">
-    {!performance.lite && <TargetCursor targetSelector=".v892-hub button, .v892-hub a, .v892-hub summary" spinDuration={2} hideDefaultCursor={true} parallaxOn={true} cursorColor="#ff7656" cursorColorOnTarget="#ffd7cc"/>}
+    {!performance.lite && <TargetCursor targetSelector=".v892-hub button, .v892-hub a, .v892-hub summary" spinDuration={2} hideDefaultCursor={true} parallaxOn={true} cursorColor="#f2f0ea" cursorColorOnTarget="#f2f0ea"/>}
     <div className="v7-ambient v7-ambient-a"/><div className="v7-ambient v7-ambient-b"/><div className="v74-grid-glow"/>
     <header className="v7-topbar v74-topbar v892-topbar">
       <BrandMark/>{performance.lite ? <PageNav page={page} setPage={setPage}/> : <ReactPageNav page={page} setPage={setPage}/>}<div className="v892-mobile-page-nav"><PageNav page={page} setPage={setPage}/></div>
-      <div className="v7-user"><LanguageSwitcher compact/><details className="v73-credit-menu"><summary><Coins size={13}/><span>{t("credits")}</span><b>{creditText(user.creditsBalance, locale)}</b></summary><div className="v73-credit-popover"><header><span>Saldo ATLAS</span><strong>{creditText(user.creditsBalance, locale)}</strong></header><div><span>{t("plan")}</span><b>{user.planCreditsBalance < 0 ? "∞" : `${user.planCreditsBalance} cr`}</b></div><div><span>{t("packs")}</span><b>{user.packCreditsBalance} cr</b></div><div><span>{t("referrals")}</span><b>{user.referralCreditsBalance} cr</b></div><small>{t("debitExport")}</small><a href={discordUrl} target="_blank" rel="noreferrer">{t("buyCredits")}</a></div></details><AccountLicenseMenu user={user} onUnlink={onUnlinkLicense}/><span><ShieldCheck size={13}/><b>{user.username}</b><small>{user.planLabel}</small></span>{clerkEnabled ? <ClerkAccountButton enabled/> : <button onClick={onLogout}>{t("logout")}</button>}</div>
+      <div className="v7-user"><LanguageSwitcher compact/><details className="v73-credit-menu"><summary><Coins size={13}/><span>{t("credits")}</span><b>{creditText(user.creditsBalance, locale)}</b></summary><div className="v73-credit-popover"><header><span>Saldo RageCore</span><strong>{creditText(user.creditsBalance, locale)}</strong></header><div><span>{t("plan")}</span><b>{user.planCreditsBalance < 0 ? "∞" : `${user.planCreditsBalance} cr`}</b></div><div><span>{t("packs")}</span><b>{user.packCreditsBalance} cr</b></div><div><span>{t("referrals")}</span><b>{user.referralCreditsBalance} cr</b></div><small>{t("debitExport")}</small><a href={discordUrl} target="_blank" rel="noreferrer">{t("buyCredits")}</a></div></details><AccountLicenseMenu user={user} onUnlink={onUnlinkLicense}/><span><ShieldCheck size={13}/><b>{user.username}</b><small>{user.planLabel}</small></span>{clerkEnabled ? <ClerkAccountButton enabled/> : <button onClick={onLogout}>{t("logout")}</button>}</div>
     </header>
 
     {page === "tools" ? <ToolsDashboard user={user} onOpen={onOpen} creditError={creditError} openingTool={openingTool}/> : page === "reviews" ? <ReviewsPage user={user}/> : page === "guides" ? <GuidesPage/> : <PricingPage user={user}/>} 
