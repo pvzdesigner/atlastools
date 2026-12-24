@@ -134,7 +134,7 @@ async function downloadBlob(blob: Blob, fileName: string) {
   try {
     await downloadBlobWithCredits(blob, fileName);
   } catch (error) {
-    console.warn("ATLAS export blocked:", error instanceof Error ? error.message : error);
+    console.warn("RageCore export blocked:", error instanceof Error ? error.message : error);
   }
 }
 
@@ -188,7 +188,7 @@ export function AssetStudio({ accessUser, initialTab = "uv" }: { accessUser: { u
   const [stageTab, setStageTab] = useState<StageTab>(initialTab);
   const [uvSize, setUvSize] = useState(2048);
   const [uvBackground, setUvBackground] = useState<"transparent" | "dark" | "light">("transparent");
-  const [lineColor, setLineColor] = useState("#ff6846");
+  const [lineColor, setLineColor] = useState("#f2f0ea");
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -542,7 +542,7 @@ export function AssetStudio({ accessUser, initialTab = "uv" }: { accessUser: { u
       zip.file(
         "LEIA-ME.txt",
         [
-          "ATLAS — exportação de asset FiveM",
+          "RageCore — exportação de asset FiveM",
           "",
           `Modelo: ${drawable?.name || "apenas texturas"}`,
           `LOD exportado: ${drawable ? `${selectedLod} (${LOD_LABELS[selectedLod]})` : "—"}`,
@@ -579,7 +579,7 @@ export function AssetStudio({ accessUser, initialTab = "uv" }: { accessUser: { u
       </header>
 
       <section className="hero">
-        <div className="eyebrow"><span /> ATLAS FIVEM TOOLS · ACESSO POR KEY</div>
+        <div className="eyebrow"><span /> RageCore FIVEM TOOLS · ACESSO POR KEY</div>
         <h1>Do arquivo do FiveM<br />para o <em>Photoshop.</em></h1>
         <p>Abra modelos RAGE, visualize o UV real e extraia tudo pronto para editar. Nenhum arquivo sai do seu computador.</p>
         <div className="hero-actions">
@@ -763,7 +763,7 @@ export function AssetStudio({ accessUser, initialTab = "uv" }: { accessUser: { u
               </div>
               <label>Linhas do UV</label>
               <div className="color-row">
-                {["#ff6846", "#ffffff", "#111315", "#55d6be"].map((color) => (
+                {["#f2f0ea", "#ffffff", "#111315", "#bfc2c9"].map((color) => (
                   <button className={lineColor === color ? "active" : ""} style={{ "--swatch": color } as React.CSSProperties} onClick={() => setLineColor(color)} key={color} aria-label={`Usar cor ${color} nas linhas`} />
                 ))}
               </div>

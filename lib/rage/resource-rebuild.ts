@@ -368,7 +368,7 @@ function findZeroRun(data: Uint8Array, start: number, end: number, length: numbe
 }
 
 /**
- * Builds a one-texture YTD from the bundled ATLAS template. The texture name
+ * Builds a one-texture YTD from the bundled RageCore template. The texture name
  * is repointed into free CPU space when it is longer than the template name,
  * which lets clothing YDDs reference normal GTA texture names instead of the
  * short Tattoo Creator naming convention.
@@ -412,7 +412,7 @@ export function createSingleTextureYtd(
   data.set(nameBytes, nameTarget);
 
   // pgDictionary stores JOAAT hashes separately from item descriptors. Renaming
-  // only the descriptor string produces a YTD that parses in ATLAS but cannot
+  // only the descriptor string produces a YTD that parses in RageCore but cannot
   // be resolved by GTA/FiveM by texture name. Keep the one-item template hash
   // in sync with the actual stored name.
   const hashTable = ptr(view, cpuSize, 32);
@@ -599,7 +599,7 @@ function readAsciiStruct(view: DataView, offset: number | null, max = 40) {
  *  2. FragType.VehicleGlassWindows ("VGWH"), whose WindowOffset.ItemID points
  *     directly to a PhysicsLOD1 group index.
  *
- * Many addon cars use only #2. Treating #1 as mandatory caused ATLAS to reject
+ * Many addon cars use only #2. Treating #1 as mandatory caused RageCore to reject
  * perfectly valid glass collisions such as the m3comp test vehicle.
  */
 function readVehicleGlassGroupIds(view: DataView, readPtr: (offset: number) => number | null) {

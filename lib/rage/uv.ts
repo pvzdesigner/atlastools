@@ -10,7 +10,7 @@ export type UvDrawOptions = {
   layout?: "raw" | "packed";
   showLabels?: boolean;
   padding?: number;
-  /** Canvas Y convention. true keeps the legacy ATLAS 1-V projection; false uses Y=V. Weapon preview uses this DirectX/RAGE-style canvas together with CanvasTexture.flipY=false so top-of-image remains V=0. */
+  /** Canvas Y convention. true keeps the legacy RageCore 1-V projection; false uses Y=V. Weapon preview uses this DirectX/RAGE-style canvas together with CanvasTexture.flipY=false so top-of-image remains V=0. */
   flipV?: boolean;
 };
 
@@ -46,7 +46,7 @@ export function wrapUvCoordinate(value: number) {
 }
 
 /** Convert a RAGE/Three UV V coordinate to Canvas Y space.
- * ATLAS supports two explicit V conventions. Most legacy editors draw 1-V.
+ * RageCore supports two explicit V conventions. Most legacy editors draw 1-V.
  * Weapon skins use the native RAGE/DirectX convention Y=V and upload the live
  * CanvasTexture with flipY=false. Keeping this conversion in one place prevents
  * preview and editor from silently applying opposite vertical transforms.
@@ -851,7 +851,7 @@ export function bakeVehiclePartArtworkToRawUv(
 /**
  * Estimates how hard the source vehicle UV is to paint directly. This is a
  * local heuristic, not a remote ML model. High seam/jump/out-of-range density
- * triggers the ATLAS Smart UV view automatically in Vehicle Workshop → Livery.
+ * triggers the RageCore Smart UV view automatically in Vehicle Workshop → Livery.
  */
 export function vehicleUvMessiness(meshes: ParsedMesh[]) {
   let triangles = 0;

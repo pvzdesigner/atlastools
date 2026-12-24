@@ -510,7 +510,7 @@ export function buildOrganizedUvOverrides(layout: UvOrganizerLayout, meshes: Par
 }
 
 // ---------------------------------------------------------------------------
-// ATLAS v8.35 · TRUE LIVERY REPACK
+// RageCore v8.35 · TRUE LIVERY REPACK
 // ---------------------------------------------------------------------------
 // Unlike the old smart/projected templates, this workflow NEVER derives UVs
 // from XYZ positions. It starts from the native livery UV islands and applies

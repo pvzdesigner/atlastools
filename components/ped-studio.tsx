@@ -132,7 +132,7 @@ export function PedStudio({ onBack }: { onBack: () => void }) {
   const [entries, setEntries] = useState<ResourceEntry[]>([]);
   const [assets, setAssets] = useState<ParsedAsset[]>([]);
   const [loading, setLoading] = useState(false);
-  const [notice, setNotice] = useState("Abra um Ped/YDD ou ZIP. O Atlas usa o Ped somente como referência visual para criar a diffuse do YTD.");
+  const [notice, setNotice] = useState("Abra um Ped/YDD ou ZIP. O RageCore usa o Ped somente como referência visual para criar a diffuse do YTD.");
   const [drawableKey, setDrawableKey] = useState("");
   const [lodChoice, setLodChoice] = useState<"auto" | number>("auto");
   const [selectedTextureName, setSelectedTextureName] = useState("");
@@ -252,7 +252,7 @@ export function PedStudio({ onBack }: { onBack: () => void }) {
       const ytdCount = parsed.assets.filter((asset) => asset.kind === "ytd").length;
       setNotice(ytdCount
         ? "Ped + YTD conectados. Selecione a diffuse, adicione PNG e gere o YTD."
-        : "YDD carregado sem YTD. O Atlas usará o nome diffuse referenciado pelo material e criará um novo YTD.");
+        : "YDD carregado sem YTD. O RageCore usará o nome diffuse referenciado pelo material e criará um novo YTD.");
     } catch (error) {
       setEntries([]);
       setAssets([]);
@@ -338,7 +338,7 @@ export function PedStudio({ onBack }: { onBack: () => void }) {
       return;
     }
     if (!editingMeshes.length) {
-      setNotice(`A textura ${targetTextureName} não está ligada como Diffuse a nenhuma mesh visível. O Atlas não vai gerar um YTD desconectado.`);
+      setNotice(`A textura ${targetTextureName} não está ligada como Diffuse a nenhuma mesh visível. O RageCore não vai gerar um YTD desconectado.`);
       return;
     }
     try {
@@ -350,7 +350,7 @@ export function PedStudio({ onBack }: { onBack: () => void }) {
       let outputName: string;
 
       if (sourceYtd && !selectedTexture) {
-        throw new Error(`O YTD existente não contém a Diffuse ${cleanName}. Para preservar Normal/Specular e o dicionário original, o Atlas não substitui esse YTD por um arquivo de uma textura. Use um YTD compatível ou abra somente o YDD para criar um novo YTD.`);
+        throw new Error(`O YTD existente não contém a Diffuse ${cleanName}. Para preservar Normal/Specular e o dicionário original, o RageCore não substitui esse YTD por um arquivo de uma textura. Use um YTD compatível ou abra somente o YDD para criar um novo YTD.`);
       }
 
       if (sourceYtd && selectedTexture && !dirty) {
@@ -477,7 +477,7 @@ export function PedStudio({ onBack }: { onBack: () => void }) {
           transparentBase={!selectedTexture}
           layersOnly
           uvFlipV={false}
-        /> : <div className="ped-texture-disconnected"><ImagePlus size={24}/><strong>Diffuse não conectada</strong><span>O Atlas não escolhe a primeira textura do YTD por adivinhação. Selecione uma mesh/material com Diffuse real.</span></div>}
+        /> : <div className="ped-texture-disconnected"><ImagePlus size={24}/><strong>Diffuse não conectada</strong><span>O RageCore não escolhe a primeira textura do YTD por adivinhação. Selecione uma mesh/material com Diffuse real.</span></div>}
       </div>
     </div>}
   </ToolShell>;
