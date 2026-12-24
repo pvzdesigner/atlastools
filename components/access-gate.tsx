@@ -1,33 +1,21 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import {
-  ArrowRight,
-  Box,
-  CarFront,
-  Check,
-  Coins,
-  KeyRound,
-  Layers3,
-  LoaderCircle,
-  LockKeyhole,
-  ScanLine,
-  ShieldCheck,
-  Shirt,
-  Sparkles,
-  Upload,
-  Zap,
-} from "lucide-react";
+import { ArrowRight, Check, Coins, KeyRound, LoaderCircle, LockKeyhole, ShieldCheck } from "lucide-react";
 import { ATLAS_CHECKOUT_URLS, ATLAS_CREDIT_PACKS, ATLAS_PLAN_TIERS, ATLAS_PUBLIC_PLANS } from "@/lib/plans";
 import { BrandMark } from "./brand-mark";
 import { ClerkAccountButton, ClerkGoogleSignIn } from "./clerk-auth-controls";
 import { LanguageSwitcher, useAtlasLanguage } from "./language-provider";
-import ClickSpark from "./react-bits/ClickSpark/ClickSpark";
-import GradualBlur from "./react-bits/GradualBlur/GradualBlur";
-import PillNav from "./react-bits/PillNav/PillNav";
-import ShapeWaves from "./react-bits/ShapeWaves/ShapeWaves";
-import { LandingArmorDemo, LandingCatalogDemo, LandingUvDemo, VehicleRealPreview } from "./landing-live-demos";
+import { StudioCar } from "./studio-car";
+import { ArmorShowcase, HandlingSliders, SirenPattern } from "./landing-showcase";
+import s from "./landing.module.css";
 
+const catalogThumbs = [
+  { src: "/clothing-catalog/thumbs/obj-016-jaqueta-m.png", name: "Jaqueta masculina", format: "OBJ" },
+  { src: "/clothing-catalog/thumbs/obj-005-blusa-f.png", name: "Blusa feminina", format: "OBJ" },
+  { src: "/clothing-catalog/thumbs/obj-009-calca-m-pvp-1.png", name: "Calça PVP", format: "OBJ" },
+  { src: "/clothing-catalog/thumbs/ydd-002-jbib-098-u.png", name: "JBIB 098", format: "YDD" },
+];
 const discordUrl = "https://discord.gg/BefrBmvtv6";
 const money = (value: number, locale: string) => value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -82,152 +70,135 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
     { label: t("navPlans"), href: "#plans" },
   ];
 
-  return <ClickSpark sparkColor="#f2f0ea" sparkSize={9} sparkRadius={18} sparkCount={8} duration={380}>
-  <main className="atlas-landing-clean">
-    <div className="atlas-shape-waves-bg" aria-hidden><ShapeWaves text="RAGECORE" fontFamily='Geist, "Geist Sans", system-ui, sans-serif' fontWeight={600} textSize={0.42} shapes="mixed" cellSize={13} dotSize={0.62} color="#727b80" hoverColor="#f2f0ea" backgroundColor="#080a0b" speed={0.28} scale={1} contrast={0.9} brightness={0.22} flow={0.12} direction={0.25} fade={0.52} interactive splashRadius={45} splashStrength={0.35} glow={0.25} intro introDuration={1.4}/></div>
-    <div className="atlas-landing-noise" aria-hidden/>
-    <div className="atlas-landing-orb orb-a" aria-hidden/>
-    <div className="atlas-landing-orb orb-b" aria-hidden/>
-
-    <header className="atlas-clean-header">
-      <div className="atlas-clean-brand"><BrandMark/></div>
-      <PillNav items={navItems} activeHref="#product" baseColor="#0d1113" pillColor="#151a1d" pillTextColor="#9ba4a8" hoveredPillTextColor="#ffffff" ease="power2.easeOut"/>
-      <div className="atlas-clean-account">
+  return <main className={s.page}>
+    <header className={s.header}>
+      <a href="#product" className={s.brand}><BrandMark/></a>
+      <nav aria-label="Principal">{navItems.map(item => <a key={item.href} href={item.href}>{item.label}</a>)}</nav>
+      <div className={s.account}>
         <LanguageSwitcher compact/>
         {clerkSignedIn ? <ClerkAccountButton enabled={clerkConfigured}/> : <ClerkGoogleSignIn enabled={clerkConfigured} compact/>}
       </div>
     </header>
 
-    <section className="atlas-clean-hero" id="product">
-      <div className="atlas-clean-hero-copy">
-        <span className="atlas-clean-kicker"><i/> {t("landingKicker")}</span>
+    <section className={s.hero} id="product">
+      <div className={s.heroStage}><StudioCar hero label="Sedã em argila cinza estacionado em um estúdio 3D"/></div>
+      <div className={s.heroCopy}>
         <h1>{t("landingHeadline")}</h1>
         <p>{t("landingText")}</p>
-        <div className="atlas-clean-actions">
-          <a href="#tools" className="primary">Explorar ferramentas <ArrowRight size={16}/></a>
+        <div className={s.actions}>
+          <a href="#tools" className={s.primary}>Explorar ferramentas <ArrowRight size={16}/></a>
           {clerkSignedIn
-            ? <a href="#access" className="secondary"><KeyRound size={15}/> {t("linkKey")}</a>
-            : <span className="atlas-clean-google"><ClerkGoogleSignIn enabled={clerkConfigured}/></span>}
-        </div>
-        <div className="atlas-clean-trust">
-          <span><LockKeyhole size={14}/> {t("localFiles")}</span>
-          <span><Zap size={14}/> {t("optimizedPreview")}</span>
-          <span><ShieldCheck size={14}/> {t("originalPreserved")}</span>
+            ? <a href="#access" className={s.secondary}><KeyRound size={15}/> {t("linkKey")}</a>
+            : <span className={s.google}><ClerkGoogleSignIn enabled={clerkConfigured}/></span>}
         </div>
       </div>
-
-      <div className="atlas-app-preview atlas-real-hero-preview" aria-label="Preview 3D real de um YFT no RageCore">
-        <div className="atlas-real-preview-bar"><span><i/><i/><i/></span><b>RageCore / VEHICLE PREVIEW</b><em>REAL YFT</em></div>
-        <div className="atlas-real-preview-stage"><VehicleRealPreview/></div>
-        <GradualBlur target="parent" position="bottom" height="5rem" strength={1.5} divCount={5} curve="bezier" exponential opacity={0.72}/>
-      </div>
+      <ul className={s.formats} aria-label="Formatos compatíveis">{["YFT", "YTD", "YDD", "OBJ", "RPF", "META"].map(format => <li key={format}>.{format.toLowerCase()}</li>)}</ul>
     </section>
 
-    <section className="atlas-clean-strip" aria-label="Principais recursos">
-      <div><CarFront size={18}/><span><b>Blindagem</b><small>Veículos</small></span></div>
-      <div><ScanLine size={18}/><span><b>UV Map</b><small>Extração</small></span></div>
-      <div><Box size={18}/><span><b>Conversores</b><small>DLC e modelos</small></span></div>
-      <div><Shirt size={18}/><span><b>Catálogo</b><small>OBJ e YDD</small></span></div>
-    </section>
-
-    <section className="atlas-clean-tools atlas-showcase-tools" id="tools">
-      <header>
-        <span>PREVIEWS REAIS</span>
-        <h2>Veja o fluxo antes de abrir o workspace.</h2>
-        <p>Três ferramentas centrais do RageCore mostradas com assets reais do próprio projeto.</p>
+    <section className={s.section} id="tools">
+      <header className={s.heading}>
+        <h2>Clicou no vidro, ele fica azul. Escolheu o nível, está blindado.</h2>
+        <p>O RageCore Shield marca cada vidro direto no carro. Teste aqui: é a mesma lógica do editor.</p>
       </header>
-
-      <div className="atlas-showcase-stack">
-        <article className="atlas-showcase-row armor">
-          <div className="atlas-showcase-copy">
-            <span>01 / VEHICLE</span>
-            <h3>Blindagem de veículos.</h3>
-            <p>Selecione os vidros, escolha o perfil e acompanhe o veículo em 3D antes de exportar. O preview abaixo usa um YFT real do RageCore.</p>
-            <div className="atlas-showcase-points"><b><Check size={13}/> Vidros independentes</b><b><Check size={13}/> Perfis 16T e FULL</b><b><Check size={13}/> Preview 3D ao vivo</b></div>
-          </div>
-          <LandingArmorDemo/>
-        </article>
-
-        <article className="atlas-showcase-row catalog reverse">
-          <LandingCatalogDemo/>
-          <div className="atlas-showcase-copy">
-            <span>02 / CLOTHING</span>
-            <h3>Catálogo de roupas.</h3>
-            <p>Encontre peças prontas em OBJ e YDD visualmente, sem procurar arquivo por arquivo em pastas. As miniaturas abaixo vêm do catálogo real do RageCore.</p>
-            <div className="atlas-showcase-points"><b><Check size={13}/> OBJ e YDD</b><b><Check size={13}/> Busca visual</b><b><Check size={13}/> Asset pronto para abrir</b></div>
-          </div>
-        </article>
-
-        <article className="atlas-showcase-row uv">
-          <div className="atlas-showcase-copy">
-            <span>03 / UV MAP</span>
-            <h3>Asset + UV Map.</h3>
-            <p>Abra o asset e visualize o UV Map extraído para trabalhar a textura com referência real da malha.</p>
-            <div className="atlas-showcase-points"><b><Check size={13}/> UV real do asset</b><b><Check size={13}/> OBJ / YDD / YFT</b><b><Check size={13}/> Visualização limpa</b></div>
-          </div>
-          <LandingUvDemo/>
-        </article>
-      </div>
+      <ArmorShowcase/>
     </section>
 
-    <section className="atlas-clean-workflow" id="workflow">
-      <div className="atlas-workflow-heading">
-        <span>FLUXO SIMPLES</span>
-        <h2>Importe. Trabalhe. Exporte.</h2>
-        <p>Sem transformar tarefas básicas em um processo cheio de etapas desnecessárias.</p>
-      </div>
-      <div className="atlas-workflow-steps">
-        <article><b>01</b><div><Upload size={19}/><h3>Importe o asset</h3><p>Envie os arquivos compatíveis ou o resource que você já usa.</p></div></article>
-        <article><b>02</b><div><Layers3 size={19}/><h3>Use a ferramenta certa</h3><p>Abra apenas o módulo necessário para aquele trabalho.</p></div></article>
-        <article><b>03</b><div><ArrowRight size={19}/><h3>Exporte o resultado</h3><p>Finalize o arquivo e continue seu fluxo no FiveM.</p></div></article>
-      </div>
-    </section>
-
-    <section className="atlas-clean-plans" id="plans">
-      <header>
-        <span>{t("plansAtlas")}</span>
-        <h2>{t("chooseBalance")}</h2>
-        <p>{t("plansExplain")}</p>
+    <section className={s.section}>
+      <header className={s.heading}>
+        <h2>A malha de um lado, o UV do outro.</h2>
+        <p>Abra um OBJ, YDD ou YFT e pinte a textura sobre o UV Map extraído do próprio arquivo.</p>
       </header>
-      <div className="atlas-clean-plan-grid">
-        {tiers.map(({ tier, name, description, options }) => <article key={tier} className={`atlas-clean-plan-card ${tier === "pro" ? "featured" : ""}`}>
-          {tier === "pro" && <span className="atlas-clean-plan-badge"><Sparkles size={12}/> MAIS ESCOLHIDO</span>}
-          <small>{tier.toUpperCase()}</small>
-          <h3>{name}</h3>
+      <div className={s.uv}>
+        <figure><img src="/demo/mesh-blusa-m.svg" alt="Malha 3D de uma camiseta do catálogo RageCore" loading="lazy"/><figcaption><b>Malha</b><span>obj-006-blusa-m.obj</span></figcaption></figure>
+        <figure><img src="/demo/uv-blusa-m.svg" alt="UV Map extraído da mesma camiseta" loading="lazy"/><figcaption><b>UV Map</b><span>1.414 faces</span></figcaption></figure>
+      </div>
+    </section>
+
+    <section className={s.section}>
+      <header className={s.heading}>
+        <h2>O resto do trabalho também cabe aqui.</h2>
+        <p>Veículos, roupas, tatuagens e armas no mesmo workspace, cada um com seu editor.</p>
+      </header>
+      <div className={s.bento}>
+        <article className={s.tattoo}>
+          <div className={s.cardCopy}><h3>Tattoo Creator</h3><p>Solte o PNG no corpo 3D, ajuste a posição e exporte o pack para FiveM.</p></div>
+          <div className={s.body}><img src="/demo/mesh-body.svg" alt="Corpo masculino em 3D usado no Tattoo Creator" loading="lazy"/></div>
+        </article>
+        <article className={s.clothing}>
+          <div className={s.cardCopy}><h3>Clothing Studio</h3><p>Ache a peça pela imagem no catálogo de OBJ e YDD e monte seu pack.</p></div>
+          <div className={s.thumbs}>{catalogThumbs.map(item => <figure key={item.src}><img src={item.src} alt={item.name} loading="lazy"/><figcaption>{item.name}<span>{item.format}</span></figcaption></figure>)}</div>
+        </article>
+        <article>
+          <div className={s.cardCopy}><h3>Handling Lab</h3><p>Ajuste o handling.meta e compare com outro veículo.</p></div>
+          <HandlingSliders/>
+        </article>
+        <article>
+          <div className={s.cardCopy}><h3>Siren Studio</h3><p>Desenhe o padrão de luz em 32 etapas e gere o carcols.meta.</p></div>
+          <SirenPattern/>
+        </article>
+      </div>
+      <dl className={s.more}>
+        <div><dt>Vehicle 3D Studio</dt><dd>Clique em uma peça ou logo do veículo para remover.</dd></div>
+        <div><dt>Pack Builder</dt><dd>Junte vários carros em um resource organizado.</dd></div>
+        <div><dt>Texture e Weapon 3D</dt><dd>Troque texturas vendo o resultado no modelo.</dd></div>
+        <div><dt>Conversores</dt><dd>Transforme DLC e RPF em resource para FiveM.</dd></div>
+      </dl>
+    </section>
+
+    <section className={s.section}>
+      <div className={s.desktop}>
+        <div>
+          <h2>No navegador ou no Windows.</h2>
+          <p>O RageCore também roda como programa no PC. Sua key chega pelo Discord e libera plano e créditos na sua conta.</p>
+          <div className={s.actions}>
+            <a href={discordUrl} target="_blank" rel="noreferrer" className={s.primary}>Abrir o Discord <ArrowRight size={16}/></a>
+            <a href="#access" className={s.secondary}><KeyRound size={15}/> Acessar minha conta</a>
+          </div>
+        </div>
+        <div className={s.key}><span>RageCore-1.0.0.exe</span><code>RAGECORE-XXXX-XXXXX-XXXX</code><small>Formato da key de acesso</small></div>
+      </div>
+    </section>
+
+    <section className={s.section} id="workflow">
+      <header className={s.heading}><h2>Importe. Trabalhe. Exporte.</h2></header>
+      <ol className={s.steps}>
+        <li><h3>Importe o asset</h3><p>Envie os arquivos compatíveis ou o resource que você já usa.</p></li>
+        <li><h3>Use a ferramenta certa</h3><p>Abra apenas o módulo necessário para aquele trabalho.</p></li>
+        <li><h3>Exporte o resultado</h3><p>O original fica preservado. Você só gasta créditos ao exportar.</p></li>
+      </ol>
+    </section>
+
+    <section className={s.section} id="plans">
+      <header className={s.heading}><h2>{t("chooseBalance")}</h2><p>{t("plansExplain")}</p></header>
+      <div className={s.plans}>
+        {tiers.map(({ tier, name, description, options }) => <article key={tier} data-featured={tier === "pro" || undefined}>
+          <h3>{name}{tier === "pro" ? <span>Mais escolhido</span> : null}</h3>
           <p>{description}</p>
-          <div className="atlas-clean-plan-perks">{perks[tier].map((perk) => <span key={perk}><Check size={13}/>{perk}</span>)}</div>
-          <div className="atlas-clean-plan-options">
-            <a href={ATLAS_CHECKOUT_URLS[tier]} target="_blank" rel="noreferrer">
-              <div><strong>1 mês</strong><span><Coins size={11}/>{options["30d"].credits.toLocaleString(locale)} cr</span></div>
-              <b>R$ {money(options["30d"].price, locale)}</b>
-              <ArrowRight size={15}/>
-            </a>
-          </div>
-          <footer><Check size={14}/> {t("fullWorkspace")}</footer>
+          <div className={s.price}><b>R$ {money(options["30d"].price, locale)}</b><span>1 mês, {options["30d"].credits.toLocaleString(locale)} créditos</span></div>
+          <a href={ATLAS_CHECKOUT_URLS[tier]} target="_blank" rel="noreferrer" className={tier === "pro" ? s.primary : s.secondary}>Assinar {tier.toUpperCase()} <ArrowRight size={15}/></a>
+          <ul>{perks[tier].map(perk => <li key={perk}><Check size={14}/>{perk}</li>)}<li><Check size={14}/>{t("fullWorkspace")}</li></ul>
         </article>)}
       </div>
 
-      <div className="atlas-clean-credit-note"><Coins size={18}/><div><strong>{t("exportEconomy")}</strong><p>{t("exportEconomyText")}</p></div></div>
+      <div className={s.note}><Coins size={18}/><p><strong>{t("exportEconomy")}</strong> {t("exportEconomyText")}</p></div>
 
-      <div className="atlas-clean-pack-head"><span>{t("extraCredits")}</span><h3>{t("nonExpiringPacks")}</h3><p>{t("packExplain")}</p></div>
-      <div className="atlas-clean-pack-grid">{packs.map((pack, index) => <article key={pack.code} className={index === 1 ? "featured" : ""}>
-        <small>{index === 0 ? "STARTER" : index === 1 ? "MAIS ESCOLHIDO" : "HEAVY USE"}</small>
-        <strong>{pack.credits.toLocaleString(locale)} <i>cr</i></strong>
+      <div className={s.packHead}><h3>{t("nonExpiringPacks")}</h3><p>{t("packExplain")}</p></div>
+      <div className={s.packs}>{packs.map(pack => <article key={pack.code}>
+        <strong>{pack.credits.toLocaleString(locale)} <span>créditos</span></strong>
         <b>R$ {money(pack.price, locale)}</b>
         <a href={discordUrl} target="_blank" rel="noreferrer">{t("buyPack")} <ArrowRight size={14}/></a>
       </article>)}</div>
     </section>
 
-    <section className="atlas-clean-access" id="access">
-      <div className="atlas-clean-access-copy">
-        <span>RageCore ACCOUNT</span>
+    <section className={s.access} id="access">
+      <div className={s.accessCopy}>
         <h2>{clerkSignedIn ? "Conta conectada.\nAgora vincule sua key." : "Entre com Google.\nComece pelo FREE."}</h2>
         <p>{clerkSignedIn ? "Sua conta Google já pode abrir o workspace. Vincular uma key adiciona seu plano e os créditos correspondentes." : "Crie sua conta, conheça as ferramentas e use créditos apenas quando for finalizar seus exports."}</p>
         <div><span><Check size={14}/> Conta FREE</span><span><Check size={14}/> Ferramentas disponíveis</span><span><Check size={14}/> Créditos por export</span></div>
       </div>
-      <div className="atlas-clean-auth-panel">
+      <div className={s.auth}>
         {unavailable ? <>
-          <div className="atlas-clean-key-icon"><LockKeyhole size={24}/></div>
+          <div className={s.keyIcon}><LockKeyhole size={24}/></div>
           <span>{unavailableReason === "access-config" || unavailableReason === "access-runtime" ? "ACESSO RageCore" : "CONFIGURAÇÃO"}</span>
           <h3>{clerkSignedIn ? "Conta Google conectada" : "Login temporariamente indisponível"}</h3>
           <p>{
@@ -245,16 +216,15 @@ export function AccessGate({ unavailable = false, clerkConfigured = true, clerkS
           }</p>
           {clerkConfigured && !clerkSignedIn ? <ClerkGoogleSignIn enabled/> : null}
         </> : !clerkSignedIn ? <>
-          <div className="atlas-clean-key-icon"><ShieldCheck size={24}/></div><span>CLERK AUTH</span><h3>{t("signInAtlas")}</h3><p>{t("signInText")}</p><ClerkGoogleSignIn enabled={clerkConfigured}/><small>{t("freeStart")}</small>
+          <div className={s.keyIcon}><ShieldCheck size={24}/></div><h3>{t("signInAtlas")}</h3><p>{t("signInText")}</p><ClerkGoogleSignIn enabled={clerkConfigured}/><small>{t("freeStart")}</small>
         </> : needsKey ? <>
-          <div className="atlas-clean-auth-account"><span><ShieldCheck size={14}/> Google conectado</span><ClerkAccountButton enabled={clerkConfigured}/></div>
-          <div className="atlas-clean-key-icon"><KeyRound size={24}/></div><span>{t("connectLicense")}</span><h3>{t("enterKey")}</h3><p>{t("keyWarning")}</p>
+          <div className={s.authAccount}><span><ShieldCheck size={14}/> Google conectado</span><ClerkAccountButton enabled={clerkConfigured}/></div>
+          <div className={s.keyIcon}><KeyRound size={24}/></div><span>{t("connectLicense")}</span><h3>{t("enterKey")}</h3><p>{t("keyWarning")}</p>
           <form onSubmit={submit}><label htmlFor="access-key">{t("keyLabel")}</label><div><KeyRound size={17}/><input id="access-key" autoComplete="off" spellCheck={false} placeholder="RAGECORE-XXXX-XXXXX-XXXX" value={accessKey} onChange={event => setAccessKey(event.target.value.toUpperCase())} maxLength={27}/></div>{error && <aside>{error}</aside>}<button type="submit" disabled={loading || accessKey.length < 20}>{loading ? <LoaderCircle className="spin" size={17}/> : <KeyRound size={17}/>} {loading ? t("linking") : t("linkAndOpen")}<ArrowRight size={16}/></button></form>
         </> : null}
       </div>
     </section>
 
-    <footer className="atlas-clean-footer"><BrandMark/><span>RageCore FiveM Tools</span><small>FiveM · RAGE · Asset Workflow</small></footer>
-  </main>
-  </ClickSpark>;
+    <footer className={s.footer}><BrandMark/><nav aria-label="Rodapé">{navItems.map(item => <a key={item.href} href={item.href}>{item.label}</a>)}<a href={discordUrl} target="_blank" rel="noreferrer">Discord</a></nav></footer>
+  </main>;
 }
