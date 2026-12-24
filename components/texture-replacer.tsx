@@ -572,7 +572,7 @@ async function buildLiveryTemplatePackage(plan: LiveryRepackPlan, stem: string) 
     version: "8.35.0", resolution: size, paddingPxAt2048: plan.paddingPxAt2048, borderPxAt2048: plan.borderPxAt2048, globalScale: plan.globalScale,
     islands: plan.infos.map((info) => ({ id: info.id, label: info.label, zone: info.zone, ambiguous: info.ambiguous, confidence: info.confidence, meshNames: info.meshNames, originalBounds: info.originalBounds, packed: info.packed })),
   }, null, 2));
-  zip.file("LEIA-ME.txt", `ATLAS TRUE LIVERY REPACK\n\nEste pacote corresponde ao novo TEXCOORD do YFT. Não use estas artes com o YFT original.\nResolução: ${size}x${size}\nPadding mínimo equivalente a ${plan.paddingPxAt2048}px em 2048.\nBorda mínima equivalente a ${plan.borderPxAt2048}px em 2048.\nTransformações permitidas: mover, rotação de 90° e escala uniforme global.\nIlhas ambíguas: ${plan.ambiguousCount}.\n`);
+  zip.file("LEIA-ME.txt", `RageCore TRUE LIVERY REPACK\n\nEste pacote corresponde ao novo TEXCOORD do YFT. Não use estas artes com o YFT original.\nResolução: ${size}x${size}\nPadding mínimo equivalente a ${plan.paddingPxAt2048}px em 2048.\nBorda mínima equivalente a ${plan.borderPxAt2048}px em 2048.\nTransformações permitidas: mover, rotação de 90° e escala uniforme global.\nIlhas ambíguas: ${plan.ambiguousCount}.\n`);
   return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
 
@@ -876,7 +876,7 @@ function TextureUvStage({ texture, replacement, meshes, mode, zoom, showOriginal
   const uvCount = uvMeshes.length;
   return <div className={`atlas-texture-stage-scroll ${replacement && mode !== "uv" ? "can-move-texture" : ""}`}>
     <canvas ref={ref} style={{ width: `${zoom}%`, height: "auto" }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}/>
-    {mode !== "texture" && uvCount === 0 && <div className="atlas-texture-uv-empty"><ScanLine size={18}/><b>Sem UV vinculada a este slot</b><span>O ATLAS não mistura UVs de outras texturas. Selecione outro slot ou confira o material do modelo.</span></div>}
+    {mode !== "texture" && uvCount === 0 && <div className="atlas-texture-uv-empty"><ScanLine size={18}/><b>Sem UV vinculada a este slot</b><span>O RageCore não mistura UVs de outras texturas. Selecione outro slot ou confira o material do modelo.</span></div>}
     {replacement && mode !== "uv" && <div className="atlas-texture-move-hint"><Move size={13}/> Arraste para mover a textura</div>}
   </div>;
 }
@@ -992,7 +992,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     finally { setLoading(false); }
   };
 
-  const selectTexture = (texture: ParsedTexture) => { const id = textureId(texture); setSelectedTextureId(id); try { window.localStorage.setItem("atlas:texture-studio:selected", id); } catch {} setValidated(false); if (isBlockedTechnicalTexture(texture, allNativeMeshes)) { setStageMode("uv"); setNotice(`${texture.name} é um slot técnico ${texture.width}×${texture.height}. O ATLAS mostra apenas a UV vinculada e bloqueia arte detalhada nesse slot.`); } else if (isEditableNativeLiveryPlaceholder(texture, allNativeMeshes)) { setStageMode("texture-uv"); setNotice(`${texture.name} é o canvas de livery nativa (${texture.width}×${texture.height}) ligado ao shader. Você pode colocar a arte normalmente; o ATLAS expande somente esse slot na exportação.`); } else setNotice(`Editando ${texture.name} · ${texture.width}×${texture.height}.`); };
+  const selectTexture = (texture: ParsedTexture) => { const id = textureId(texture); setSelectedTextureId(id); try { window.localStorage.setItem("atlas:texture-studio:selected", id); } catch {} setValidated(false); if (isBlockedTechnicalTexture(texture, allNativeMeshes)) { setStageMode("uv"); setNotice(`${texture.name} é um slot técnico ${texture.width}×${texture.height}. O RageCore mostra apenas a UV vinculada e bloqueia arte detalhada nesse slot.`); } else if (isEditableNativeLiveryPlaceholder(texture, allNativeMeshes)) { setStageMode("texture-uv"); setNotice(`${texture.name} é o canvas de livery nativa (${texture.width}×${texture.height}) ligado ao shader. Você pode colocar a arte normalmente; o RageCore expande somente esse slot na exportação.`); } else setNotice(`Editando ${texture.name} · ${texture.width}×${texture.height}.`); };
   const persistReplacementFiles = (nextFiles: Record<string, File>) => { const pairs = Object.entries(nextFiles); try { window.localStorage.setItem("atlas:texture-studio:replacement-ids", JSON.stringify(pairs.map(([id]) => id))); } catch {} if (pairs.length) void saveWorkspaceFiles("texture-replacer-replacements", pairs.map(([, file]) => file)).catch(() => undefined); else void clearWorkspaceFiles("texture-replacer-replacements").catch(() => undefined); };
 
   const loadReplacement = async (file: File) => {
@@ -1003,7 +1003,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
       const decoded = await decodeTextureReplacement(file); const next = { ...decoded, fileName: file.name }; const key = textureId(selectedTexture);
       setReplacements((current) => ({ ...current, [key]: next })); setTextureTransforms((current) => ({ ...current, [key]: current[key] || DEFAULT_TEXTURE_TRANSFORM }));
       const nextFiles = { ...replacementFiles, [key]: file }; setReplacementFiles(nextFiles); persistReplacementFiles(nextFiles); void saveUploadedFiles([file], "texture-editor").catch(() => undefined);
-      setNotice(isEditableNativeLiveryPlaceholder(selectedTexture, allNativeMeshes) ? `${selectedTexture.name} recebeu ${file.name}. Livery nativa: o ATLAS pode ampliar este placeholder no YTD e ativar o UV Bridge UV#1 → UV#2 quando o modelo comprovar o mapeamento.` : `${selectedTexture.name} recebeu ${file.name}. FiveM Safe mantém ${selectedTexture.width}×${selectedTexture.height} · ${selectedTexture.formatName}.`);
+      setNotice(isEditableNativeLiveryPlaceholder(selectedTexture, allNativeMeshes) ? `${selectedTexture.name} recebeu ${file.name}. Livery nativa: o RageCore pode ampliar este placeholder no YTD e ativar o UV Bridge UV#1 → UV#2 quando o modelo comprovar o mapeamento.` : `${selectedTexture.name} recebeu ${file.name}. FiveM Safe mantém ${selectedTexture.width}×${selectedTexture.height} · ${selectedTexture.formatName}.`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "Não foi possível ler a nova textura."); }
   };
   const removeReplacement = () => { if (!selectedTexture) return; const key = textureId(selectedTexture); setReplacements((current) => { const next = { ...current }; delete next[key]; return next; }); setPreviewCanvases((current) => { const next = { ...current }; delete next[selectedTexture.name.toLowerCase()]; return next; }); setTextureTransforms((current) => { const next = { ...current }; delete next[key]; return next; }); const nextFiles = { ...replacementFiles }; delete nextFiles[key]; setReplacementFiles(nextFiles); persistReplacementFiles(nextFiles); setValidated(false); };
@@ -1053,7 +1053,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
     }
     if (!liveryRepackValidation?.ok) { setNotice(`Layout recusado: ${liveryRepackValidation?.errors[0] || "validação UV falhou."}`); return; }
     if (liveryRepackPatches.issues.length) { setNotice(`LOD/YFT recusado: ${liveryRepackPatches.issues[0]}`); return; }
-    if (!liveryRepackPatches.byFile.size) { setNotice("Nenhum YFT/YDD nativo pôde ser associado à livery. O ATLAS não exportará somente a imagem."); return; }
+    if (!liveryRepackPatches.byFile.size) { setNotice("Nenhum YFT/YDD nativo pôde ser associado à livery. O RageCore não exportará somente a imagem."); return; }
 
     setExporting(true); setValidated(false); setNotice("True Livery Repack: reprojetando a pintura, reescrevendo TEXCOORD e validando YFT/YTD…");
     try {
@@ -1110,8 +1110,8 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
         zip.file(name, updated || entry.bytes);
         if (key === ytdKey || patchedDrawables.has(key)) zip.file(`backup-original/${name}`, entry.bytes);
       }
-      zip.file("photoshop/ATLAS_LIVERY_TEMPLATE.zip", templateBlob);
-      zip.file("ATLAS_TRUE_LIVERY_REPACK.txt", `ATLAS v8.35.0 · TRUE LIVERY REPACK\n\nTextura: ${selectedTexture.name}\nResolução nova: ${liveryRepackPlan.resolution}x${liveryRepackPlan.resolution}\nFormato: ${targetFormat === GTA_DXT5 ? "DXT5 / BC3 (alfa)" : "DXT1 / BC1"}\nMipmaps: ${targetMipLevels}\nIlhas: ${liveryRepackPlan.islands.length}\nEscala uniforme global: ${liveryRepackPlan.globalScale.toFixed(6)}\nPadding: ${liveryRepackPlan.paddingPxAt2048}px @ 2048\nBorda: ${liveryRepackPlan.borderPxAt2048}px @ 2048\nYFT/YDD alterados: ${[...patchedDrawables.keys()].join(", ")}\n\nMOVIMENTOS\n${liveryRepackPlan.infos.map((info) => `- ${info.label} [${info.zone}] -> x=${info.packed.x.toFixed(5)}, y=${info.packed.y.toFixed(5)}, w=${info.packed.width.toFixed(5)}, h=${info.packed.height.toFixed(5)}${info.packed.rotated ? ", rot=90deg" : ""}`).join("\n")}\n\nGarantias do exportador:\n- apenas TEXCOORD do canal de livery foi reescrito no drawable;\n- vértices XYZ, faces, índices, normais, skeleton e materiais não foram reconstruídos;\n- nome do slot de textura foi preservado;\n- demais texturas do YTD permaneceram no dicionário;\n- arquivos originais alterados estão em backup-original/.\n\nValidação executada: reimportação RSC7 pelo parser ATLAS + comparação numérica das UVs e descritor do YTD. CodeWalker/OpenIV não rodam dentro do navegador/ambiente ATLAS; faça a validação visual final no jogo antes de publicar.\n`);
+      zip.file("photoshop/RAGECORE_LIVERY_TEMPLATE.zip", templateBlob);
+      zip.file("RAGECORE_TRUE_LIVERY_REPACK.txt", `RageCore v8.35.0 · TRUE LIVERY REPACK\n\nTextura: ${selectedTexture.name}\nResolução nova: ${liveryRepackPlan.resolution}x${liveryRepackPlan.resolution}\nFormato: ${targetFormat === GTA_DXT5 ? "DXT5 / BC3 (alfa)" : "DXT1 / BC1"}\nMipmaps: ${targetMipLevels}\nIlhas: ${liveryRepackPlan.islands.length}\nEscala uniforme global: ${liveryRepackPlan.globalScale.toFixed(6)}\nPadding: ${liveryRepackPlan.paddingPxAt2048}px @ 2048\nBorda: ${liveryRepackPlan.borderPxAt2048}px @ 2048\nYFT/YDD alterados: ${[...patchedDrawables.keys()].join(", ")}\n\nMOVIMENTOS\n${liveryRepackPlan.infos.map((info) => `- ${info.label} [${info.zone}] -> x=${info.packed.x.toFixed(5)}, y=${info.packed.y.toFixed(5)}, w=${info.packed.width.toFixed(5)}, h=${info.packed.height.toFixed(5)}${info.packed.rotated ? ", rot=90deg" : ""}`).join("\n")}\n\nGarantias do exportador:\n- apenas TEXCOORD do canal de livery foi reescrito no drawable;\n- vértices XYZ, faces, índices, normais, skeleton e materiais não foram reconstruídos;\n- nome do slot de textura foi preservado;\n- demais texturas do YTD permaneceram no dicionário;\n- arquivos originais alterados estão em backup-original/.\n\nValidação executada: reimportação RSC7 pelo parser RageCore + comparação numérica das UVs e descritor do YTD. CodeWalker/OpenIV não rodam dentro do navegador/ambiente RageCore; faça a validação visual final no jogo antes de publicar.\n`);
       const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
       await downloadBlobWithCredits(blob, `${vehicleYftStem(choosePrimaryVehicleYft(entries)?.path) || fileSlug(selectedTexture.name)}-TRUE-LIVERY-REPACK.zip`, "textureeditor");
       setValidated(true); setNotice(`True Livery Repack validado: ${liveryRepackPlan.islands.length} ilhas, ${patchedDrawables.size} drawable(s), YTD ${liveryRepackPlan.resolution}² e template Photoshop incluído.`);
@@ -1143,7 +1143,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
       return;
     }
 
-    // For tiny native livery placeholders ATLAS can use the exact operation used in
+    // For tiny native livery placeholders RageCore can use the exact operation used in
     // DCC workflows: copy the clean base UV#1 into the shader livery channel UV#2.
     // Only meshes proven to consume the selected texture through DiffuseSampler2
     // are eligible. This prevents generic `blank` references from polluting the UV.
@@ -1228,7 +1228,7 @@ export function TextureReplacer({ onBack }: { onBack: () => void }) {
           else if (patchedDrawables.has(key)) zip.file(name, patchedDrawables.get(key)!);
           else zip.file(name, entry.bytes);
         }
-        zip.file("ATLAS_UV_BRIDGE.txt", `ATLAS Texture Studio
+        zip.file("RAGECORE_UV_BRIDGE.txt", `RageCore Texture Studio
 
 YTDs reconstruídos: ${[...rebuiltByEntry.keys()].map((path) => baseName(path)).join(", ")}
 ${uvBridgeDescriptions.length ? `UV Bridge: ${uvBridgeDescriptions.join(" · ")}
@@ -1255,7 +1255,7 @@ ${uvBridgeDescriptions.length ? `UV Bridge: ${uvBridgeDescriptions.join(" · ")}
     if (!selectedTexture) { setNotice("Selecione um slot para baixar o UVMap."); return; }
     const size = liveryRepackPlan?.resolution || 4096; const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
-    if (!selectedUvMeshes.length) { setNotice(`Nenhuma UV real vinculada ao slot ${selectedTexture.name}. O ATLAS não vai inventar um UVMap.`); return; }
+    if (!selectedUvMeshes.length) { setNotice(`Nenhuma UV real vinculada ao slot ${selectedTexture.name}. O RageCore não vai inventar um UVMap.`); return; }
     if (liveryRepackPlan) {
       ctx.clearRect(0, 0, size, size); drawOrganizedGuide(ctx, liveryRepackPlan, size, size, undefined, true);
       triggerCanvasDownload(canvas, `${fileSlug(selectedTexture.name)}-uv-organizado-${size}.png`);
@@ -1292,7 +1292,7 @@ ${uvBridgeDescriptions.length ? `UV Bridge: ${uvBridgeDescriptions.join(" · ")}
       {loading ? <ThoughtLine working label="Abrindo Texture Studio…" steps={["Lendo YTD", "Extraindo UV", "Preparando preview 3D"]} fontSize={12} showTimer/> : <><UploadCloud size={28}/><strong>Abra seu asset</strong><span>YFT, YDD ou OBJ + YTD · também aceita ZIP/OIV/RPF</span><b>{notice}</b></>}
     </button> : <div className="atlas-texture-editor">
       <header className="atlas-texture-toolbar">
-        <div><Layers3 size={16}/><span><small>ATLAS / DESIGN</small><strong>{sourceYtd ? baseName(sourceYtd.path) : "Texture Studio"}</strong></span></div>
+        <div><Layers3 size={16}/><span><small>RageCore / DESIGN</small><strong>{sourceYtd ? baseName(sourceYtd.path) : "Texture Studio"}</strong></span></div>
         <div className="atlas-texture-view-tabs">
           <button className={stageMode === "texture-uv" ? "active" : ""} onClick={() => setStageMode("texture-uv")}>Textura + UV</button>
           <button className={stageMode === "texture" ? "active" : ""} onClick={() => setStageMode("texture")}>Textura</button>
@@ -1329,8 +1329,8 @@ ${uvBridgeDescriptions.length ? `UV Bridge: ${uvBridgeDescriptions.join(" · ")}
           <section className="atlas-texture-selected">
             <span>SLOT SELECIONADO</span><strong>{selectedTexture?.name}</strong>
             <small>{selectedTexture ? `${selectedTexture.width}×${selectedTexture.height}${selectedWorkingSize?.upscaled ? ` → ${selectedWorkingSize.width}×${selectedWorkingSize.height}` : ""} · ${selectedTexture.formatName} · ${selectedTexture.mipLevels} mip(s)` : "—"}</small>
-            {selectedIsLivery && <div className="atlas-texture-native-livery"><b>LIVERY NATIVA · {uvChannelSummary}</b><span>{selectedUvBridge ? `UV Bridge automático: o placeholder está no DiffuseSampler2. O editor mostra a UV base limpa e, ao exportar, copia UV#${selectedUvBridge.plan.sourceChannel + 1} para UV#${selectedUvBridge.plan.targetChannel + 1} somente nos meshes de livery.` : isEditableNativeLiveryPlaceholder(selectedTexture, allNativeMeshes) ? "Este blank pequeno é o canvas real de livery ligado ao shader. A arte usa a convenção RAGE/DirectX sem flip vertical artificial." : "O ATLAS está usando o canal UV ligado a esta camada pelo shader, com a orientação nativa do jogo."}</span></div>}
-            {selectedTechnical && <div className="atlas-texture-tech-warning"><b>SLOT TÉCNICO</b><span>Este slot não está ligado ao sampler de livery. O ATLAS bloqueia somente estes placeholders realmente técnicos.</span></div>}
+            {selectedIsLivery && <div className="atlas-texture-native-livery"><b>LIVERY NATIVA · {uvChannelSummary}</b><span>{selectedUvBridge ? `UV Bridge automático: o placeholder está no DiffuseSampler2. O editor mostra a UV base limpa e, ao exportar, copia UV#${selectedUvBridge.plan.sourceChannel + 1} para UV#${selectedUvBridge.plan.targetChannel + 1} somente nos meshes de livery.` : isEditableNativeLiveryPlaceholder(selectedTexture, allNativeMeshes) ? "Este blank pequeno é o canvas real de livery ligado ao shader. A arte usa a convenção RAGE/DirectX sem flip vertical artificial." : "O RageCore está usando o canal UV ligado a esta camada pelo shader, com a orientação nativa do jogo."}</span></div>}
+            {selectedTechnical && <div className="atlas-texture-tech-warning"><b>SLOT TÉCNICO</b><span>Este slot não está ligado ao sampler de livery. O RageCore bloqueia somente estes placeholders realmente técnicos.</span></div>}
             <button disabled={selectedTechnical || Boolean(liveryRepackPlan)} onClick={() => replacementInputRef.current?.click()}><UploadCloud size={15}/>{liveryRepackPlan ? "Finalize/cancele o UV Repack" : selectedTechnical ? "Escolha outro slot" : selectedReplacement ? "Trocar esta textura" : "Colocar textura"}</button>
             <button className="secondary" onClick={downloadCurrentUvMap}><Download size={15}/>Baixar UVMap</button>
             {selectedReplacement && !liveryRepackPlan && <><div className="atlas-texture-transform"><div><span><Move size={12}/> POSIÇÃO</span><button type="button" onClick={() => { if (!selectedKey) return; setTextureTransforms((current) => ({ ...current, [selectedKey]: DEFAULT_TEXTURE_TRANSFORM })); }}>Resetar</button></div><div className="atlas-texture-transform-grid"><label>X<input type="number" step="1" value={Math.round(selectedTransform.x * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const x = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, x } })); }}/><em>%</em></label><label>Y<input type="number" step="1" value={Math.round(selectedTransform.y * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const y = Math.max(-300, Math.min(300, Number(event.target.value) || 0)) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, y } })); }}/><em>%</em></label></div><label className="atlas-texture-scale"><span>Escala <b>{Math.round(selectedTransform.scale * 100)}%</b></span><input type="range" min="10" max="300" step="1" value={Math.round(selectedTransform.scale * 100)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { if (!selectedKey) return; const scale = Number(event.target.value) / 100; setTextureTransforms((current) => ({ ...current, [selectedKey]: { ...selectedTransform, scale } })); }}/></label><small>Arraste a textura diretamente no canvas para posicionar sobre a UV real.</small></div><button className="secondary" onClick={removeReplacement}>Restaurar original</button></>}
@@ -1356,7 +1356,7 @@ ${uvBridgeDescriptions.length ? `UV Bridge: ${uvBridgeDescriptions.join(" · ")}
             <div><Check size={14}/><span><b>{liveryRepackPlan ? "YFT + YTD pareados" : "FiveM Safe"}</b><small>{liveryRepackPlan ? "O novo layout só é exportado quando TEXCOORD do drawable e a textura do YTD são reconstruídos juntos. Vértices XYZ, faces, normais, skeleton e materiais ficam intactos." : selectedUvBridge ? `UV Bridge ativo: somente o canal UV#${selectedUvBridge.plan.targetChannel + 1} dos meshes de livery será corrigido com UV#${selectedUvBridge.plan.sourceChannel + 1}; geometria, materiais e skeleton permanecem intactos.` : "A textura é exportada sobre a UV nativa. Sem UV Bridge, YFT/YDD permanecem byte-a-byte e o slot mantém formato/mipmaps nativos."}</small></span></div>
             {!liveryRepackPlan && <label className="atlas-texture-export-scope"><span>ALTERAR NO YTD</span><select value={exportScope} onChange={(event: React.ChangeEvent<HTMLSelectElement>) => setExportScope(event.target.value as ExportScope)}><option value="selected">Somente slot selecionado</option><option value="changed">Todos os slots alterados</option></select></label>}
             <button className="tool-primary" disabled={liveryRepackPlan ? (!sourceYtd || exporting || liveryRepackPlan.ambiguousCount > 0 || !liveryRepackValidation?.ok || Boolean(liveryRepackPatches?.issues.length) || !liveryRepackPatches?.byFile.size) : ((exportScope === "selected" ? !canExportSelected : !changedCount) || !sourceYtd || exporting)} onClick={() => void exportYtd()}>{exporting ? <LoaderCircle className="spin" size={15}/> : <Check size={15}/>} {exporting ? "Validando…" : liveryRepackPlan ? "Exportar YFT + YTD reorganizados" : exportScope === "selected" ? "Exportar FiveM Safe" : `Exportar ${changedCount} alterados`}</button>
-            {validated && <small><Check size={11}/> Reimportado e validado pelo parser ATLAS.</small>}
+            {validated && <small><Check size={11}/> Reimportado e validado pelo parser RageCore.</small>}
           </section>
           <details className="atlas-texture-files"><summary>Arquivos salvos</summary><UploadedFileLibrary compact title="Biblioteca" onOpen={openLibraryFile}/></details>
         </aside>
