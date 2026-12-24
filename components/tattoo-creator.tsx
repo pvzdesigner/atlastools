@@ -1424,7 +1424,7 @@ export function TattooCreator() {
         stream?.file(`${texture}.ytd`, ytd);
       }
       const rows = makeFrameworkRows(name, placed);
-      zip.file("fxmanifest.lua", `fx_version 'cerulean'\ngame 'gta5'\n\ndescription '${name} — tattoo pack built with ATLAS FiveM Tools'\n\nfiles { '${collection}.xml' }\ndata_file 'PED_OVERLAY_FILE' '${collection}.xml'\n`);
+      zip.file("fxmanifest.lua", `fx_version 'cerulean'\ngame 'gta5'\n\ndescription '${name} — tattoo pack built with RageCore FiveM Tools'\n\nfiles { '${collection}.xml' }\ndata_file 'PED_OVERLAY_FILE' '${collection}.xml'\n`);
       zip.file(`${collection}.xml`, buildOverlayXml(name, placed));
       const grouped = rows.map((row) => `    {\n        name = "${row.name}",\n        label = "${row.label.replace(/\"/g, "'")}",\n        hashMale = "${row.hashMale}",\n        hashFemale = "${row.hashFemale}",\n        zone = "${row.zone}",\n        collection = "${row.collection}"\n    },`).join("\n");
       zip.file("config_illenium.lua", `-- illenium-appearance / qbx / fivem-appearance\nATLAS_TATTOOS = {\n${grouped}\n}\nreturn ATLAS_TATTOOS\n`);
@@ -1435,7 +1435,7 @@ export function TattooCreator() {
       zip.file("config_menyoo.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<PedDecorations>\n${rows.map((row) => `  <Decoration><Collection>${row.collection}</Collection><Overlay>${row.hashMale}</Overlay><Zone>${row.zone}</Zone></Decoration>`).join("\n")}\n</PedDecorations>\n`);
       zip.file("config_tattoos.json", JSON.stringify({ resource: name, collection, tattoos: rows.map((row, i) => ({ ...row, gender: placed[i].target, male: placed[i].male, female: placed[i].female })) }, null, 2));
       zip.file("README.txt", [
-        `${name} — tattoo pack built with ATLAS FiveM Tools`, "", "INSTALL", `1. Coloque esta pasta em resources/ e adicione ensure ${name} ao server.cfg.`, "2. Faça restart completo do servidor para carregar o PedDecorationCollection.", "", "ARQUIVOS", `- ${collection}.xml — PedDecorationCollection`, "- stream/*.ytd — texturas BC3/DXT5 geradas pelo ATLAS", "- config_*.lua/xml/json — integrações", "", "IMPORTANTE", "Posicionamento: o ATLAS v8.14.8 usa um fluxo híbrido estilo Five Forge: o 3D serve para posicionar no corpo, a prévia UV 2D mostra a textura real da região selecionada e o uvPos GTA continua separado para o PedDecorationCollection. Ajustes avançados GTA X/Y continuam disponíveis no editor.",
+        `${name} — tattoo pack built with RageCore FiveM Tools`, "", "INSTALL", `1. Coloque esta pasta em resources/ e adicione ensure ${name} ao server.cfg.`, "2. Faça restart completo do servidor para carregar o PedDecorationCollection.", "", "ARQUIVOS", `- ${collection}.xml — PedDecorationCollection`, "- stream/*.ytd — texturas BC3/DXT5 geradas pelo RageCore", "- config_*.lua/xml/json — integrações", "", "IMPORTANTE", "Posicionamento: o RageCore v8.14.8 usa um fluxo híbrido estilo Five Forge: o 3D serve para posicionar no corpo, a prévia UV 2D mostra a textura real da região selecionada e o uvPos GTA continua separado para o PedDecorationCollection. Ajustes avançados GTA X/Y continuam disponíveis no editor.",
       ].join("\r\n"));
       setBuildProgress(88);
       const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } }, (metadata) => setBuildProgress(88 + Math.round(metadata.percent * 0.12)));
@@ -1458,7 +1458,7 @@ export function TattooCreator() {
     <div className="tattoo-creator tattoo-creator-v3">
       <div className="tattoo-main">
         <div className="tattoo-toolbar tattoo-toolbar-v2">
-          <div className="tattoo-brand-v2"><span className="tattoo-logo"><Scan size={17} /></span><div><strong>{t("tattooTitle")}</strong><small>ATLAS PED DECORATION STUDIO</small></div><b>PRO</b></div>
+          <div className="tattoo-brand-v2"><span className="tattoo-logo"><Scan size={17} /></span><div><strong>{t("tattooTitle")}</strong><small>RageCore PED DECORATION STUDIO</small></div><b>PRO</b></div>
           <div className="tattoo-gender-v2">
             <button className={gender === "male" ? "active" : ""} onClick={() => setGender("male")}><UserRound size={14} /> {text.male}</button>
             <button className={gender === "female" ? "active" : ""} onClick={() => setGender("female")}><UsersRound size={14} /> {text.female}</button>
@@ -1533,7 +1533,7 @@ export function TattooCreator() {
           <button className="tattoo-build" disabled={!tattoos.some((item) => item.placed) || building} onClick={buildPack}>{building ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />} {building ? `Gerando ${buildProgress}%` : t("buildTattoo")}</button>
           {building && <div className="tattoo-build-progress"><span style={{ width: `${buildProgress}%` }} /></div>}
           {buildError && <div className="tattoo-build-error">{buildError}</div>}
-          <small className="tattoo-success-note">O ATLAS agora gera o YTD DXT5 dentro do navegador usando o template RSC7 do pack de referência.</small>
+          <small className="tattoo-success-note">O RageCore agora gera o YTD DXT5 dentro do navegador usando o template RSC7 do pack de referência.</small>
         </section>
       </aside>
     </div>

@@ -207,7 +207,7 @@ async function migrateCoreKeyTable(sql: SqlClient) {
   await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`;
   await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
   await sql`ALTER TABLE atlas_access_keys ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ`;
-  await sql`UPDATE atlas_access_keys SET client_name = COALESCE(NULLIF(BTRIM(discord_username), ''), 'Usuário ATLAS') WHERE client_name IS NULL OR BTRIM(client_name) = ''`;
+  await sql`UPDATE atlas_access_keys SET client_name = COALESCE(NULLIF(BTRIM(discord_username), ''), 'Usuário RageCore') WHERE client_name IS NULL OR BTRIM(client_name) = ''`;
   await sql`ALTER TABLE atlas_access_keys ALTER COLUMN client_name SET NOT NULL`;
 
   // Índices melhoram consulta, mas uma falta de privilégio para CREATE INDEX não deve
@@ -264,7 +264,7 @@ async function bestEffortSchema(label: string, task: () => Promise<unknown>) {
   try {
     await task();
   } catch (error) {
-    console.warn(`ATLAS optional schema step failed: ${label}`, error instanceof Error ? error.message : "unknown");
+    console.warn(`RageCore optional schema step failed: ${label}`, error instanceof Error ? error.message : "unknown");
   }
 }
 
@@ -542,7 +542,7 @@ export async function issueAccessKey(discordUserId: string, discordUsername: str
       await sql`INSERT INTO atlas_credit_transactions (id, access_key_id, discord_user_id, delta, balance_after, reason) VALUES (${randomUUID()}, ${id}, ${discordUserId}, ${credits}, ${credits}, ${`grant:${planTier}:${durationCode}`})`;
     } catch (error) {
       // A key já foi criada. Falha de auditoria de créditos não pode transformar uma emissão válida em erro 500.
-      console.warn("ATLAS credit transaction audit failed after key issue", error instanceof Error ? error.message : "unknown");
+      console.warn("RageCore credit transaction audit failed after key issue", error instanceof Error ? error.message : "unknown");
     }
   }
   return { accessKey, record: toRecord(rows[0]) };
@@ -685,7 +685,7 @@ export async function issueStockAccessKeysBatch(batches: Array<{ planTier: strin
         }
       }
     } catch (error) {
-      console.warn('ATLAS stock credit audit failed after key batch issue', error instanceof Error ? error.message : 'unknown');
+      console.warn('RageCore stock credit audit failed after key batch issue', error instanceof Error ? error.message : 'unknown');
     }
   }
 
@@ -703,7 +703,7 @@ export async function issueStockAccessKeysBatch(batches: Array<{ planTier: strin
   return { total, groups };
 }
 
-export async function ensureFreeAccessForClerkUser(clerkUserId: string, clientName = "Usuário ATLAS", referralCode?: string | null) {
+export async function ensureFreeAccessForClerkUser(clerkUserId: string, clientName = "Usuário RageCore", referralCode?: string | null) {
   await ensureKeySchema();
   const sql = getSql();
   const pseudoDiscordId = `clerk:${clerkUserId}`;
@@ -718,7 +718,7 @@ export async function ensureFreeAccessForClerkUser(clerkUserId: string, clientNa
   if (existing[0]) {
     const rows = await sql`
       UPDATE atlas_access_keys
-      SET clerk_user_id = ${clerkUserId}, client_name = ${String(clientName).slice(0,80) || "Usuário ATLAS"}, last_used_at = NOW(), updated_at = NOW()
+      SET clerk_user_id = ${clerkUserId}, client_name = ${String(clientName).slice(0,80) || "Usuário RageCore"}, last_used_at = NOW(), updated_at = NOW()
       WHERE id = ${String(existing[0].id)}
       RETURNING *
     ` as unknown as Record<string, unknown>[];
@@ -733,7 +733,7 @@ export async function ensureFreeAccessForClerkUser(clerkUserId: string, clientNa
       id, discord_user_id, discord_username, client_name, clerk_user_id, key_digest, key_hint,
       active, session_version, duration_code, plan_tier, credits_balance, credits_granted, expires_at, last_used_at
     ) VALUES (
-      ${id}, ${pseudoDiscordId}, ${"clerk_user"}, ${String(clientName).slice(0,80) || "Usuário ATLAS"}, ${clerkUserId},
+      ${id}, ${pseudoDiscordId}, ${"clerk_user"}, ${String(clientName).slice(0,80) || "Usuário RageCore"}, ${clerkUserId},
       ${hashAccessKey(hiddenKey)}, ${"FREE"}, TRUE, 1, ${"credits"}, ${"free"}, ${welcomeCredits}, ${welcomeCredits}, NULL, NOW()
     )
     RETURNING *
@@ -744,7 +744,7 @@ export async function ensureFreeAccessForClerkUser(clerkUserId: string, clientNa
       VALUES (${randomUUID()}, ${id}, ${pseudoDiscordId}, ${welcomeCredits}, ${welcomeCredits}, ${"welcome:clerk:first-login"})
     `;
   } catch (error) {
-    console.warn("ATLAS welcome credit audit failed", error instanceof Error ? error.message : "unknown");
+    console.warn("RageCore welcome credit audit failed", error instanceof Error ? error.message : "unknown");
   }
   if (referralCode) await claimReferralForNewUser(clerkUserId, referralCode).catch(() => null);
   return toRecord(rows[0]);
@@ -978,7 +978,7 @@ export async function getCreditWalletBalance(discordUserId: string) {
     // A carteira de packs é complementar. Banco antigo pode ainda não ter essa tabela,
     // e isso NÃO pode transformar uma /gerarkey já criada em erro 500.
     if (isMissingSchemaError(error) || code === "42501") {
-      console.warn("ATLAS optional credit wallet unavailable; continuing with balance 0", error instanceof Error ? error.message : "unknown");
+      console.warn("RageCore optional credit wallet unavailable; continuing with balance 0", error instanceof Error ? error.message : "unknown");
       return 0;
     }
     throw error;
@@ -1437,7 +1437,7 @@ function toReviewRecord(row: Record<string, unknown>): ReviewRecord {
     id: String(row.id),
     clerkUserId: String(row.clerk_user_id),
     accessKeyId: String(row.access_key_id),
-    displayName: String(row.display_name || "Criador ATLAS"),
+    displayName: String(row.display_name || "Criador RageCore"),
     planTier: normalizePlanTier(String(row.plan_tier || "basic")),
     rating: Math.max(1, Math.min(5, Number(row.rating || 5))),
     body: String(row.body || ""),
@@ -1602,7 +1602,7 @@ export async function saveAtlasProject(accessKeyIdValue: string, kindValue: stri
   const sql = getSql();
   const accessKeyId = String(accessKeyIdValue).trim().slice(0, 100);
   const kind = String(kindValue).trim().replace(/[^a-z0-9_-]/gi, "").slice(0, 40) || "project";
-  const name = String(nameValue).trim().slice(0, 90) || "Projeto ATLAS";
+  const name = String(nameValue).trim().slice(0, 90) || "Projeto RageCore";
   const id = randomUUID();
   const payload = JSON.stringify(payloadValue ?? {});
   const rows = await sql`
