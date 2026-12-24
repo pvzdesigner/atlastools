@@ -14,6 +14,8 @@ function normalizeOrigin(value?: string | null) {
 
 const authorizedParties = Array.from(new Set([
   normalizeOrigin(process.env.NEXT_PUBLIC_APP_URL),
+  "https://atlastools.vercel.app",
+  "https://ragecoretools.vercel.app",
   normalizeOrigin(process.env.VERCEL_PROJECT_PRODUCTION_URL),
   normalizeOrigin(process.env.VERCEL_URL),
   ...(process.env.NODE_ENV !== "production" ? ["http://localhost:3000", "http://127.0.0.1:3000"] : []),

@@ -1,5 +1,5 @@
 {
-  "name": "atlas-fivem-tools",
+  "name": "ragecore",
   "version": "8.36.18",
   "private": true,
   "scripts": {
@@ -15,7 +15,7 @@
     "test:ped": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-ped-studio.ts",
     "security:scan": "node scripts/security-scan.mjs",
     "security:audit": "npm run security:scan && npm audit --omit=dev --audit-level=high",
-    "prebuild": "npm run security:scan",
+    "prebuild": "node scripts/restore-brand-assets.mjs && npm run security:scan",
     "test:pedtextures": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-ped-textures.ts",
     "test:developer": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-developer-suite.ts",
     "test:ui": "node scripts/ui-regression-check.mjs",

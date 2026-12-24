@@ -11,7 +11,7 @@ if (!applicationId || !botToken) {
 const commands = [
   {
     name: "gerarkey",
-    description: "Gera uma nova key do ATLAS sem invalidar as anteriores.",
+    description: "Gera uma nova key do RageCore sem invalidar as anteriores.",
     type: 1,
     dm_permission: false,
     options: [
@@ -27,7 +27,7 @@ const commands = [
   },
   {
     name: "statuskey",
-    description: "Mostra se sua key do ATLAS está ativa.",
+    description: "Mostra se sua key do RageCore está ativa.",
     type: 1,
     dm_permission: false,
   },

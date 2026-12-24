@@ -1,5 +1,5 @@
 import nacl from "tweetnacl";
-import { generateAccessKey, hashAccessKey, keyHint, normalizeAccessKey } from "../lib/auth/keys";
+import { isAccessKeyFormat, generateAccessKey, hashAccessKey, keyHint, normalizeAccessKey } from "../lib/auth/keys";
 import { verifyDiscordSignature } from "../lib/discord/verify";
 
 process.env.KEY_PEPPER = "test-key-pepper-with-at-least-thirty-two-characters";
@@ -8,9 +8,12 @@ process.env.SESSION_SECRET = "test-session-secret-with-at-least-thirty-two-chars
 const keys = new Set<string>();
 for (let index = 0; index < 500; index += 1) {
   const key = generateAccessKey();
-  if (!/^ATL-[A-Z2-9]{5}(?:-[A-Z2-9]{5}){3}$/.test(key)) throw new Error(`Formato inválido: ${key}`);
+  if (!/^RAGECORE-[A-Z2-9]{4}-[A-Z2-9]{5}-[A-Z2-9]{4}$/.test(key)) throw new Error(`Formato inválido: ${key}`);
   if (keys.has(key)) throw new Error("Key duplicada no teste.");
-  if (keyHint(key).length !== 5) throw new Error("Hint inválido.");
+  if (keyHint(key).length !== 4) throw new Error("Hint inválido.");
+  if (!isAccessKeyFormat(key)) throw new Error("Key nova recusada.");
+  if (!isAccessKeyFormat("ATL-ABCDE-FGHJK-LMNPQ-RSTUV") || keyHint("ATL-ABCDE-FGHJK-LMNPQ-RSTUV") !== "RSTUV") throw new Error("Key antiga recusada.");
+  if (isAccessKeyFormat("RAGECORE-ABC-DEFGH-JKLM")) throw new Error("Formato inválido aceito.");
   keys.add(key);
 }
 

@@ -14,7 +14,7 @@ import BorderGlowImpl from "./BorderGlow/BorderGlow";
 import LightRaysImpl from "./LightRays/LightRays";
 import CircularGalleryImpl from "./CircularGallery/CircularGallery";
 
-// React Bits JS-CSS registry components are plain JavaScript. In an ATLAS build
+// React Bits JS-CSS registry components are plain JavaScript. In an RageCore build
 // with `allowJs: true` + `strict: true`, TypeScript can infer overly narrow
 // prop contracts from JS default values (for example `overlayContent = null`)
 // or mark destructured props without defaults as required. The runtime APIs are

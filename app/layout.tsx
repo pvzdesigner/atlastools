@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { ragecoreClerkAppearance } from "@/lib/clerk-appearance";
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { LanguageProvider } from "@/components/language-provider";
@@ -10,10 +11,10 @@ const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://atlastools.vercel.app"),
-  title: "ATLAS Tools | Ferramentas para FiveM, UV Map e Assets",
+  title: "RageCore | Ferramentas para FiveM, UV Map e Assets",
   description:
     "Suíte online para criadores de FiveM editarem UV Maps, texturas, veículos, roupas, tatuagens, props e outros assets com preview 3D e exportação.",
-  applicationName: "ATLAS Tools",
+  applicationName: "RageCore",
   alternates: {
     canonical: "/",
   },
@@ -29,16 +30,16 @@ export const metadata: Metadata = {
     type: "website",
     locale: "pt_BR",
     url: "/",
-    siteName: "ATLAS Tools",
-    title: "ATLAS Tools | Ferramentas para FiveM, UV Map e Assets",
+    siteName: "RageCore",
+    title: "RageCore | Ferramentas para FiveM, UV Map e Assets",
     description:
       "Edite UV Maps, texturas, veículos, roupas, tatuagens, props e outros assets FiveM direto no navegador.",
-    images: [{ url: "/atlas-logo.png", alt: "ATLAS Tools" }],
+    images: [{ url: "/ragecore-logo.png", alt: "RageCore" }],
   },
   icons: {
-    icon: "/atlas-logo.png",
-    shortcut: "/atlas-logo.png",
-    apple: "/atlas-logo.png",
+    icon: [{ url: "/ragecore.svg", type: "image/svg+xml" }, { url: "/favicon.ico" }],
+    shortcut: "/favicon.ico",
+    apple: "/ragecore-logo.png",
   },
 };
 
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className={`${geist.variable} ${geistMono.variable}`}>
         {isClerkConfigured() ? (
           <ClerkProvider
+            appearance={ragecoreClerkAppearance}
             signInUrl="/sign-in"
             signInFallbackRedirectUrl="/"
             signUpFallbackRedirectUrl="/"

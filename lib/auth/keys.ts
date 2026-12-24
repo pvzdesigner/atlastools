@@ -19,17 +19,28 @@ export function normalizeAccessKey(value: string) {
     .replace(/[\s\u200B-\u200D\uFEFF]+/g, "");
 }
 
-export function generateAccessKey() {
-  const bytes = randomBytes(20);
-  const groups: string[] = [];
-  for (let group = 0; group < 4; group += 1) {
+/** Formato atual das keys: RAGECORE-XXXX-XXXXX-XXXX (65 bits aleatórios). */
+const KEY_GROUPS = [4, 5, 4] as const;
+const CURRENT_KEY_PATTERN = /^RAGECORE-[A-Z2-9]{4}-[A-Z2-9]{5}-[A-Z2-9]{4}$/;
+/** Keys emitidas antes da marca RageCore. Continuam válidas até o próprio vencimento. */
+const LEGACY_KEY_PATTERN = /^ATL-[A-Z2-9]{5}(?:-[A-Z2-9]{5}){3}$/;
+
+export function isAccessKeyFormat(value: string) {
+  const key = normalizeAccessKey(value);
+  return CURRENT_KEY_PATTERN.test(key) || LEGACY_KEY_PATTERN.test(key);
+}
+
+export function generateAccessKey(): string {
+  const bytes = randomBytes(KEY_GROUPS.reduce((sum, size) => sum + size, 0));
+  let cursor = 0;
+  const groups = KEY_GROUPS.map((size) => {
     let part = "";
-    for (let index = 0; index < 5; index += 1) {
-      part += KEY_ALPHABET[bytes[group * 5 + index] & 31];
-    }
-    groups.push(part);
-  }
-  return `ATL-${groups.join("-")}`;
+    for (let index = 0; index < size; index += 1) part += KEY_ALPHABET[bytes[cursor++] & 31];
+    return part;
+  });
+  // "FREE" é o marcador interno de conta gratuita em key_hint; nunca pode ser o final de uma key.
+  if (groups[groups.length - 1] === "FREE") return generateAccessKey();
+  return ["RAGECORE", ...groups].join("-");
 }
 
 export function hashAccessKey(value: string) {
@@ -39,7 +50,7 @@ export function hashAccessKey(value: string) {
 }
 
 export function keyHint(value: string) {
-  return normalizeAccessKey(value).slice(-5);
+  return normalizeAccessKey(value).split("-").pop()!.slice(-5);
 }
 
 export function hashRateLimitIdentity(value: string) {

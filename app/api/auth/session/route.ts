@@ -16,14 +16,14 @@ export async function GET() {
       const { userId } = await auth();
       if (userId) {
         const referralCode = (await cookies()).get("atlas_ref")?.value || null;
-        access = await ensureFreeAccessForClerkUser(userId, "Usuário ATLAS", referralCode);
+        access = await ensureFreeAccessForClerkUser(userId, "Usuário RageCore", referralCode);
       }
     }
     if (access) {
       const [packCreditsBalance, referralCreditsBalance] = await Promise.all([
         getCreditWalletBalance(access.discordUserId),
         getReferralWalletBalance(access.clerkUserId).catch((error) => {
-          console.warn("ATLAS referral wallet unavailable during session", error instanceof Error ? error.message : "unknown");
+          console.warn("RageCore referral wallet unavailable during session", error instanceof Error ? error.message : "unknown");
           return 0;
         }),
       ]);
@@ -48,7 +48,7 @@ export async function GET() {
     response.cookies.set(ACCESS_COOKIE, "", { ...accessCookieOptions, maxAge: 0 });
     return response;
   } catch (error) {
-    console.error("ATLAS session check error", error instanceof Error ? error.message : "unknown");
+    console.error("RageCore session check error", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ active: false }, { status: 503 });
   }
 }

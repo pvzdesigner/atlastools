@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     if (!accessKey) return Response.json({ ok: false, error: "A key não pôde ser recuperada." }, { status: 500 });
     return Response.json({ ok: true, status: "paid", key: accessKey, delivered: Boolean(sale.delivered_at) });
   } catch (error) {
-    console.error("ATLAS Zyro status error", error instanceof Error ? error.message : "unknown");
+    console.error("RageCore Zyro status error", error instanceof Error ? error.message : "unknown");
     return Response.json({ ok: false, error: "Não foi possível consultar o pedido." }, { status: 500 });
   }
 }

@@ -10,7 +10,7 @@ function number(value: number) {
 
 export function buildObj(meshes: ParsedMesh[], assetName: string) {
   const lines: string[] = [
-    `# ${assetName} — exported by ATLAS`,
+    `# ${assetName} — exported by RageCore`,
     `mtllib ${clean(assetName)}.mtl`,
     "",
   ];
@@ -44,7 +44,7 @@ export function buildObj(meshes: ParsedMesh[], assetName: string) {
 
 export function buildMtl(meshes: ParsedMesh[]) {
   const seen = new Set<string>();
-  const lines = ["# Materials exported by ATLAS", ""];
+  const lines = ["# Materials exported by RageCore", ""];
   for (const mesh of meshes) {
     const material = clean(mesh.materialName);
     if (seen.has(material)) continue;
