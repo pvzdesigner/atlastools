@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Archive, BadgeDollarSign, BookOpen, Box, CarFront, Check, Coins, Copy, Download, FileImage, Gift, Grid3X3, Layers3, LoaderCircle, LockKeyhole, MessageSquareText, Palette, Rotate3D, Search, ShieldCheck, Shirt, Sparkles, Users, Zap } from "lucide-react";
 import { ATLAS_TOOL_CREDIT_COSTS, canUseTool, creditCostForTool, isUnlimitedTool, minimumPlanLabel } from "@/lib/plans";
 import { BrandMark } from "./brand-mark";
@@ -8,7 +8,7 @@ import { LanguageSwitcher, useAtlasLanguage, type AtlasLanguage } from "./langua
 import { usePerformanceMode } from "./use-performance-mode";
 import { ClerkAccountButton } from "./clerk-auth-controls";
 import { AccountLicenseMenu, GuidesPage, PricingPage, ReviewsPage, type HubPage, type HubUser } from "./hub-pages";
-import { BorderGlow, GlassSurface, GooeyNav, ShapeBlur, SpotlightCard, TargetCursor } from "./react-bits/compat";
+import { GlassSurface, GooeyNav, SpotlightCard, TargetCursor } from "./react-bits/compat";
 
 const discordUrl = "https://discord.gg/BefrBmvtv6";
 
@@ -18,40 +18,54 @@ type IconName = "box" | "image" | "grid" | "palette" | "rotate" | "zap" | "downl
 type Tool = { id: AtlasToolId; title: string; description: string; status: "LIVE" | "BETA" | "NEW"; icon: IconName; section: Section; tags: string[]; feature?: boolean };
 
 const tools: Tool[] = [
-  { id: "vehicle", title: "Vehicle Editor", description: "Inspecione o veículo ao vivo, remova peças, configure blindagem, ajuste LODs e exporte o resource sem misturar edição de textura.", status: "LIVE", icon: "car", section: "shield", tags: ["PARTS", "ARMOR", "YFT"] },
-  { id: "handlinglab", title: "RageCore Handling Lab", description: "Edite handling.meta em modo Basic ou Advanced, compare veículos, aplique presets, valide e exporte preservando entradas não alteradas.", status: "LIVE", icon: "car", section: "shield", tags: ["HANDLING.META", "PHYSICS", "DIFF"] },
-  { id: "vehiclepack", title: "Vehicle Pack Builder", description: "Importe vários veículos, agrupe YFT/YTD/META e revise o carro selecionado antes de gerar um pack FiveM organizado.", status: "LIVE", icon: "car", section: "assets", tags: ["ZIP", "YFT", "YTD"] },
-  { id: "sirens", title: "Siren Studio", description: "Monte padrões de luz em 32 etapas, importe carcols.meta, visualize o veículo e gere o sequencer pronto para FiveM.", status: "NEW", icon: "zap", section: "assets", tags: ["CARCOLS", "SIREN", "32 STEP"] },
-  { id: "clothingstudio", title: "RageCore Clothing Studio", description: "Catálogo e criação de packs de roupas em um workspace mais limpo, sem editor de Ped ou pintura de textura.", status: "LIVE", icon: "shirt", section: "assets", tags: ["CATALOG", "YDD", "PACK"] },
-  { id: "tattoo", title: "Tattoo Creator", description: "Crie tattoos nos corpos masculino/feminino e gere o pack FiveM. PRO+ exporta sem gastar créditos.", status: "BETA", icon: "layers", section: "assets", tags: ["PED", "YTD"] },
-  { id: "weapons", title: "Weapon Studio", description: "Arsenal local, preview 3D, UV, camadas de textura e exportação Replace Vanilla em um único fluxo.", status: "LIVE", icon: "zap", section: "assets", tags: ["WEAPONS", "PNG", "UV"] },
-  { id: "textureeditor", title: "Texture Studio", description: "Edite a livery pela camada real do YTD: o RageCore detecta o slot e o canal UV nativo, mostra o wireframe correto, posiciona sua arte com preview 3D ao vivo e exporta sem inventar UV.", status: "LIVE", icon: "image", section: "assets", tags: ["YFT", "YTD", "UV REAL"] },
-  { id: "extractor", title: "Asset Extractor", description: "Inspecione YDD/YDR/YFT/YTD e extraia OBJ, UV, PNG ou DDS sem alterar o asset original.", status: "LIVE", icon: "box", section: "assets", tags: ["YDD", "YDR", "OBJ"] },
-  { id: "xray", title: "RageCore X-Ray", description: "Analise dependências, arquivos órfãos, duplicados e risco de remoção dentro do resource.", status: "LIVE", icon: "doctor", section: "shield", tags: ["DEPENDENCIES", "SCAN", "SAFE DELETE"] },
-  { id: "addon", title: "GTA5-Mods → FiveM", description: "Cole o link, extraia formatos compatíveis e gere o addon FiveM organizado automaticamente.", status: "LIVE", icon: "download", section: "core", tags: ["ADD-ON", "RESOURCE"] },
-  { id: "rpfconverter", title: "DLC.RPF Converter", description: "Abra dlc.rpf, navegue por RPFs internos e extraia assets compatíveis para FiveM.", status: "LIVE", icon: "archive", section: "core", tags: ["RPF7", "DLC", "FIVEM"] },
-  { id: "textures", title: "YTD Texture Explorer", description: "Abra um YTD, visualize todas as texturas e extraia PNG/DDS em lote.", status: "LIVE", icon: "image", section: "assets", tags: ["YTD", "DDS"] },
-  { id: "files", title: "Biblioteca de Arquivos", description: "Reutilize uploads salvos localmente no navegador, pesquise assets e mantenha seus arquivos de trabalho organizados.", status: "NEW", icon: "archive", section: "core", tags: ["STORAGE", "LOCAL", "FILES"] },
-  { id: "doctor", title: "Resource Doctor", description: "Encontre manifest ausente, META não declarado, pares quebrados e arquivos pesados.", status: "LIVE", icon: "doctor", section: "shield", tags: ["REPAIR", "SCAN"] },
-  { id: "builder", title: "Resource Builder", description: "Transforme arquivos soltos, ZIPs ou pastas em uma estrutura limpa com fxmanifest.", status: "LIVE", icon: "package", section: "core", tags: ["BUILD", "FXMANIFEST"] },
-  { id: "optimiser", title: "RageCore Optimiser", description: "Um único optimizador para veículos, mapas/MLOs e resources, com ações conservadoras e relatório.", status: "LIVE", icon: "zap", section: "core", tags: ["CAR", "MAP", "MEMORY"] },
-  { id: "manifest", title: "Manifest", description: "Gere o fxmanifest.lua a partir da pasta, confira um existente ou baixe um resource base.", status: "NEW", icon: "package", section: "core", tags: ["FXMANIFEST"] },
-  { id: "luaperf", title: "Desempenho Lua", description: "Encontre loops por quadro, natives pesadas e eventos em excesso. Lê também o resmon.", status: "NEW", icon: "zap", section: "core", tags: ["LUA", "RESMON"] },
+  { id: "vehicle", title: "Vehicle Editor", description: "Clique direto nos vidros, escolha o nível de blindagem e exporte o carro pronto para o servidor.", status: "LIVE", icon: "car", section: "shield", tags: ["PARTS", "ARMOR", "YFT"] },
+  { id: "handlinglab", title: "RageCore Handling Lab", description: "Ajuste o handling.meta no modo básico ou avançado e compare veículos antes de salvar.", status: "LIVE", icon: "car", section: "shield", tags: ["HANDLING.META", "PHYSICS", "DIFF"] },
+  { id: "vehiclepack", title: "Vehicle Pack Builder", description: "Junte vários carros, revise cada um em 3D e gere um pack FiveM organizado.", status: "LIVE", icon: "car", section: "assets", tags: ["ZIP", "YFT", "YTD"] },
+  { id: "sirens", title: "Siren Studio", description: "Desenhe padrões de giroflex em 32 etapas e exporte o carcols.meta pronto.", status: "NEW", icon: "zap", section: "assets", tags: ["CARCOLS", "SIREN", "32 STEP"] },
+  { id: "clothingstudio", title: "RageCore Clothing Studio", description: "Navegue pelo catálogo, pinte as peças e monte seu pack de roupas.", status: "LIVE", icon: "shirt", section: "assets", tags: ["CATALOG", "YDD", "PACK"] },
+  { id: "tattoo", title: "Tattoo Creator", description: "Envie seu PNG, posicione no corpo masculino ou feminino e gere o pack de tatuagens.", status: "BETA", icon: "layers", section: "assets", tags: ["PED", "YTD"] },
+  { id: "weapons", title: "Weapon Studio", description: "Catálogo de armas com preview 3D, UV e skins em PNG para Replace Vanilla.", status: "LIVE", icon: "zap", section: "assets", tags: ["WEAPONS", "PNG", "UV"] },
+  { id: "textureeditor", title: "Texture Studio", description: "Pinte a livery sobre a camada real do YTD, com UV nativo e preview 3D ao vivo.", status: "LIVE", icon: "image", section: "assets", tags: ["YFT", "YTD", "UV REAL"] },
+  { id: "extractor", title: "Asset Extractor", description: "Abra YDD, YDR, YFT e YTD e extraia OBJ, UV, PNG ou DDS sem tocar no original.", status: "LIVE", icon: "box", section: "assets", tags: ["YDD", "YDR", "OBJ"] },
+  { id: "xray", title: "RageCore X-Ray", description: "Mapeie dependências, arquivos órfãos e duplicados antes de remover qualquer coisa.", status: "LIVE", icon: "doctor", section: "shield", tags: ["DEPENDENCIES", "SCAN", "SAFE DELETE"] },
+  { id: "addon", title: "GTA5-Mods → FiveM", description: "Cole o link do mod e receba um addon FiveM organizado automaticamente.", status: "LIVE", icon: "download", section: "core", tags: ["ADD-ON", "RESOURCE"] },
+  { id: "rpfconverter", title: "DLC.RPF Converter", description: "Abra dlc.rpf, navegue pelos RPFs internos e extraia os assets para FiveM.", status: "LIVE", icon: "archive", section: "core", tags: ["RPF7", "DLC", "FIVEM"] },
+  { id: "textures", title: "YTD Texture Explorer", description: "Veja todas as texturas de um YTD e extraia PNG ou DDS em lote.", status: "LIVE", icon: "image", section: "assets", tags: ["YTD", "DDS"] },
+  { id: "files", title: "Biblioteca de Arquivos", description: "Seus uploads ficam salvos no navegador para reutilizar em qualquer módulo.", status: "NEW", icon: "archive", section: "core", tags: ["STORAGE", "LOCAL", "FILES"] },
+  { id: "doctor", title: "Resource Doctor", description: "Detecte manifest ausente, META não declarado, pares quebrados e arquivos pesados.", status: "LIVE", icon: "doctor", section: "shield", tags: ["REPAIR", "SCAN"] },
+  { id: "builder", title: "Resource Builder", description: "Transforme arquivos soltos, ZIPs ou pastas em um resource limpo com fxmanifest.", status: "LIVE", icon: "package", section: "core", tags: ["BUILD", "FXMANIFEST"] },
+  { id: "optimiser", title: "RageCore Optimiser", description: "Reduza peso de veículos, mapas e resources com ajustes conservadores e relatório.", status: "LIVE", icon: "zap", section: "core", tags: ["CAR", "MAP", "MEMORY"] },
+  { id: "manifest", title: "Manifest", description: "Gere ou confira o fxmanifest.lua a partir da pasta do resource.", status: "NEW", icon: "package", section: "core", tags: ["FXMANIFEST"] },
+  { id: "luaperf", title: "Desempenho Lua", description: "Encontre loops por quadro, natives pesadas e eventos em excesso, com leitura do resmon.", status: "NEW", icon: "zap", section: "core", tags: ["LUA", "RESMON"] },
   { id: "frameworks", title: "Frameworks", description: "QBCore, Qbox, ESX, vRP e Creative lado a lado, com bridge automática.", status: "NEW", icon: "grid", section: "core", tags: ["BRIDGE", "FRAMEWORK"] },
   { id: "converters", title: "Conversores", description: "Hash joaat, coordenadas em cinco formatos e tempo em milissegundos.", status: "NEW", icon: "grid", section: "core", tags: ["JOAAT", "COORDS"] },
-  { id: "scriptaudit", title: "Auditor de scripts", description: "Ache triggers abertos, SQL injection, webhooks e backdoors. Baixe a versão blindada.", status: "NEW", icon: "doctor", section: "shield", tags: ["LUA", "BACKDOOR"] },
-  { id: "servercfg", title: "Servidor", description: "Gere o server.cfg blindado, confira o atual e revise o txAdmin.", status: "NEW", icon: "package", section: "shield", tags: ["SERVER.CFG", "TXADMIN"] },
+  { id: "scriptaudit", title: "Auditor de scripts", description: "Ache triggers abertos, SQL injection, webhooks e backdoors e baixe a versão blindada.", status: "NEW", icon: "doctor", section: "shield", tags: ["LUA", "BACKDOOR"] },
+  { id: "servercfg", title: "Servidor", description: "Gere um server.cfg blindado, confira o atual e revise o txAdmin.", status: "NEW", icon: "package", section: "shield", tags: ["SERVER.CFG", "TXADMIN"] },
   { id: "eventguard", title: "Anticheat de eventos", description: "Resource pronto contra explosões, armas, entidades e tarefas forjadas.", status: "NEW", icon: "doctor", section: "shield", tags: ["ANTICHEAT", "EVENTOS"] },
-  { id: "escrow", title: "Escrow e anti-dump", description: "Decida o que fica editável e baixe o pacote pronto para o portal do Cfx.re.", status: "NEW", icon: "archive", section: "shield", tags: ["ESCROW", "ANTI-DUMP"] },
+  { id: "escrow", title: "Escrow e anti-dump", description: "Escolha o que fica editável e baixe o pacote pronto para o portal do Cfx.re.", status: "NEW", icon: "archive", section: "shield", tags: ["ESCROW", "ANTI-DUMP"] },
   { id: "metaarmor", title: "Blindagem por META", description: "Resistência no handling.meta e flags de vidro no vehicles.meta.", status: "NEW", icon: "car", section: "shield", tags: ["HANDLING", "VEHICLES.META"] },
-  { id: "compliance", title: "Regras do Cfx.re", description: "Marcas reais, mecânicas proibidas e pagamento fora da Tebex.", status: "NEW", icon: "grid", section: "shield", tags: ["CFX", "REGRAS"] },
-  { id: "uvmodel", title: "UV e modelo", description: "Mapa UV, modelo 3D com textura, ajuste de UV e exportação em PNG e OBJ.", status: "NEW", icon: "box", section: "assets", tags: ["UV", "OBJ", "PNG"] },
-  { id: "ytdstudio", title: "YTD Studio", description: "Extraia, troque e reduza texturas, com a memória de streaming ao vivo.", status: "NEW", icon: "image", section: "assets", tags: ["YTD", "STREAMING"] },
-  { id: "rageformats", title: "Formatos RAGE", description: "Tipo, edição, memória e integridade de qualquer arquivo do jogo.", status: "NEW", icon: "box", section: "assets", tags: ["RSC7", "FORMATO"] },
-  { id: "metaxml", title: "META e XML", description: "Valide com a linha exata do erro, formate e descubra o data_file.", status: "NEW", icon: "grid", section: "core", tags: ["META", "XML"] },
+  { id: "compliance", title: "Regras do Cfx.re", description: "Confira marcas reais, mecânicas proibidas e regras de pagamento da Tebex.", status: "NEW", icon: "grid", section: "shield", tags: ["CFX", "REGRAS"] },
+  { id: "uvmodel", title: "UV e modelo", description: "Veja o mapa UV e o modelo 3D texturizado, ajuste o UV e exporte PNG e OBJ.", status: "NEW", icon: "box", section: "assets", tags: ["UV", "OBJ", "PNG"] },
+  { id: "ytdstudio", title: "YTD Studio", description: "Extraia, troque e reduza texturas acompanhando a memória de streaming.", status: "NEW", icon: "image", section: "assets", tags: ["YTD", "STREAMING"] },
+  { id: "rageformats", title: "Formatos RAGE", description: "Tipo, versão, memória e integridade de qualquer arquivo do jogo.", status: "NEW", icon: "box", section: "assets", tags: ["RSC7", "FORMATO"] },
+  { id: "metaxml", title: "META e XML", description: "Valide META e XML com a linha exata do erro, formate e descubra o data_file.", status: "NEW", icon: "grid", section: "core", tags: ["META", "XML"] },
  ];
 
 const toolDescriptionsEn: Partial<Record<AtlasToolId, string>> = {
+  manifest: "Generate or check fxmanifest.lua from the resource folder.",
+  luaperf: "Find per-frame loops, heavy natives and excessive events, with resmon reading.",
+  frameworks: "QBCore, Qbox, ESX, vRP and Creative side by side, with automatic bridge.",
+  converters: "joaat hash, coordinates in five formats and time in milliseconds.",
+  scriptaudit: "Find open triggers, SQL injection, webhooks and backdoors, then download the hardened version.",
+  servercfg: "Generate a hardened server.cfg, check the current one and review txAdmin.",
+  eventguard: "Ready resource against forged explosions, weapons, entities and tasks.",
+  escrow: "Choose what stays editable and download the package ready for the Cfx.re portal.",
+  metaarmor: "Resistance in handling.meta and glass flags in vehicles.meta.",
+  compliance: "Check real brands, forbidden mechanics and Tebex payment rules.",
+  uvmodel: "View the UV map and textured 3D model, adjust UVs and export PNG and OBJ.",
+  ytdstudio: "Extract, replace and downscale textures while watching streaming memory.",
+  rageformats: "Type, version, memory and integrity of any game file.",
+  metaxml: "Validate META and XML with the exact error line, format and find the data_file.",
   files: "Reuse files saved locally in this browser across RageCore workflows.",
   sirens: "Build 32-step emergency light patterns, import carcols.meta and export a valid siren setting.",
   extractor: "Extract clothing UVs from YDD plus OBJ, PNG and DDS. For vehicles, use Organized UV in Vehicle Editor.",
@@ -76,6 +90,20 @@ const toolDescriptionsEn: Partial<Record<AtlasToolId, string>> = {
 };
 
 const toolDescriptionsEs: Partial<Record<AtlasToolId, string>> = {
+  manifest: "Genera o revisa el fxmanifest.lua desde la carpeta del resource.",
+  luaperf: "Encuentra bucles por frame, natives pesadas y eventos excesivos, con lectura del resmon.",
+  frameworks: "QBCore, Qbox, ESX, vRP y Creative lado a lado, con bridge automática.",
+  converters: "Hash joaat, coordenadas en cinco formatos y tiempo en milisegundos.",
+  scriptaudit: "Encuentra triggers abiertos, SQL injection, webhooks y backdoors y descarga la versión blindada.",
+  servercfg: "Genera un server.cfg blindado, revisa el actual y el txAdmin.",
+  eventguard: "Resource listo contra explosiones, armas, entidades y tareas falsificadas.",
+  escrow: "Elige qué queda editable y descarga el paquete listo para el portal de Cfx.re.",
+  metaarmor: "Resistencia en handling.meta y flags de cristales en vehicles.meta.",
+  compliance: "Revisa marcas reales, mecánicas prohibidas y reglas de pago de Tebex.",
+  uvmodel: "Ve el mapa UV y el modelo 3D texturizado, ajusta el UV y exporta PNG y OBJ.",
+  ytdstudio: "Extrae, cambia y reduce texturas viendo la memoria de streaming.",
+  rageformats: "Tipo, versión, memoria e integridad de cualquier archivo del juego.",
+  metaxml: "Valida META y XML con la línea exacta del error, formatea y descubre el data_file.",
   files: "Reutiliza archivos guardados localmente en este navegador dentro de RageCore.",
   sirens: "Crea patrones de luces de emergencia de 32 pasos, importa carcols.meta y exporta el ajuste de sirena.",
   extractor: "Extrae UV de ropa YDD además de OBJ, PNG y DDS. Para vehículos, usa UV Organizado en Vehicle Editor.",
@@ -124,17 +152,26 @@ function ToolIcon({ name }: { name: IconName }) {
 
 function creditText(balance: number, locale = "pt-BR") { return balance < 0 ? "∞ cr" : `${balance.toLocaleString(locale)} cr`; }
 
-function ToolCard({ tool, planTier, onOpen, opening }: { tool: Tool; planTier: string; onOpen: (id: AtlasToolId) => void; opening: boolean }) {
-  const { t } = useAtlasLanguage();
+function statusLabel(status: Tool["status"], language: AtlasLanguage) {
+  if (language === "pt-BR" || language === "es-ES") return status === "LIVE" ? "ATIVO" : status === "NEW" ? "NOVO" : "BETA";
+  return status;
+}
+
+function ToolCard({ tool, planTier, onOpen, opening, variant = "module", index = 0 }: { tool: Tool; planTier: string; onOpen: (id: AtlasToolId) => void; opening: boolean; variant?: "flagship" | "module"; index?: number }) {
+  const { t, language } = useAtlasLanguage();
   const unlocked = canUseTool(planTier, tool.id);
   const unlimited = isUnlimitedTool(planTier, tool.id);
   const cost = creditCostForTool(tool.id, planTier);
-  return <SpotlightCard className="v892-tool-spotlight" spotlightColor="rgba(242,240,234,0.099)">
-    <button className={`v7-tool-card ${tool.feature ? "v74-ai-feature-card" : ""} ${unlocked ? "" : "locked"}`} onClick={() => onOpen(tool.id)} disabled={opening}>
-      {tool.feature && <div className="v74-ai-card-orbit" aria-hidden><i/><i/><i/></div>}
-      <div className="v7-tool-card-top"><span className="v7-tool-icon"><ToolIcon name={tool.icon}/></span><div className="v7-card-badges">{!unlocked ? <b className="v7-plan-lock"><LockKeyhole size={11}/>{minimumPlanLabel(tool.id).replace("RageCore ", "")}+</b> : <b className="v7-credit-cost"><Coins size={11}/>{unlimited ? t("included") : cost === 0 ? t("free") : `${cost} cr/export`}</b>}<b className={`v7-status ${tool.status.toLowerCase()}`}>{tool.status}</b></div></div>
-      <div className="v7-tool-copy"><h3>{tool.title}</h3><p>{tool.description}</p></div>
-      <div className="v7-tool-bottom"><div>{tool.tags.slice(0,3).map(tag => <span key={tag}>{tag}</span>)}</div><i>{opening ? <LoaderCircle className="spin" size={15}/> : unlocked ? "↗" : <LockKeyhole size={14}/>}</i></div>
+  const flagship = variant === "flagship";
+  return <SpotlightCard className={`v892-tool-spotlight rc-card-spot ${flagship ? "rc-card-spot-flagship" : ""}`} spotlightColor="rgba(242,240,234,0.11)">
+    <button className={`v7-tool-card rc-card ${flagship ? "rc-card-flagship" : "rc-card-module"} ${unlocked ? "" : "locked"}`} onClick={() => onOpen(tool.id)} disabled={opening} data-tool={tool.id}>
+      <div className="rc-card-top">
+        <span className="rc-card-index">{String(index + 1).padStart(2, "0")}</span>
+        <span className="v7-tool-icon rc-card-icon"><ToolIcon name={tool.icon}/></span>
+        <div className="v7-card-badges rc-card-badges">{!unlocked ? <b className="v7-plan-lock"><LockKeyhole size={11}/>{minimumPlanLabel(tool.id).replace("RageCore ", "")}+</b> : <b className="v7-credit-cost"><Coins size={11}/>{unlimited ? t("included") : cost === 0 ? t("free") : `${cost} cr/export`}</b>}<b className={`v7-status rc-status ${tool.status.toLowerCase()}`}>{statusLabel(tool.status, language)}</b></div>
+      </div>
+      <div className="v7-tool-copy rc-card-copy"><h3>{tool.title}</h3><p>{tool.description}</p></div>
+      <div className="v7-tool-bottom rc-card-bottom"><div>{tool.tags.slice(0, 3).map(tag => <span key={tag}>{tag}</span>)}</div><i className="rc-card-open">{opening ? <LoaderCircle className="spin" size={15}/> : unlocked ? <>{flagship && <em>{t("deckOpen")}</em>}<span aria-hidden>↗</span></> : <LockKeyhole size={14}/>}</i></div>
     </button>
   </SpotlightCard>;
 }
@@ -200,30 +237,107 @@ function ReferralCard() {
   </SpotlightCard>;
 }
 
+const FLAGSHIP_IDS: AtlasToolId[] = ["vehicle", "tattoo", "clothingstudio", "vehiclepack"];
+const FLAGSHIP_LAUNCH: Array<{ id: AtlasToolId; key: string; icon: ReactNode }> = [
+  { id: "vehicle", key: "deckLaunchArmor", icon: <ShieldCheck size={15}/> },
+  { id: "tattoo", key: "deckLaunchTattoo", icon: <Layers3 size={15}/> },
+  { id: "clothingstudio", key: "deckLaunchClothing", icon: <Shirt size={15}/> },
+];
+
 function ToolsDashboard({ user, onOpen, creditError, openingTool }: { user: HubUser; onOpen: (tool: AtlasToolId) => void; creditError: string; openingTool: AtlasToolId | null }) {
   const { t, language, locale } = useAtlasLanguage();
-  const performance = usePerformanceMode();
   const localizedTools = useMemo(() => tools.map((tool) => localizeTool(tool, language)), [language]);
   const [query, setQuery] = useState("");
   const [section, setSection] = useState<"all" | Section>("all");
-  const visible = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    return localizedTools.filter(tool => (section === "all" || tool.section === section) && (!term || `${tool.title} ${tool.description} ${tool.tags.join(" ")}`.toLowerCase().includes(term)));
-  }, [query, section, localizedTools]);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const matches = (tool: Tool, term: string) => !term || `${tool.title} ${tool.description} ${tool.tags.join(" ")} ${tool.section}`.toLowerCase().includes(term);
+  const term = query.trim().toLowerCase();
+  const searched = useMemo(() => localizedTools.filter(tool => matches(tool, term)), [localizedTools, term]);
+  const visible = useMemo(() => searched.filter(tool => section === "all" || tool.section === section), [searched, section]);
+  const flagship = FLAGSHIP_IDS.map(id => visible.find(tool => tool.id === id)).filter((tool): tool is Tool => Boolean(tool));
+  const modules = visible.filter(tool => !FLAGSHIP_IDS.includes(tool.id));
+  const counts: Record<"all" | Section, number> = {
+    all: searched.length,
+    core: searched.filter(tool => tool.section === "core").length,
+    shield: searched.filter(tool => tool.section === "shield").length,
+    assets: searched.filter(tool => tool.section === "assets").length,
+  };
+  const tabs: Array<{ id: "all" | Section; label: string }> = [
+    { id: "all", label: t("deckTabAll") },
+    { id: "core", label: "Core" },
+    { id: "shield", label: "Shield" },
+    { id: "assets", label: "Assets" },
+  ];
+  const planName = user.planLabel.replace("RageCore ", "");
   return <>
-    <section className="v7-dashboard v892-dashboard">
-      {!performance.lite && <div className="v892-hub-shape" aria-hidden><ShapeBlur variation={0} pixelRatioProp={performance.pixelRatio} shapeSize={0.42} roundness={0.58} borderSize={0.035} circleSize={0.42} circleEdge={1}/></div>}
-      <div className="v7-hero-copy"><span className="v7-eyebrow"><i/> {t("workspace")}</span><h1>{t("workspaceTitle")}</h1><p>{t("workspaceText")}</p><div className="v7-hero-chips"><span>{user.planLabel}</span><span>{creditText(user.creditsBalance, locale)}</span><span>EXPORT CREDITS</span></div>{creditError && <div className="v7-credit-error">{creditError}</div>}</div>
-      <BorderGlow className="v892-command-glow" edgeSensitivity={34} glowColor="11 100 64" backgroundColor="#0e1114" borderRadius={18} glowRadius={26} glowIntensity={0.72} coneSpread={22} colors={["#f2f0ea", "#f2f0ea", "#f2f0ea"]}>
-        <div className="v7-command-card"><div className="v7-command-head"><span>{t("toolFinder")}</span><b>⌘ K</b></div><div className="v7-search"><Search size={17}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder={t("searchTool")}/></div><div className="v7-command-stats"><div><strong>FOCO</strong><small>workflows integrados</small></div><div><strong>{creditText(user.creditsBalance, locale)}</strong><small>{t("totalBalance")}</small></div><div><strong>{user.packCreditsBalance.toLocaleString(locale)}</strong><small>{t("packCredits")}</small></div></div></div>
-      </BorderGlow>
+    <section className="rc-deck" aria-labelledby="rc-deck-title">
+      <div className="rc-deck-main">
+        <span className="rc-eyebrow"><i aria-hidden/>{t("deckEyebrow")}</span>
+        <h1 id="rc-deck-title">{t("deckTitleA")}<br/><em>{t("deckTitleB")}</em></h1>
+        <p className="rc-deck-lead">{t("deckLead")}</p>
+        <div className="rc-launch" aria-label={t("deckLaunchLabel")}>
+          {FLAGSHIP_LAUNCH.map((item, i) => <button key={item.id} className={`rc-launch-btn ${i === 0 ? "primary" : ""}`} onClick={() => onOpen(item.id)} disabled={openingTool === item.id}>
+            <span className="rc-launch-icon">{openingTool === item.id ? <LoaderCircle className="spin" size={15}/> : item.icon}</span>
+            <span>{t(item.key)}</span>
+            <b aria-hidden>↗</b>
+          </button>)}
+        </div>
+        {creditError && <div className="v7-credit-error">{creditError}</div>}
+      </div>
+      <aside className="rc-deck-side">
+        <div className="rc-command">
+          <div className="rc-command-head"><span>{t("deckSearchTitle")}</span><kbd>⌘ K</kbd></div>
+          <label className="rc-command-input">
+            <Search size={16}/>
+            <input ref={searchRef} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === "Escape") setQuery(""); if (event.key === "Enter") document.getElementById("tools")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} placeholder={t("deckSearchPlaceholder")} aria-label={t("deckSearchTitle")}/>
+            {query && <button type="button" onClick={() => { setQuery(""); searchRef.current?.focus(); }} aria-label={t("deckSearchClear")}>×</button>}
+          </label>
+          <div className="rc-command-foot"><span>{searched.length} {searched.length === 1 ? t("deckResultOne") : t("deckResultMany")}</span><span>{t("deckSearchHint")}</span></div>
+        </div>
+        <dl className="rc-ledger" aria-label={t("deckLedgerTitle")}>
+          <div className="rc-ledger-title"><span>{t("deckLedgerTitle")}</span><b>{String(tools.length).padStart(2, "0")} {t("modules")}</b></div>
+          <div><dt>{t("deckLedgerPlan")}</dt><dd><ShieldCheck size={13}/>{planName}</dd></div>
+          <div><dt>{t("deckLedgerCredits")}</dt><dd><Coins size={13}/>{creditText(user.creditsBalance, locale)}</dd></div>
+          <div><dt>{t("deckLedgerEngine")}</dt><dd className="rc-ledger-ok"><i aria-hidden/>{t("deckLedgerEngineReady")}</dd></div>
+        </dl>
+      </aside>
     </section>
 
-    <section className="v74-stat-strip"><article><Grid3X3 size={19}/><div><strong>SUÍTE</strong><span>workflows com função clara</span></div></article><article><Coins size={19}/><div><strong>{creditText(user.creditsBalance, locale)}</strong><span>{t("availableBalance")}</span></div></article><article><ShieldCheck size={19}/><div><strong>{user.planLabel.replace("RageCore ", "")}</strong><span>{t("currentAccess")}</span></div></article><article><Sparkles size={19}/><div><strong>RAGE / FiveM</strong><span>YDD · YFT · YDR · YTD · YMAP</span></div></article></section>
+    <section className="rc-catalog" id="tools">
+      <header className="rc-catalog-bar">
+        <div className="rc-catalog-heading"><span className="rc-eyebrow">{t("deckCatalogEyebrow")}</span><h2>{t("deckCatalogTitle")}</h2></div>
+        <div className="rc-tabs" role="tablist" aria-label={t("deckCatalogEyebrow")}>
+          {tabs.map(tab => <button key={tab.id} role="tab" aria-selected={section === tab.id} className={section === tab.id ? "active" : ""} onClick={() => setSection(tab.id)}>{tab.label}<b>{counts[tab.id]}</b></button>)}
+        </div>
+      </header>
 
-    <section className="v7-tools-section" id="tools"><header><div><span>{t("toolLibrary")}</span><h2>{section === "all" ? "Workflows RageCore" : section === "core" ? "RageCore Core" : section === "shield" ? "RageCore Shield" : "RageCore Assets"}</h2></div><div className="v74-tool-controls"><div><button className={section === "all" ? "active" : ""} onClick={() => setSection("all")}>{t("all")}</button><button className={section === "core" ? "active" : ""} onClick={() => setSection("core")}>Core</button><button className={section === "shield" ? "active" : ""} onClick={() => setSection("shield")}>Shield</button><button className={section === "assets" ? "active" : ""} onClick={() => setSection("assets")}>Assets</button></div><b>WORKFLOWS</b></div></header><div className="v7-tools-grid">{visible.map(tool => <ToolCard key={tool.id} tool={tool} planTier={user.planTier} onOpen={onOpen} opening={openingTool === tool.id}/>)}</div></section>
+      {flagship.length > 0 && <div className="rc-flagship">
+        <div className="rc-section-head"><span className="rc-section-no">01</span><div><h3>{t("deckFlagshipTitle")}</h3><p>{t("deckFlagshipText")}</p></div><b>{String(flagship.length).padStart(2, "0")}</b></div>
+        <div className="rc-flagship-grid">{flagship.map((tool, i) => <ToolCard key={tool.id} tool={tool} planTier={user.planTier} onOpen={onOpen} opening={openingTool === tool.id} variant="flagship" index={i}/>)}</div>
+      </div>}
 
-    <section className="v8103-referral-bottom" aria-label="Programa de indicação"><ReferralCard/></section>
+      {modules.length > 0 && <div className="rc-modules">
+        <div className="rc-section-head"><span className="rc-section-no">02</span><div><h3>{t("deckModulesTitle")}</h3><p>{t("deckModulesText")}</p></div><b>{String(modules.length).padStart(2, "0")}</b></div>
+        <div className="rc-modules-grid">{modules.map((tool, i) => <ToolCard key={tool.id} tool={tool} planTier={user.planTier} onOpen={onOpen} opening={openingTool === tool.id} index={i}/>)}</div>
+      </div>}
+
+      {visible.length === 0 && <div className="rc-empty"><Search size={18}/><strong>{t("deckEmptyTitle")}</strong><span>{t("deckEmptyText")}</span><button onClick={() => { setQuery(""); setSection("all"); }}>{t("deckEmptyReset")}</button></div>}
+    </section>
+
+    <section className="v8103-referral-bottom" aria-label="Programa de indicação">
+      <ReferralCard/>
+    </section>
   </>;
 }
 
