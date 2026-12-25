@@ -88,7 +88,7 @@ export function StudioCar({ selected, onGlassClick, hero = false, label }: Studi
         const car = await loadCar();
         if (disposed) return;
         const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 0.8;
         renderer.shadowMap.enabled = true;
@@ -258,6 +258,7 @@ export function StudioCar({ selected, onGlassClick, hero = false, label }: Studi
           room.dispose();
           pmrem.dispose();
           renderer.dispose();
+          renderer.forceContextLoss();
           renderer.domElement.remove();
         };
         paint();

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
-import { Crosshair, Download, FolderOpen, ImagePlus, LoaderCircle, Search, UploadCloud, Zap } from "lucide-react";
+import { Crosshair, Download, FileCode2, FolderOpen, Hand, ImagePlus, LoaderCircle, Search, UploadCloud } from "lucide-react";
 import { NATIVE_WEAPONS, type NativeWeaponCategory, type NativeWeaponRecord } from "@/lib/native-catalog";
 import { collectResourceEntries, baseName, extOf, type ResourceEntry } from "@/lib/resource/files";
 import { indexResourceEntries, listLocalAssets, recordsToFiles, weaponFilesFor, type LocalAssetRecord } from "@/lib/local-asset-library";
@@ -17,7 +17,7 @@ import { ModelPreview } from "./model-preview";
 import { TextureWorkbench, type TextureWorkbenchHandle } from "./texture-workbench";
 import { ToolShell } from "./tool-shell";
 
-function safeGameName(value: string) { return value.replace(/[^a-zA-Z0-9_.-]+/g, "_").slice(0, 80) || "atlas_texture"; }
+function safeGameName(value: string) { return value.replace(/[^a-zA-Z0-9_.-]+/g, "_").slice(0, 80) || "ragecore_texture"; }
 const CATEGORIES: NativeWeaponCategory[] = ["Heavy","Shotgun","Sniper","Fire Extinguisher","Thrown","Pistol","SMG","Petrol Can","Melee","Hacking Device","Stun Gun","Rifle","Machine Gun","Unarmed","Metal Detector"];
 const CATEGORY_COUNTS = Object.fromEntries(CATEGORIES.map((category) => [category, NATIVE_WEAPONS.filter((weapon) => weapon.category === category).length])) as Record<NativeWeaponCategory, number>;
 
@@ -79,6 +79,9 @@ export function WeaponStudio({ onBack, title = "WEAPON SKINS" }: { onBack: () =>
   const [customWeaponName,setCustomWeaponName]=useState("");
   const [uvScope,setUvScope]=useState<"smart"|"piece"|"all">("smart");
   const [uvGroupId,setUvGroupId]=useState("");
+  const [panel,setPanel]=useState<"skin"|"setup"|"export">("skin");
+  const [includeMeta,setIncludeMeta]=useState(false);
+  const [statsTouched,setStatsTouched]=useState(false);
 
   useEffect(() => {
     // CanvasTexture cannot reliably recover on every browser if it is first
@@ -135,6 +138,12 @@ export function WeaponStudio({ onBack, title = "WEAPON SKINS" }: { onBack: () =>
   const liveTextureMeshIds=useMemo(()=>new Set(editingMeshes.filter((mesh)=>mesh.uvs.length>=6).map((mesh)=>mesh.id)),[editingMeshes]);
   const hiddenAttachmentMeshes = useMemo(() => { const set = new Set<string>(); meshes.forEach((mesh) => { const kind = attachmentKindForMesh(`${mesh.name} ${mesh.materialName}`); if (kind && attachments[kind] === false) set.add(mesh.id); }); return set; }, [meshes, attachments]);
   const indexedForWeapon = useMemo(() => weaponFilesFor(library, weapon.id), [library, weapon.id]);
+  const attachmentKinds = useMemo(() => {
+    const counts = new Map<string, number>();
+    meshes.forEach((mesh) => { const kind = attachmentKindForMesh(`${mesh.name} ${mesh.materialName}`); if (kind) counts.set(kind, (counts.get(kind) || 0) + 1); });
+    return [...counts.entries()];
+  }, [meshes]);
+  const metaEntry = useMemo(() => entries.find((entry) => /weapons?.*\.meta$/i.test(baseName(entry.path)) || (extOf(entry.path) === "meta" && /weapon/i.test(entry.path))), [entries]);
 
   const load=async(incoming:File[], custom = false)=>{
     if (!incoming.length) { setAssets([]); setEntries([]); setFiles([]); return; }
@@ -202,7 +211,7 @@ export function WeaponStudio({ onBack, title = "WEAPON SKINS" }: { onBack: () =>
       if (workbenchRef.current.isDirty() || edited.size === 0) edited.set(selectedTexture.name, workbenchRef.current.exportImageData(selectedTexture.width, selectedTexture.height));
       const ytdEntries = entries.filter((entry) => extOf(entry.path) === "ytd");
       if (!ytdEntries.length) throw new Error("YTD original da arma não encontrado para reconstrução.");
-      const resource=`atlas_${weaponId.toLowerCase().replace(/^weapon_/,"").replace(/[^a-z0-9_]+/g,"_")}_skin`;
+      const resource=`ragecore_${weaponId.toLowerCase().replace(/^weapon_/,"").replace(/[^a-z0-9_]+/g,"_")}_skin`;
       const zip=new JSZip();
       const rebuiltSheets: string[] = [];
       let rebuiltDictionaries = 0;
@@ -222,22 +231,176 @@ export function WeaponStudio({ onBack, title = "WEAPON SKINS" }: { onBack: () =>
       const primaryYtd = ytdEntries[0];
       const ytdBase=safeGameName(baseName(primaryYtd.path).replace(/\.ytd$/i,""));
       zip.file("fxmanifest.lua",`fx_version 'cerulean'\ngame 'gta5'\nlua54 'yes'\nauthor 'RageCore Tools'\ndescription '${weaponLabel} texture replacement'\n`);
-      zip.file("atlas_weapon_project.json",JSON.stringify({weapon:weaponId,txd:ytdBase,sheets:rebuiltSheets,mode:"rebuilt-ytd"},null,2));
+      zip.file("ragecore_weapon_project.json",JSON.stringify({weapon:weaponId,txd:ytdBase,sheets:rebuiltSheets,mode:"rebuilt-ytd"},null,2));
       zip.file("README.txt",`RageCore Weapon Skins\r\n\r\nWeapon: ${weaponLabel} (${weaponId})\r\nTexture dictionaries rebuilt: ${rebuiltDictionaries}\r\nSheets: ${rebuiltSheets.join(", ")}\r\n\r\nSomente os YTDs editados são enviados. Modelo, stats, attachments e metadata permanecem intactos. Cada sheet continua ligada apenas às malhas que a usam.\r\n`);
+      let metaNote = "";
+      if (includeMeta) {
+        let source = "";
+        if (metaEntry) { try { source = new TextDecoder().decode(metaEntry.bytes); } catch { source = ""; } }
+        const patched = patchWeaponMeta(source, weaponId, stats);
+        zip.file(`data/${metaEntry ? safeGameName(baseName(metaEntry.path)) : "weapons.meta"}`, patched);
+        metaNote = source && patched === source ? " weapons.meta incluído sem alteração (arma não encontrada no arquivo)." : " weapons.meta incluído com as estatísticas ajustadas.";
+      }
       await downloadBlobWithCredits(await zip.generateAsync({type:"blob",compression:"DEFLATE",compressionOptions:{level:7}}),`${resource}.zip`);
-      setNotice(`${weaponLabel}: ${rebuiltSheets.length} sheet(s) exportada(s) em ${rebuiltDictionaries} YTD(s).`);
+      setNotice(`${weaponLabel}: ${rebuiltSheets.length} sheet(s) exportada(s) em ${rebuiltDictionaries} YTD(s).${metaNote}`);
     } catch (error) { setNotice(error instanceof Error ? `Falha no export: ${error.message}` : "Falha no export da arma."); }
   };
 
   const indexedCount=new Set(library.map(item=>item.weaponId).filter(Boolean)).size;
-  const aside=<div className="v80-side-stack"><section><h3>ARSENAL NATIVO · {NATIVE_WEAPONS.length}</h3><div className="tool-search"><Search size={13}/><input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="Buscar arma / spawn name…"/></div><select value={category} onChange={(e)=>setCategory(e.target.value as NativeWeaponCategory)}>{CATEGORIES.map(c=><option key={c} value={c}>{c} ({CATEGORY_COUNTS[c]})</option>)}</select><div className="v80-native-list weapons">{filtered.map(item=><button key={item.id} className={weapon.id===item.id?"active":""} onClick={()=>setWeapon(item)}><b>{item.label}</b><small>{weaponFilesFor(library,item.id).length?"✓ 3D + UV disponíveis":"asset local necessário"} · {item.id}</small></button>)}</div></section><section><h3>ARQUIVOS 3D / UV</h3><button className="tool-primary" onClick={()=>folderRef.current?.click()}><FolderOpen size={14}/> {indexedCount?"Atualizar pasta vinculada":"Vincular pasta de armas"}</button><button onClick={()=>libraryRef.current?.click()}><UploadCloud size={14}/> Importar ZIP / YDR / YFT / YTD</button><button onClick={()=>customRef.current?.click()}><UploadCloud size={14}/> Abrir arma própria</button><div className={`v81-library-status ${indexedCount?"ok":""}`}><b>{indexedCount}/{NATIVE_WEAPONS.length}</b><span>armas prontas para seleção instantânea</span><small>Depois do primeiro vínculo, clicar numa arma da lista carrega automaticamente o modelo e o UV correspondente.</small></div></section><section><h3>SKIN / TEXTURA</h3><button className="tool-primary" disabled={!selectedTexture} onClick={()=>replaceTextureRef.current?.click()}><ImagePlus size={14}/> Usar PNG como textura completa</button><button disabled={!selectedTexture} onClick={()=>artworkRef.current?.click()}><ImagePlus size={14}/> Adicionar PNG como camada</button><label><input type="checkbox" checked={paintOn3d} onChange={(e)=>setPaintOn3d(e.target.checked)}/> Pintar direto no 3D</label><small>Se o PNG for uma skin UV pronta, use “textura completa”. Transparência preserva a diffuse original. Para logo/decal separado, use “camada”. O preview e o YTD exportado usam o mesmo composite.</small></section><section><h3>EXPORT</h3><button className="tool-primary" onClick={()=>void exportWeapon()} disabled={!selectedTexture}><Download size={14}/> Exportar Replace Vanilla</button><small>O resource troca somente a textura selecionada; stats e modelo permanecem vanilla.</small></section></div>;
 
-  return <ToolShell title={title} badge="LIVE" onBack={onBack} aside={aside}>
+  const weaponLabel = customWeaponName || weapon.label;
+  const weaponIdLabel = customWeaponName ? "ARMA PRÓPRIA" : weapon.id;
+  const loaded = meshes.length > 0;
+  const statFields: { key: keyof typeof stats; label: string; min: number; max: number; step: number; hint: string }[] = [
+    { key: "damage", label: "Dano", min: 0, max: 250, step: 1, hint: "Damage" },
+    { key: "accuracy", label: "Dispersão", min: 0, max: 5, step: 0.01, hint: "AccuracySpread" },
+    { key: "recoil", label: "Recuo", min: 0, max: 5, step: 0.01, hint: "RecoilAccuracyMax" },
+    { key: "cadence", label: "Intervalo entre tiros", min: 0, max: 3, step: 0.01, hint: "TimeBetweenShots" },
+    { key: "reload", label: "Tempo de recarga", min: 0, max: 10, step: 0.05, hint: "ReloadTimeMP" },
+  ];
+  const steps: { id: "model" | "skin" | "setup" | "export"; n: string; label: string; done: boolean }[] = [
+    { id: "model", n: "01", label: "Modelo", done: loaded },
+    { id: "skin", n: "02", label: "Textura e skin", done: loaded && panel !== "skin" },
+    { id: "setup", n: "03", label: "Acessórios e stats", done: statsTouched || Object.values(attachments).some((v) => v === false) },
+    { id: "export", n: "04", label: "Exportar", done: false },
+  ];
+
+  return <ToolShell title="Weapon Studio" badge="LIVE" onBack={onBack}>
     <input ref={libraryRef} hidden type="file" multiple accept=".zip,.rar,.7z,.oiv,.rpf,.ydr,.yft,.ytd,.meta,.xml" onChange={(e)=>{if(e.target.files)void indexArsenal(Array.from(e.target.files));e.currentTarget.value="";}}/>
     <input ref={folderRef} hidden type="file" multiple {...({ webkitdirectory: "", directory: "" } as { webkitdirectory: string; directory: string })} onChange={(e)=>{if(e.target.files)void indexArsenal(Array.from(e.target.files));e.currentTarget.value="";}}/>
     <input ref={customRef} hidden type="file" multiple accept=".zip,.rar,.7z,.oiv,.rpf,.ydr,.yft,.ytd,.meta,.xml" onChange={(e)=>{if(e.target.files)void load(Array.from(e.target.files),true);e.currentTarget.value="";}}/>
     <input ref={artworkRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(e)=>{applyArtwork(e.target.files?.[0]);e.currentTarget.value="";}}/>
     <input ref={replaceTextureRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(e)=>{replaceTexture(e.target.files?.[0]);e.currentTarget.value="";}}/>
-    {!meshes.length?<div className="v80-weapon-empty"><Crosshair size={38}/><h2>{customWeaponName || weapon.label}</h2><p>{customWeaponName ? "ARMA PRÓPRIA" : weapon.id}</p>{loading?<LoaderCircle className="spin" size={20}/>:<UploadCloud size={20}/>}<small>{notice}</small>{!indexedForWeapon.length&&<button onClick={()=>folderRef.current?.click()}><FolderOpen size={15}/> Vincular pasta de armas</button>}</div>:<div className="v80-weapon-main"><div className="v80-weapon-preview"><header><div><Crosshair size={14}/><b>{customWeaponName || weapon.label}</b><span>{customWeaponName ? "asset próprio · skin sincronizada" : "3D + diffuse sincronizados"}</span></div><button onClick={()=>setWireframe(v=>!v)}><Zap size={13}/>{wireframe?"Solid":"Wireframe"}</button></header><ModelPreview meshes={previewMeshes} textures={textures} wireframe={wireframe} showGrid ambient={1.35} handReference={hands} textureDomain="weapon" liveTextureCanvas={liveCanvas} liveTextureName={selectedTexture?.name} liveTextureMeshIds={liveTextureMeshIds} liveTextureFlipY={false} liveTextureUnlit hiddenIds={hiddenAttachmentMeshes} paintOn3d={paintOn3d} onSurfaceUv={(u,v,phase)=>workbenchRef.current?.applyUv(u,v,phase)}/><footer>{Object.entries(attachments).filter(([,v])=>v).map(([k])=><span key={k}>{k}</span>)}</footer></div><div className="v80-weapon-editor"><div className="weapon-uv-organizer"><div className="weapon-uv-organizer-top"><strong>ORGANIZADOR UV</strong><span>{uvGuideMeshes.length} grupo(s) · {uvTriangleCount.toLocaleString("pt-BR")} tris</span></div><div className="weapon-uv-scope"><button className={uvScope==="smart"?"active":""} onClick={()=>setUvScope("smart")}>✨ Auto inteligente</button><button className={uvScope==="piece"?"active":""} onClick={()=>setUvScope("piece")}>Peça / material</button><button className={uvScope==="all"?"active":""} onClick={()=>setUvScope("all")}>Completo</button></div>{uvScope==="piece"&&<select value={selectedUvGroup?.id||""} onChange={(e)=>setUvGroupId(e.target.value)}>{uvGroups.map((group)=><option key={group.id} value={group.id}>{group.label} · {group.triangles.toLocaleString("pt-BR")} tris</option>)}</select>}<small>{uvScope==="smart"?"A automação escolhe a região principal da arma e evita jogar todas as ilhas UV no canvas ao mesmo tempo.":uvScope==="piece"?"Selecione uma peça/material para texturizar com a UV real, sem repack destrutivo.":"Mapa completo: útil para diagnóstico, pode ficar pesado em armas complexas."}</small></div>{editableTextures.length>0&&<select value={selectedTexture?.name||""} onChange={(e)=>changeSheet(e.target.value)}>{editableTextures.map(t=><option key={t.name} value={t.name}>{t.name} · {t.width}×{t.height}</option>)}</select>}<TextureWorkbench ref={workbenchRef} baseTexture={selectedTexture} meshes={uvGuideMeshes} title={uvScope==="all"?"UV completa + Skin":`UV organizada · ${selectedUvGroup?.label||"Auto"}`} liveCanvas={liveCanvas} initialDocument={sheetDocsRef.current.get(selectedTexture?.name || "") || null} uvFlipV={false}/></div></div>}
+    <div className="rcw">
+      <nav className="rcw-steps" aria-label="Etapas do Weapon Studio">
+        {steps.map((step) => {
+          const active = step.id === "model" ? !loaded : panel === step.id;
+          return <button key={step.id} type="button" className={"rcw-step " + (active ? "active " : "") + (step.done ? "done" : "")} aria-current={active ? "step" : undefined} onClick={() => {
+            if (step.id === "model") { document.querySelector<HTMLInputElement>(".rcw-search input")?.focus(); return; }
+            setPanel(step.id);
+          }}><span>{step.n}</span>{step.label}</button>;
+        })}
+        <p className="rcw-status" role="status" aria-live="polite">{loading ? "Carregando…" : notice}</p>
+      </nav>
+      <div className="rcw-grid">
+        <aside className="rcw-left" aria-label="Modelo">
+          <section className="rcw-block rcw-arsenal">
+            <header className="rcw-block-head"><span>01</span><h3>Modelo</h3><em>{NATIVE_WEAPONS.length} armas</em></header>
+            <div className="tool-search rcw-search"><Search size={13}/><input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="Buscar arma ou spawn name…"/></div>
+            <select aria-label="Categoria" value={category} onChange={(e)=>setCategory(e.target.value as NativeWeaponCategory)}>{CATEGORIES.map(c=><option key={c} value={c}>{c} ({CATEGORY_COUNTS[c]})</option>)}</select>
+            <div className="rcw-list">{filtered.map(item=>{
+              const ready = weaponFilesFor(library,item.id).length > 0;
+              return <button key={item.id} type="button" className={weapon.id===item.id && !customWeaponName ? "active" : ""} onClick={()=>setWeapon(item)}>
+                <b>{item.label}</b>
+                <small><i className={ready ? "ok" : ""}/>{ready ? "3D + UV prontos" : "sem modelo local"} · {item.id}</small>
+              </button>;
+            })}{!filtered.length && <p className="rcw-empty-list">Nenhuma arma encontrada.</p>}</div>
+          </section>
+          <section className="rcw-block">
+            <header className="rcw-block-head"><h3>Arquivos 3D / UV</h3><em>{indexedCount}/{NATIVE_WEAPONS.length}</em></header>
+            <button type="button" className="rcw-btn primary" onClick={()=>folderRef.current?.click()}><FolderOpen size={14}/> {indexedCount ? "Atualizar pasta vinculada" : "Vincular pasta de armas"}</button>
+            <div className="rcw-btn-row">
+              <button type="button" className="rcw-btn" onClick={()=>libraryRef.current?.click()}><UploadCloud size={14}/> ZIP / YDR / YFT / YTD</button>
+              <button type="button" className="rcw-btn" onClick={()=>customRef.current?.click()}><UploadCloud size={14}/> Arma própria</button>
+            </div>
+            <small className="rcw-help">{indexedCount ? indexedCount + " arma(s) indexada(s). Clique em uma arma da lista para abrir modelo e UV." : "Vincule a pasta de armas uma vez. Depois, clicar numa arma abre o 3D e o UV automaticamente."}</small>
+          </section>
+        </aside>
+
+        <section className="rcw-stage" aria-label="Preview 3D">
+          <header className="rcw-stage-head">
+            <div><Crosshair size={14}/><b>{weaponLabel}</b><span>{loaded ? meshes.length + " malha(s) · " + textures.length + " textura(s)" : weaponIdLabel}</span></div>
+            {loaded && <div className="rcw-stage-actions">
+              <button type="button" className={hands ? "active" : ""} aria-pressed={hands} onClick={()=>setHands(v=>!v)}><Hand size={13}/> Mãos</button>
+              <button type="button" className={wireframe ? "active" : ""} aria-pressed={wireframe} onClick={()=>setWireframe(v=>!v)}>{wireframe ? "Sólido" : "Wireframe"}</button>
+            </div>}
+          </header>
+          {!loaded ? <div className="v80-weapon-empty rcw-empty">
+            <Crosshair size={34}/>
+            <h2>{weaponLabel}</h2>
+            <p>{weaponIdLabel}</p>
+            {loading ? <LoaderCircle className="spin" size={20}/> : <UploadCloud size={20}/>}
+            <small>{notice}</small>
+            {!indexedForWeapon.length && <button type="button" className="rcw-btn primary" onClick={()=>folderRef.current?.click()}><FolderOpen size={15}/> Vincular pasta de armas</button>}
+            <button type="button" className="rcw-btn" onClick={()=>customRef.current?.click()}><UploadCloud size={15}/> Abrir arma própria</button>
+          </div> : <div className="rcw-stage-canvas">
+            <ModelPreview meshes={previewMeshes} textures={textures} wireframe={wireframe} showGrid ambient={1.35} handReference={hands} textureDomain="weapon" liveTextureCanvas={liveCanvas} liveTextureName={selectedTexture?.name} liveTextureMeshIds={liveTextureMeshIds} liveTextureFlipY={false} liveTextureUnlit hiddenIds={hiddenAttachmentMeshes} paintOn3d={paintOn3d} onSurfaceUv={(u,v,phase)=>workbenchRef.current?.applyUv(u,v,phase)}/>
+          </div>}
+          {loaded && <footer className="rcw-stage-foot">
+            <span>{paintOn3d ? "Pintura 3D ativa: desenhe direto na arma" : "Arraste para girar · scroll para zoom"}</span>
+            {attachmentKinds.length > 0 && <span>{attachmentKinds.filter(([kind]) => attachments[kind] !== false).length}/{attachmentKinds.length} acessórios visíveis</span>}
+            {selectedTexture && <span>Diffuse: {selectedTexture.name}</span>}
+          </footer>}
+        </section>
+
+        <aside className="rcw-right" aria-label="Skin, acessórios e exportação">
+          <div className="rcw-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={panel==="skin"} className={panel==="skin"?"active":""} onClick={()=>setPanel("skin")}><span>02</span> Skin e UV</button>
+            <button type="button" role="tab" aria-selected={panel==="setup"} className={panel==="setup"?"active":""} onClick={()=>setPanel("setup")}><span>03</span> Acessórios e stats</button>
+            <button type="button" role="tab" aria-selected={panel==="export"} className={panel==="export"?"active":""} onClick={()=>setPanel("export")}><span>04</span> Exportar</button>
+          </div>
+
+          <div className={"rcw-panel rcw-panel-skin " + (panel==="skin" ? "" : "rcw-hidden")} role="tabpanel">
+            <section className="rcw-block rcw-skin-actions">
+              <div className="rcw-btn-row">
+                <button type="button" className="rcw-btn primary" disabled={!selectedTexture} onClick={()=>replaceTextureRef.current?.click()}><ImagePlus size={14}/> PNG como textura completa</button>
+                <button type="button" className="rcw-btn" disabled={!selectedTexture} onClick={()=>artworkRef.current?.click()}><ImagePlus size={14}/> PNG como camada</button>
+              </div>
+              <label className="rcw-check"><input type="checkbox" checked={paintOn3d} disabled={!loaded} onChange={(e)=>setPaintOn3d(e.target.checked)}/> Pintar direto no 3D</label>
+              <small className="rcw-help">Skin UV pronta: “textura completa” (a transparência preserva a diffuse original). Logo ou decal separado: “camada”.</small>
+            </section>
+            {loaded ? <div className="v80-weapon-editor rcw-editor">
+              <div className="weapon-uv-organizer">
+                <div className="weapon-uv-organizer-top"><strong>ORGANIZADOR UV</strong><span>{uvGuideMeshes.length} grupo(s) · {uvTriangleCount.toLocaleString("pt-BR")} tris</span></div>
+                <div className="weapon-uv-scope">
+                  <button type="button" className={uvScope==="smart"?"active":""} onClick={()=>setUvScope("smart")}>Auto inteligente</button>
+                  <button type="button" className={uvScope==="piece"?"active":""} onClick={()=>setUvScope("piece")}>Peça / material</button>
+                  <button type="button" className={uvScope==="all"?"active":""} onClick={()=>setUvScope("all")}>Completo</button>
+                </div>
+                {uvScope==="piece" && <select value={selectedUvGroup?.id||""} onChange={(e)=>setUvGroupId(e.target.value)}>{uvGroups.map((group)=><option key={group.id} value={group.id}>{group.label} · {group.triangles.toLocaleString("pt-BR")} tris</option>)}</select>}
+              </div>
+              {editableTextures.length>0 && <select aria-label="Texture sheet" value={selectedTexture?.name||""} onChange={(e)=>changeSheet(e.target.value)}>{editableTextures.map(t=><option key={t.name} value={t.name}>{t.name} · {t.width}×{t.height}</option>)}</select>}
+              <TextureWorkbench ref={workbenchRef} baseTexture={selectedTexture} meshes={uvGuideMeshes} title={uvScope==="all"?"UV completa + Skin":"UV · " + (selectedUvGroup?.label||"Auto")} liveCanvas={liveCanvas} initialDocument={sheetDocsRef.current.get(selectedTexture?.name || "") || null} uvFlipV={false}/>
+            </div> : <div className="rcw-placeholder"><ImagePlus size={22}/><b>Editor UV</b><small>Carregue o modelo da arma para editar a texture sheet aqui.</small></div>}
+          </div>
+
+          <div className={"rcw-panel " + (panel==="setup" ? "" : "rcw-hidden")} role="tabpanel">
+            <section className="rcw-block">
+              <header className="rcw-block-head"><h3>Acessórios</h3><em>{attachmentKinds.length}</em></header>
+              {attachmentKinds.length ? <div className="rcw-attach">{attachmentKinds.map(([kind, count]) => {
+                const on = attachments[kind] !== false;
+                return <button key={kind} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={()=>setAttachments((prev)=>({ ...prev, [kind]: prev[kind] === false }))}><b>{kind}</b><small>{count} malha(s) · {on ? "visível" : "oculto"}</small></button>;
+              })}</div> : <small className="rcw-help">{loaded ? "Nenhum acessório separado (mira, cano, carregador, lanterna ou coronha) foi encontrado neste modelo." : "Carregue um modelo para listar os acessórios."}</small>}
+              <label className="rcw-check"><input type="checkbox" checked={hands} disabled={!loaded} onChange={(e)=>setHands(e.target.checked)}/> Mostrar referência de mãos no 3D</label>
+            </section>
+            <section className="rcw-block">
+              <header className="rcw-block-head"><h3>Estatísticas / META</h3>{statsTouched && <em>alterado</em>}</header>
+              {statFields.map((field) => <label key={field.key} className="rcw-stat">
+                <span>{field.label}<em>{field.hint}</em></span>
+                <input type="range" min={field.min} max={field.max} step={field.step} value={stats[field.key]} onChange={(e)=>{ const value = Number(e.target.value); setStats((prev)=>({ ...prev, [field.key]: value })); setStatsTouched(true); }}/>
+                <input type="number" aria-label={field.label} min={field.min} max={field.max} step={field.step} value={stats[field.key]} onChange={(e)=>{ const value = Number(e.target.value); if (Number.isFinite(value)) { setStats((prev)=>({ ...prev, [field.key]: value })); setStatsTouched(true); } }}/>
+              </label>)}
+              <label className="rcw-check"><input type="checkbox" checked={includeMeta} onChange={(e)=>setIncludeMeta(e.target.checked)}/> Incluir weapons.meta com estas estatísticas no export</label>
+              <small className="rcw-help">{metaEntry ? "Base: " + baseName(metaEntry.path) + " carregado com a arma." : "Sem weapons.meta carregado: o export gera um override só com estes campos."} As estatísticas não alteram o preview 3D.</small>
+            </section>
+          </div>
+
+          <div className={"rcw-panel " + (panel==="export" ? "" : "rcw-hidden")} role="tabpanel">
+            <section className="rcw-block">
+              <header className="rcw-block-head"><h3>Exportar</h3><em>REPLACE VANILLA</em></header>
+              <dl className="rcw-summary">
+                <div><dt>Arma</dt><dd>{weaponLabel}</dd></div>
+                <div><dt>Diffuse</dt><dd>{selectedTexture ? selectedTexture.name + " · " + selectedTexture.width + "×" + selectedTexture.height : "—"}</dd></div>
+                <div><dt>YTDs carregados</dt><dd>{entries.filter((entry)=>extOf(entry.path)==="ytd").length}</dd></div>
+                <div><dt>weapons.meta</dt><dd>{includeMeta ? "incluído" : "não incluído"}</dd></div>
+              </dl>
+              <button type="button" className="rcw-btn primary rcw-export" onClick={()=>void exportWeapon()} disabled={!selectedTexture}><Download size={14}/> Exportar skin (resource .zip)</button>
+              <button type="button" className="rcw-btn" onClick={()=>setIncludeMeta(v=>!v)}><FileCode2 size={14}/> {includeMeta ? "Remover weapons.meta do export" : "Incluir weapons.meta no export"}</button>
+              <small className="rcw-help">O resource troca somente as texture sheets editadas. Modelo e metadata vanilla permanecem intactos, exceto quando você inclui o weapons.meta.</small>
+            </section>
+          </div>
+        </aside>
+      </div>
+    </div>
   </ToolShell>;
 }

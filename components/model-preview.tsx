@@ -8,6 +8,7 @@ import type { ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { resolveMeshTexture, textureKey, type TextureDomain } from "@/lib/rage/texture-target";
 import { hasVehicleGlassShader } from "@/lib/vehicle/glass-panes";
 import { pedTextureSlotsForMesh } from "@/lib/ped-studio/texture-binding";
+import { canvasSignature, watchCanvasWrites } from "@/lib/browser/canvas-revision";
 
 const MATERIAL_COLORS = [0xd6d4cf, 0xe6e4de, 0x9a9ea9, 0xd6d4cf, 0xd6d4cf, 0x707583];
 
@@ -67,6 +68,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
   const selectedIdsRef = useRef(selectedIds);
   const lastCameraCommandIdRef = useRef(-1);
   const manualLiveTextureUpdates = liveTextureRevision !== undefined;
+  const invalidatePreviewRef = useRef<() => void>(() => {});
   onPickRef.current = onPick;
   paintOn3dRef.current = paintOn3d;
   onSurfaceUvRef.current = onSurfaceUv;
@@ -124,7 +126,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     const camera = new THREE.PerspectiveCamera(36, 1, 0.001, 10000);
     const renderer = new THREE.WebGLRenderer({ antialias: viewportQuality !== "performance", alpha: !blenderSolid, powerPreference: "high-performance" });
     const qualityRatio = viewportQuality === "performance" ? 1 : viewportQuality === "high" ? 2 : 1.5;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, meshes.length > 80 ? Math.min(1.15, qualityRatio) : qualityRatio));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5, meshes.length > 80 ? Math.min(1.15, qualityRatio) : qualityRatio));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = blenderSolid ? 1.1 : showroom ? 1.18 : 1.28;
@@ -487,6 +489,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     const resize = () => {
       const { width, height } = container.getBoundingClientRect();
       if (!width || !height) return;
+      invalidatePreviewRef.current();
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
@@ -509,15 +512,35 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
 
     let frame = 0;
     let lastRenderAt = 0;
+    // On-demand rendering: keep the rAF loop alive for timing, but only touch the
+    // GPU when the camera, controls, live skin canvas or React props changed.
+    watchCanvasWrites();
+    let dirty = true;
+    invalidatePreviewRef.current = () => { dirty = true; };
+    const onControlsChange = () => { dirty = true; };
+    controls.addEventListener("change", onControlsChange);
+    const liveCanvases: HTMLCanvasElement[] = [];
+    if (liveTextureCanvas) liveCanvases.push(liveTextureCanvas);
+    if (liveTextureCanvases) liveCanvases.push(...Object.values(liveTextureCanvases));
+    let lastLiveSignature = liveCanvases.map((canvas) => canvasSignature(canvas)).join("|");
     const render = (now = 0) => {
       frame = requestAnimationFrame(render);
-      if (!previewVisible || document.hidden || now - lastRenderAt < targetFrameMs) return;
+      if (!previewVisible || document.hidden) { dirty = true; return; }
+      if (now - lastRenderAt < targetFrameMs) return;
+      const liveSignature = liveCanvases.map((canvas) => canvasSignature(canvas)).join("|");
+      if (liveSignature !== lastLiveSignature) {
+        lastLiveSignature = liveSignature;
+        dirty = true;
+        liveCanvasTextures.forEach((texture) => { texture.needsUpdate = true; });
+      }
+      if (controls.update()) dirty = true;
+      if (autoRotate) dirty = true;
+      if (!dirty) return;
+      dirty = false;
       lastRenderAt = now;
       if (autoRotate) group.rotation.y += targetFrameMs * 0.00017;
-      if (!manualLiveTextureUpdates) liveCanvasTextures.forEach((texture) => { texture.needsUpdate = true; });
       renderer.domElement.style.cursor = paintOn3dRef.current ? "crosshair" : "grab";
       renderer.domElement.style.touchAction = paintOn3dRef.current ? "none" : "auto";
-      controls.update();
       renderer.render(scene, camera);
     };
     frame = requestAnimationFrame(render);
@@ -532,6 +555,8 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       cancelAnimationFrame(frame);
       observer.disconnect();
       visibilityObserver?.disconnect();
+      controls.removeEventListener("change", onControlsChange);
+      invalidatePreviewRef.current = () => {};
       controls.dispose();
       renderer.domElement.removeEventListener("pointerdown", rememberPress, true);
       renderer.domElement.removeEventListener("click", handlePick);
@@ -556,9 +581,14 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       selectionOutlineRef.current = [];
       gridHelperRef.current = null;
       renderer.dispose();
+      renderer.forceContextLoss();
       renderer.domElement.remove();
     };
   }, [meshes, textures, neutral, blenderSolid, framing, textureDomain, autoRotate, viewportQuality, maxFps, ambient, showroom, mannequin, handReference, liveTextureCanvas, liveTextureName, liveTextureCanvases, liveTextureMeshIds, liveTextureFlipY, liveTextureUnlit, manualLiveTextureUpdates, cameraMemory]);
+
+  useEffect(() => {
+    invalidatePreviewRef.current();
+  });
 
   useEffect(() => {
     saveCameraState.current();

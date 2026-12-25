@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { BrowserLoadedModel } from "@/lib/browser-model";
+import { canvasSignature, watchCanvasWrites } from "@/lib/browser/canvas-revision";
 
 function textureKey(value?: string | null) { return value?.toLowerCase().replace(/\.[^.]+$/, "").trim() || ""; }
 
@@ -30,7 +31,7 @@ export function BrowserObjectPreview({ model, textureCanvas, textureName, textur
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(36, 1, 0.001, 100000);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
@@ -109,11 +110,28 @@ export function BrowserObjectPreview({ model, textureCanvas, textureName, textur
       camera.updateProjectionMatrix();
     };
     const observer = new ResizeObserver(resize); observer.observe(host); resize();
-    const render = (time = 0) => { if (time - lastFrame >= targetFrameMs) { lastFrame = time; controls.update(); renderer.render(scene, camera); } raf = requestAnimationFrame(render); }; render();
+    watchCanvasWrites();
+    let dirty = true;
+    let lastLiveSignature = canvasSignature(textureCanvas);
+    const onControlsChange = () => { dirty = true; };
+    controls.addEventListener("change", onControlsChange);
+    const render = (time = 0) => {
+      raf = requestAnimationFrame(render);
+      if (document.hidden) { dirty = true; return; }
+      if (time - lastFrame < targetFrameMs) return;
+      const liveSignature = canvasSignature(textureCanvas);
+      if (liveSignature !== lastLiveSignature) { lastLiveSignature = liveSignature; dirty = true; if (liveTextureRef.current) liveTextureRef.current.needsUpdate = true; }
+      if (controls.update()) dirty = true;
+      if (!dirty) return;
+      dirty = false;
+      lastFrame = time;
+      renderer.render(scene, camera);
+    };
+    render();
     return () => {
       cancelAnimationFrame(raf); observer.disconnect(); controls.dispose();
       root.traverse((node) => { if (node instanceof THREE.Mesh) { node.geometry.dispose(); (Array.isArray(node.material) ? node.material : [node.material]).forEach((m) => m.dispose()); } });
-      texture?.dispose(); liveTextureRef.current = null; renderer.dispose(); renderer.domElement.remove();
+      texture?.dispose(); liveTextureRef.current = null; controls.removeEventListener("change", onControlsChange); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
     };
   }, [model, textureCanvas, textureName]);
   useEffect(() => { if (liveTextureRef.current) liveTextureRef.current.needsUpdate = true; }, [textureRevision]);

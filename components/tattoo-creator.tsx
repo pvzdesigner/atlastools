@@ -25,6 +25,7 @@ import {
 
 import { useAtlasLanguage } from "./language-provider";
 import { usePerformanceMode } from "./use-performance-mode";
+import { canvasSignature, watchCanvasWrites } from "@/lib/browser/canvas-revision";
 
 type Gender = "male" | "female";
 type GenderTarget = Gender | "both";
@@ -486,6 +487,7 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const tattooInvalidateRef = useRef<() => void>(() => {});
   const sceneRef = useRef<THREE.Scene | null>(null);
   const bodyRef = useRef<THREE.Group | null>(null);
   const overlayGroupRef = useRef<THREE.Group | null>(null);
@@ -518,7 +520,7 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(performance.pixelRatio);
+    renderer.setPixelRatio(Math.min(performance.pixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
@@ -610,6 +612,12 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
     let frame = 0;
     let lastFrame = 0;
     let canvasVisible = true;
+    let dirty = true;
+    watchCanvasWrites();
+    let lastSkinSignature = "";
+    const onControlsChange = () => { dirty = true; };
+    controls.addEventListener("change", onControlsChange);
+    tattooInvalidateRef.current = () => { dirty = true; };
     const frameInterval = 1000 / performance.maxFps;
     const visibilityObserver = new IntersectionObserver((entries) => {
       canvasVisible = entries[0]?.isIntersecting ?? true;
@@ -617,9 +625,19 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
     visibilityObserver.observe(root);
     const render = (time = 0) => {
       frame = requestAnimationFrame(render);
-      if (document.hidden || !canvasVisible || time - lastFrame < frameInterval) return;
+      if (document.hidden || !canvasVisible) { dirty = true; return; }
+      if (time - lastFrame < frameInterval) return;
+      const skinCanvas = baseCanvasRef.current;
+      const skinSignature = canvasSignature(skinCanvas);
+      if (skinSignature !== lastSkinSignature) {
+        lastSkinSignature = skinSignature;
+        dirty = true;
+        if (skinTextureRef.current) skinTextureRef.current.needsUpdate = true;
+      }
+      if (controls.update()) dirty = true;
+      if (!dirty) return;
+      dirty = false;
       lastFrame = time;
-      controls.update();
       renderer.render(scene, camera);
     };
     frame = requestAnimationFrame(render);
@@ -628,6 +646,8 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
       cancelAnimationFrame(frame);
       visibilityObserver.disconnect();
       observer.disconnect();
+      controls.removeEventListener("change", onControlsChange);
+      tattooInvalidateRef.current = () => {};
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       controls.dispose();
@@ -640,6 +660,7 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
       floor.geometry.dispose();
       disposeMaterial(floor.material);
       renderer.dispose();
+      renderer.forceContextLoss();
       renderer.domElement.remove();
     };
   }, []);
@@ -1012,6 +1033,8 @@ function TattooBodyCanvas({ gender, tattoos, selectedId, focusZone, view, placem
     const timer = window.setTimeout(() => { void redraw(); }, 70);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [tattoos, selectedId, gender, bodyRevision, focusZone, onUvPreviewChange]);
+
+  useEffect(() => { tattooInvalidateRef.current(); });
 
   return <div className={`tattoo-real-body ${placementMode ? "placing" : ""}`} ref={rootRef} />;
 }

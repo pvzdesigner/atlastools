@@ -3802,3 +3802,109 @@ button.tattoo-empty-v2:hover{border-color:#8c909a;background:#1b1c20}
   .rc-ledger-ok i{animation:none}
   .rc-card-spot.card-spotlight:hover{transform:none}
 }
+
+/* ===== GRO-8: Weapon Studio reorganizado ===== */
+html[data-atlas-tool="weapons"] .tool-page{height:100dvh;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+html[data-atlas-tool="weapons"] .tool-page-grid,html[data-atlas-tool="weapons"] .tool-page-main{flex:1;min-height:0;height:auto}
+.rcw{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%;min-height:0;background:#08090b;color:#e6e4de}
+.rcw-steps{display:flex;align-items:stretch;gap:0;border-bottom:1px solid #26292e;background:#0c0d10;min-width:0}
+.rcw-step{display:flex;align-items:center;gap:8px;padding:0 16px;height:42px;border:0;border-right:1px solid #26292e;background:transparent;color:#9a9da5;font:650 11px/1 inherit;letter-spacing:.04em;cursor:pointer;white-space:nowrap}
+.rcw-step span{font:700 10px/1 ui-monospace,monospace;color:#6d7178}
+.rcw-step.active{background:#f2f0ea;color:#0b0c0e}
+.rcw-step.active span{color:#0b0c0e}
+.rcw-step.done:not(.active){color:#d6d4cf}
+.rcw-status{margin:0 0 0 auto;padding:0 14px;display:flex;align-items:center;min-width:0;max-width:46%;font-size:10.5px;color:#8c909a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rcw-grid{display:grid;grid-template-columns:270px minmax(0,1fr) minmax(420px,520px);min-height:0;min-width:0}
+.rcw-left,.rcw-right{display:flex;flex-direction:column;min-height:0;min-width:0;background:#0b0c0f}
+.rcw-left{border-right:1px solid #26292e;overflow:hidden}
+.rcw-right{border-left:1px solid #26292e;overflow:hidden}
+.rcw-block{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid #26292e;min-width:0}
+.rcw-arsenal{flex:1;min-height:0}
+.rcw-block-head{display:flex;align-items:center;gap:8px;min-width:0}
+.rcw-block-head span{font:700 10px/1 ui-monospace,monospace;color:#0b0c0e;background:#f2f0ea;padding:3px 5px}
+.rcw-block-head h3{margin:0;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#d6d4cf;font-weight:700}
+.rcw-block-head em{margin-left:auto;font-style:normal;font:650 10px/1 ui-monospace,monospace;color:#8c909a}
+.rcw-search{display:flex;align-items:center;gap:6px}
+.rcw-left input,.rcw-left select,.rcw-right select,.rcw-right input[type=number]{background:#101216;border:1px solid #2c3036;color:#eceae4;padding:7px 8px;font-size:11px;min-width:0}
+.rcw-left select{width:100%}
+.rcw-list{flex:1;min-height:120px;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.rcw-list button{flex:0 0 auto;width:100%;text-align:left;padding:7px 9px;border:1px solid #24282d;background:#101216;color:#d6d4cf;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.rcw-list button:hover{border-color:#4a4e55}
+.rcw-list button.active{border-color:#f2f0ea;background:#1a1c20;color:#f2f0ea}
+.rcw-list b{font-size:12px;font-weight:650}
+.rcw-list small{display:flex;align-items:center;gap:5px;font-size:9.5px;color:#8c909a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rcw-list small i{width:6px;height:6px;background:#4a4e55;flex:0 0 auto}
+.rcw-list small i.ok{background:#f2f0ea}
+.rcw-empty-list{margin:6px 0;font-size:11px;color:#8c909a}
+.rcw-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;padding:0 10px;border:1px solid #34383f;background:#141619;color:#e6e4de;font-size:11px;cursor:pointer;min-width:0}
+.rcw-btn:hover:not(:disabled){border-color:#f2f0ea}
+.rcw-btn.primary{background:#f2f0ea;border-color:#f2f0ea;color:#0b0c0e;font-weight:700}
+.rcw-btn:disabled{opacity:.42;cursor:not-allowed}
+.rcw-btn-row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.rcw-help{font-size:10px;line-height:1.45;color:#8c909a}
+.rcw-check{display:flex;align-items:center;gap:7px;font-size:11px;color:#d6d4cf;cursor:pointer}
+.rcw-check input{accent-color:#f2f0ea}
+.rcw-stage{display:grid;grid-template-rows:42px minmax(0,1fr) auto;min-width:0;min-height:0;background:#07080a}
+.rcw-stage-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 12px;border-bottom:1px solid #26292e;background:#0c0d10}
+.rcw-stage-head>div:first-child{display:flex;align-items:center;gap:8px;min-width:0}
+.rcw-stage-head b{font-size:12px;white-space:nowrap}
+.rcw-stage-head span{font-size:10px;color:#8c909a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rcw-stage-actions{display:flex;gap:6px}
+.rcw-stage-actions button{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border:1px solid #34383f;background:#141619;color:#d6d4cf;font-size:10.5px;cursor:pointer}
+.rcw-stage-actions button.active{background:#f2f0ea;color:#0b0c0e;border-color:#f2f0ea}
+.rcw-stage-canvas{position:relative;min-height:0;overflow:hidden}
+.rcw-stage-canvas .model-preview{position:absolute!important;inset:0;width:100%;height:100%!important}
+.rcw-stage-canvas .model-preview canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
+.rcw-empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:20px}
+.rcw-empty .rcw-btn{min-width:220px}
+.rcw-stage-foot{display:flex;gap:14px;align-items:center;padding:6px 12px;border-top:1px solid #26292e;background:#0c0d10;font-size:10px;color:#8c909a;min-height:28px;overflow:hidden;white-space:nowrap}
+.rcw-tabs{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid #26292e}
+.rcw-tabs button{display:flex;align-items:center;justify-content:center;gap:6px;height:40px;border:0;border-right:1px solid #26292e;background:#0c0d10;color:#9a9da5;font-size:10.5px;cursor:pointer;padding:0 6px}
+.rcw-tabs button:last-child{border-right:0}
+.rcw-tabs button span{font:700 9px/1 ui-monospace,monospace;color:#6d7178}
+.rcw-tabs button.active{background:#f2f0ea;color:#0b0c0e}
+.rcw-tabs button.active span{color:#0b0c0e}
+.rcw-panel{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+.rcw-panel.rcw-hidden{display:none}
+.rcw-panel-skin .rcw-editor{flex:1;min-height:420px}
+.rcw-placeholder{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#8c909a;padding:24px;text-align:center}
+.rcw-placeholder b{color:#d6d4cf;font-size:13px}
+.rcw-attach{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.rcw-attach button{text-align:left;padding:8px;border:1px solid #2c3036;background:#101216;color:#9a9da5;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.rcw-attach button.active{border-color:#f2f0ea;color:#f2f0ea}
+.rcw-attach small{font-size:9.5px;color:#8c909a}
+.rcw-stat{display:grid;grid-template-columns:minmax(0,1fr) minmax(80px,1.2fr) 68px;align-items:center;gap:8px;font-size:11px;color:#d6d4cf}
+.rcw-stat span{display:flex;flex-direction:column;gap:1px}
+.rcw-stat em{font-style:normal;font-size:9px;color:#6d7178}
+.rcw-stat input[type=range]{width:100%;accent-color:#f2f0ea}
+.rcw-summary{margin:0;display:flex;flex-direction:column;border:1px solid #26292e}
+.rcw-summary div{display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border-bottom:1px solid #26292e;font-size:11px}
+.rcw-summary div:last-child{border-bottom:0}
+.rcw-summary dt{color:#8c909a}
+.rcw-summary dd{margin:0;color:#f2f0ea;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rcw-export{min-height:42px}
+.rcw .v80-weapon-editor{display:flex;flex-direction:column;gap:8px;padding:8px;min-height:0;overflow:hidden}
+.rcw .v80-weapon-editor>select{background:#101216;color:#eceae4;border:1px solid #2c3036;padding:8px}
+.rcw .v80-weapon-editor>.v80-texture-lab{flex:1;height:auto;min-height:360px;overflow:hidden;display:flex;flex-direction:column}
+.rcw .v80-weapon-editor>.v80-texture-lab .v80-texture-grid{flex:1;height:auto;min-height:0}
+.v80-texture-lab>header>div:first-child{min-width:0;overflow:hidden}
+.v80-texture-lab>header>div:first-child strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.v80-native-list>button,.v80-native-list>div{flex:0 0 auto}
+/* Tattoo: upload não pode esticar o canvas até a altura da barra lateral */
+.tattoo-route-wrap{height:100dvh;min-height:0;overflow:hidden}
+.tattoo-route-wrap .tattoo-creator{height:100%;min-height:0;overflow:hidden}
+.tattoo-route-wrap .tattoo-main{min-height:0;height:100%;overflow:hidden}
+.tattoo-route-wrap .tattoo-side{min-height:0;overflow:auto}
+@media(min-width:901px){.tattoo-route-wrap .tattoo-canvas-v2{min-height:0}}
+.tattoo-route-wrap .tattoo-real-body canvas{width:100%!important;height:100%!important}
+@media(max-width:1280px){.rcw-grid{grid-template-columns:230px minmax(0,1fr) minmax(360px,440px)}}
+@media(max-width:1040px){
+  html[data-atlas-tool="weapons"] .tool-page{height:auto;overflow:auto}
+  .rcw-grid{grid-template-columns:1fr;grid-template-rows:auto minmax(420px,60vh) auto}
+  .rcw-left{border-right:0;border-bottom:1px solid #26292e;max-height:420px}
+  .rcw-right{border-left:0;border-top:1px solid #26292e}
+  .rcw-status{display:none}
+  .rcw-steps{overflow-x:auto}
+}
+
+@media(max-width:900px){.tattoo-route-wrap{height:auto;min-height:100dvh;overflow:visible}.tattoo-route-wrap .tattoo-creator{height:auto;min-height:100dvh;overflow:visible}.tattoo-route-wrap .tattoo-main{height:auto;overflow:visible}.tattoo-route-wrap .tattoo-side{overflow:visible}}

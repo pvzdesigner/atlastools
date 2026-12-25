@@ -7,6 +7,7 @@ import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { decodeTexture } from "@/lib/rage/texture";
 import type { ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import type { ClothingCategory, ClothingGender } from "@/lib/native-catalog";
+import { canvasSignature, watchCanvasWrites } from "@/lib/browser/canvas-revision";
 
 export type ClothingPreviewTransform = {
   position: [number, number, number];
@@ -375,9 +376,23 @@ export function ClothingPreview({
     const visibilityObserver = typeof IntersectionObserver !== "undefined" ? new IntersectionObserver((items) => { visible = items[0]?.isIntersecting ?? true; }, { rootMargin: "120px" }) : null;
     visibilityObserver?.observe(host);
     const clock = new THREE.Clock();
+    watchCanvasWrites();
+    let dirty = true;
+    let lastLiveSignature = "";
+    const onControlsChange = () => { dirty = true; };
+    controls.addEventListener("change", onControlsChange);
     const render = (now = 0) => {
       frame = requestAnimationFrame(render);
-      if (!visible || document.hidden || now - lastRenderAt < frameInterval) return;
+      if (!visible || document.hidden) { dirty = true; return; }
+      if (now - lastRenderAt < frameInterval) return;
+      const liveSource = textureCache.get(textureKey(selectedTextureName));
+      const liveCanvas = liveSource instanceof THREE.CanvasTexture && liveSource.image instanceof HTMLCanvasElement ? liveSource.image : null;
+      const liveSignature = canvasSignature(liveCanvas);
+      if (liveSignature !== lastLiveSignature) { lastLiveSignature = liveSignature; dirty = true; }
+      if (controls.update()) dirty = true;
+      if (idleRef.current) dirty = true;
+      if (!dirty) return;
+      dirty = false;
       lastRenderAt = now;
       const current = transformRef.current;
       garmentControl.position.set(...current.position);
@@ -396,7 +411,7 @@ export function ClothingPreview({
       const live = textureCache.get(textureKey(selectedTextureName)); if (live instanceof THREE.CanvasTexture) live.needsUpdate = true;
       renderer.domElement.style.cursor = paintOn3dRef.current ? "crosshair" : "grab";
       renderer.domElement.style.touchAction = paintOn3dRef.current ? "none" : "auto";
-      controls.update(); renderer.render(scene, camera);
+      renderer.render(scene, camera);
     };
     frameScene(); render();
 
@@ -407,7 +422,7 @@ export function ClothingPreview({
       renderer.domElement.removeEventListener("pointerup", surfaceUp, true);
       renderer.domElement.removeEventListener("pointercancel", surfaceUp, true);
       scene.traverse((object) => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); const mats = Array.isArray(object.material) ? object.material : [object.material]; mats.forEach((material) => material.dispose()); } });
-      textureCache.forEach((texture) => texture.dispose()); renderer.dispose(); renderer.domElement.remove();
+      textureCache.forEach((texture) => texture.dispose()); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
     };
   }, [gender, category, meshes, textures, selectedTextureName, liveTextureCanvas, showBody]);
 
