@@ -1,3 +1,4 @@
+import { unpack } from "@/lib/archive";
 import JSZip from "jszip";
 import { scanRpf7 } from "@/lib/rage/rpf";
 
@@ -50,6 +51,11 @@ async function collectResourceInput(
     } catch (error) {
       throw new Error(`${input.name}: não foi possível abrir o pacote ${ext.toUpperCase()}. ${error instanceof Error ? error.message : ''}`.trim());
     }
+    return;
+  }
+  if (ext === 'rar' || ext === '7z') {
+    try { for (const file of await unpack(input.bytes, ext)) append(file.path, file.bytes); }
+    catch (error) { throw new Error(input.name + ': ' + (error instanceof Error ? error.message : 'não foi possível abrir')); }
     return;
   }
   if (ext === 'rpf') {

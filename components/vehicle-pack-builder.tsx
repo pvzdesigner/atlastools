@@ -520,7 +520,7 @@ export function VehiclePackBuilder({ onBack }: { onBack: () => void }) {
   </div>;
 
   return <ToolShell title={title} badge="NEW" status="ZIP · LAZY 3D VEHICLE PREVIEW" onBack={onBack} aside={aside}>
-    <input ref={inputRef} hidden multiple type="file" accept=".zip,.oiv,.rpf,.yft,.ytd,.meta,.xml" onChange={(event) => {
+    <input ref={inputRef} hidden multiple type="file" accept=".zip,.rar,.7z,.oiv,.rpf,.yft,.ytd,.meta,.xml" onChange={(event) => {
       const input = event.currentTarget;
       const selectedFiles = Array.from(input.files ?? []);
       if (!selectedFiles.length) return;

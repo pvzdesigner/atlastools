@@ -1297,6 +1297,7 @@ export function TattooCreator() {
 
   const addFiles = async (files: FileList | File[]) => {
     const incoming = Array.from(files).filter((file) => /image\/(png|jpeg|webp)/i.test(file.type) || /\.(png|jpe?g|webp)$/i.test(file.name));
+    setBuildError(files.length && !incoming.length ? "Escolha uma imagem PNG, WEBP ou JPG." : "");
     const room = Math.max(0, MAX_TATTOOS - tattoos.length);
     const next: TattooItem[] = [];
     for (const file of incoming.slice(0, room)) {
@@ -1468,11 +1469,11 @@ export function TattooCreator() {
           <div className="tattoo-zones tattoo-zones-v2">{zoneButtons.map((item) => <button className={zone === item ? "active" : ""} onClick={() => setZone(item)} key={item}>{zoneLabels[item]}</button>)}</div>
           <div className="tattoo-view-buttons">{(["front", "back", "left", "right"] as ViewPreset[]).map((item) => <button className={view === item ? "active" : ""} onClick={() => setView(item)} key={item}>{item === "front" ? t("front") : item === "back" ? t("back") : item === "left" ? t("left") : t("right")}</button>)}</div>
         </div>
-        <div className="tattoo-canvas-wrap tattoo-canvas-v2">
+        <div className="tattoo-canvas-wrap tattoo-canvas-v2" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
           <TattooBodyCanvas gender={gender} tattoos={tattoos} selectedId={selectedId} focusZone={zone} view={view} placementMode={placementMode} onPlaced={applyPlacement} onReadyChange={setBodyReady} onUvPreviewChange={setUvPreviewUrls} />
           {!bodyReady && <div className="tattoo-loading"><LoaderCircle className="spin" size={20} /><span>{t("loadingBody")} {gender === "male" ? t("male") : t("female")}…</span></div>}
           {selected && placementMode && <div className="tattoo-place-callout"><MousePointer2 size={17} /><div><strong>{t("clickBody")}</strong><span>{t("clickBodyText")}</span></div></div>}
-          {!tattoos.length && bodyReady && <div className="tattoo-empty tattoo-empty-v2"><UploadCloud size={19} /><div><strong>{t("addFirstTattoo")}</strong><span>{t("pngBest")}</span></div></div>}
+          {!tattoos.length && bodyReady && <button type="button" className="tattoo-empty tattoo-empty-v2" onClick={() => inputRef.current?.click()}><UploadCloud size={19} /><div><strong>{t("addFirstTattoo")}</strong><span>{t("pngBest")}</span></div></button>}
           <div className="tattoo-model-badge"><Box size={12} /> {gender === "male" ? "Corpo_Masculino_OBJ_Normal.obj" : "Corpo_Feminino_OBJ_Normal.obj"}</div>
           <div className="tattoo-hint"><MousePointer2 size={13} /> {t("dragRotate")}</div>
         </div>

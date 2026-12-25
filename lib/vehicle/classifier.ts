@@ -1,4 +1,5 @@
 import type { ParsedMesh } from "../rage/types";
+import { hasVehicleGlassShader } from "./glass-panes";
 import {
   WINDOW_INDEX_BY_SLOT,
   WINDOW_SLOT_LABELS,
@@ -59,8 +60,9 @@ function scoreGlass(mesh: ParsedMesh, bounds: MeshBounds, vehicle: MeshBounds) {
   const evidence: string[] = [];
   if (/(windscreen|windshield|wind_screen|vehglass)/.test(value)) { score += 60; evidence.push("nome de para-brisa/vehglass"); }
   if (/(glass|window|screen)/.test(value)) { score += 42; evidence.push("nome/material de vidro"); }
+  if (score < 60 && hasVehicleGlassShader(mesh)) { score = 60; evidence.push("shader de vidro"); }
   if (/(vehicle_mesh|generic|vehicle_generic)/.test(value) && /(glass|window)/.test(value)) score += 12;
-  if (/(light|lamp|mirror|badge|logo|interior)/.test(value)) score -= 38;
+  if (/(light|lamp|siren|mirror|badge|logo|interior)/.test(value)) score -= 38;
   const relativeZ = (bounds.center[2] - vehicle.min[2]) / vehicle.size[2];
   const relativeArea = (bounds.size[0] * bounds.size[1]) / Math.max(0.001, vehicle.size[0] * vehicle.size[1]);
   const thin = Math.min(...bounds.size) / Math.max(...bounds.size);
@@ -113,8 +115,8 @@ function windowSlot(mesh: ParsedMesh, bounds: MeshBounds, vehicle: MeshBounds): 
   if (/(window[_ -]?rr|door[_ -]?pside[_ -]?r|rear[_ -]?right|right[_ -]?rear|passenger.*rear)/.test(value)) return "rear_right";
   if (/(window[_ -]?lm|middle[_ -]?left|mid[_ -]?left|quarter[_ -]?left)/.test(value)) return "middle_left";
   if (/(window[_ -]?rm|middle[_ -]?right|mid[_ -]?right|quarter[_ -]?right)/.test(value)) return "middle_right";
-  if (/(windscreen[_ -]?[f]?|windshield[_ -]?[f]?|front.*(windscreen|windshield|screen)|windscreen_f)/.test(value) && !/(left|right|_lf|_rf)/.test(value)) return "windshield_front";
   if (/(windscreen[_ -]?r|windshield[_ -]?r|rear.*(windscreen|windshield|screen)|backlight)/.test(value) && !/(left|right|_lr|_rr)/.test(value)) return "windshield_rear";
+  if (/(windscreen[_ -]?[f]?|windshield[_ -]?[f]?|front.*(windscreen|windshield|screen)|windscreen_f)/.test(value) && !/(left|right|_lf|_rf)/.test(value)) return "windshield_front";
   const left = /(_l\b|left|_lf|_lr|window_l|door_l)/.test(value) || (!/(_r\b|right|_rf|_rr|window_r|door_r)/.test(value) && bounds.center[0] < vehicle.center[0]);
   const front = /(_f\b|front|_lf|_rf)/.test(value) || (!/(_r\b|rear|back|_lr|_rr)/.test(value) && bounds.center[1] >= vehicle.center[1]);
   const middle = /(middle|mid|quarter|extra)/.test(value);

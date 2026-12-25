@@ -3,4 +3,4 @@ Allow: /
 Disallow: /api/
 Disallow: /sign-in/
 
-Sitemap: https://atlastools.vercel.app/sitemap.xml
+Sitemap: https://ragecoretools.vercel.app/sitemap.xml

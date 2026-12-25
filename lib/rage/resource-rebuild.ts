@@ -22,7 +22,7 @@ export type RgbaReplacement = {
   targetMipLevels?: number;
 };
 
-function sizeFromFlag(flag: number, baseSize = 0x2000) {
+export function sizeFromFlag(flag: number, baseSize = 0x2000) {
   const unit = baseSize << (flag & 0xf);
   let size =
     (((flag >>> 17) & 0x7f) + (((flag >>> 11) & 0x3f) << 1) + (((flag >>> 7) & 0xf) << 2) +
@@ -54,7 +54,7 @@ function sizeFlagForMinimumBytes(requiredBytes: number, templateFlag: number, ba
   return best;
 }
 
-function openRsc7(fileBytes: Uint8Array) {
+export function openRsc7(fileBytes: Uint8Array) {
   if (fileBytes.byteLength < 16) throw new Error("RSC7 inválido: arquivo pequeno demais.");
   const signature = new TextDecoder("ascii").decode(fileBytes.subarray(0, 4));
   if (signature !== "RSC7") throw new Error("Somente recursos Legacy RSC7 podem ser reconstruídos no navegador.");
@@ -66,7 +66,7 @@ function openRsc7(fileBytes: Uint8Array) {
   return { data, cpuSize, gpuSize, header: fileBytes.slice(0, 16) };
 }
 
-function repackRsc7(header: Uint8Array, data: Uint8Array) {
+export function repackRsc7(header: Uint8Array, data: Uint8Array) {
   const packed = deflateSync(data, { level: 6 });
   const output = new Uint8Array(16 + packed.byteLength);
   output.set(header, 0);
@@ -133,7 +133,7 @@ function strideFor(width: number, format: number) {
   return width * 4;
 }
 
-function locateYtdTextures(data: Uint8Array, cpuSize: number) {
+export function locateYtdTextures(data: Uint8Array, cpuSize: number) {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const collectionData = ptr(view, cpuSize, 48);
   const count = view.getUint16(56, true);
@@ -577,7 +577,21 @@ export type YftGlassCollisionChildInfo = {
   requiresMaterialConversion: boolean;
   damageHealth: number;
   validGlassBinding: boolean;
+  /** Place of the collision on the car, used to pair it with a visible window. */
+  box?: { min: [number, number, number]; max: [number, number, number] };
+  /** Window bone the child hangs on, read from its bone tag. Works when the group has no useful name. */
+  boneName: string;
+  /** The collision has glass and other materials together, like a door or body with its windows built in. */
+  mixedGlass: boolean;
+  /** Middle of each triangle that already uses a glass material, in vehicle space. */
+  glassSpots: [number, number, number][];
 };
+
+const WINDOW_BONES = new Map(["window_lf", "window_rf", "window_lr", "window_rr", "window_lm", "window_rm", "windscreen", "windscreen_f", "windscreen_r"].map((name) => {
+  let h = 0;
+  for (const c of name.toUpperCase()) { h = ((h << 4) + c.charCodeAt(0)) >>> 0; const g = h & 0xf0000000; if (g) h ^= g >>> 24; h = (h & ~g) >>> 0; }
+  return [(h % 0xfe8f) + 0x170, name] as const;
+}));
 
 function readAsciiStruct(view: DataView, offset: number | null, max = 40) {
   if (offset == null || offset < 0 || offset >= view.byteLength) return "";
@@ -700,6 +714,55 @@ export function inspectYftGlassCollisionChildren(originalFile: Uint8Array): YftG
   };
   const stronglyNamedWindow = (name: string) => /(?:wind(?:screen|shield)|backlight|window|win[_ -]?(?:lf|rf|lr|rr|lm|rm)|veh[_ -]?glass|glass[_ -]?(?:window|screen|lf|rf|lr|rr|lm|rm)|(?:front|rear)[_ -]?(?:screen|window|glass))/i.test(name);
 
+  const compositeChildBox = (rootBound: number | null, childIndex: number): YftGlassCollisionChildInfo["box"] => {
+    if (rootBound == null || !canRead(rootBound, 0xA4) || boundType(rootBound) !== 10) return undefined;
+    const count = Math.max(view.getUint16(rootBound + 0xA0, true), view.getUint16(rootBound + 0xA2, true));
+    const children = readPtr(rootBound + 0x70), matrices = readPtr(rootBound + 0x78);
+    if (childIndex >= count || children == null || !canRead(children + childIndex * 8, 8)) return undefined;
+    const child = readPtr(children + childIndex * 8);
+    if (child == null || !canRead(child, 0x40)) return undefined;
+    const f = (at: number) => view.getFloat32(at, true), at = matrices != null && canRead(matrices + childIndex * 64, 64) ? matrices + childIndex * 64 : null;
+    const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+    for (let corner = 0; corner < 8; corner += 1) {
+      const p = [0, 1, 2].map((axis) => f(child + ((corner >> axis) & 1 ? 0x20 : 0x30) + axis * 4));
+      for (let axis = 0; axis < 3; axis += 1) {
+        const value = at == null ? p[axis] : p[0] * f(at + axis * 4) + p[1] * f(at + 16 + axis * 4) + p[2] * f(at + 32 + axis * 4) + f(at + 48 + axis * 4);
+        min[axis] = Math.min(min[axis], value); max[axis] = Math.max(max[axis], value);
+      }
+    }
+    return [...min, ...max].every(Number.isFinite) ? { min, max } : undefined;
+  };
+
+  /** Glass inside one collision: does it share the child with other materials, and where is it? */
+  const compositeChildGlass = (rootBound: number | null, childIndex: number): { mixed: boolean; spots: [number, number, number][] } | undefined => {
+    if (rootBound == null || !canRead(rootBound, 0xA4)) return undefined;
+    let bound: number | null = rootBound, at: number | null = null;
+    if (boundType(rootBound) === 10) {
+      const count = Math.max(view.getUint16(rootBound + 0xA0, true), view.getUint16(rootBound + 0xA2, true));
+      const children = readPtr(rootBound + 0x70), matrices = readPtr(rootBound + 0x78);
+      if (childIndex >= count || children == null || !canRead(children + childIndex * 8, 8)) return undefined;
+      bound = readPtr(children + childIndex * 8);
+      if (matrices != null && canRead(matrices + childIndex * 64, 64)) at = matrices + childIndex * 64;
+    } else if (childIndex !== 0) return undefined;
+    if (bound == null || !canRead(bound, 0x121) || (boundType(bound) !== 4 && boundType(bound) !== 8)) return undefined;
+    const f = (offset: number) => view.getFloat32(offset, true), materialCount = view.getUint8(bound + 0x120), materials = readPtr(bound + 0xF0);
+    if (materials == null || !materialCount || !canRead(materials, materialCount * 8)) return undefined;
+    const glass = Array.from({ length: materialCount }, (_, i) => { const id = view.getUint8(materials + i * 8); return id >= 120 && id <= 123; });
+    const spots: [number, number, number][] = [], mixed = glass.includes(true) && glass.includes(false);
+    const vertices = readPtr(bound + 0xB0), polygons = readPtr(bound + 0x88), indices = readPtr(bound + 0x118), vertexCount = view.getUint32(bound + 0xD0, true), polygonCount = view.getUint32(bound + 0xD4, true);
+    if (!glass.includes(true) || vertices == null || polygons == null || !canRead(vertices, vertexCount * 6) || !canRead(polygons, polygonCount * 16)) return { mixed, spots };
+    for (let i = 0; i < polygonCount && spots.length < 20000; i += 1) {
+      const polygon = polygons + i * 16;
+      if ((view.getUint8(polygon) & 7) !== 0 || !glass[indices != null && canRead(indices + i, 1) ? view.getUint8(indices + i) : 0]) continue;
+      const corners = [4, 6, 8].map((offset) => view.getUint16(polygon + offset, true) & 0x7fff);
+      if (corners.some((corner) => corner >= vertexCount)) continue;
+      const p = [0, 1, 2].map((axis) => corners.reduce((sum, corner) => sum + view.getInt16(vertices + corner * 6 + axis * 2, true), 0) / 3 * f(bound! + 0x90 + axis * 4) + f(bound! + 0xA0 + axis * 4));
+      const spot = [0, 1, 2].map((axis) => at == null ? p[axis] : p[0] * f(at + axis * 4) + p[1] * f(at + 16 + axis * 4) + p[2] * f(at + 32 + axis * 4) + f(at + 48 + axis * 4)) as [number, number, number];
+      if (spot.every(Number.isFinite)) spots.push(spot);
+    }
+    return { mixed, spots };
+  };
+
   const result: YftGlassCollisionChildInfo[] = [];
   const lodPointerOffsets = [0x10, 0x18, 0x20];
   for (let lodIndex = 0; lodIndex < lodPointerOffsets.length; lodIndex += 1) {
@@ -742,13 +805,15 @@ export function inspectYftGlassCollisionChildren(originalFile: Uint8Array): YftG
         : null;
       const groupName = readAsciiStruct(view, groupNamePointer, 40);
       const roots = [archetype1Bound, archetype2Bound, directBound];
+      const boneName = (canRead(child + 0x12, 2) && WINDOW_BONES.get(view.getUint16(child + 0x12, true))) || "";
+      const glassParts = roots.map((root) => compositeChildGlass(root, childIndex)).filter((part) => part !== undefined);
       const hasVehicleGlassMaterial = roots.some((root) => compositeChildHasVehicleGlassMaterial(root, childIndex));
       // A number of addon YFTs omit GlassWindows/VGWH even though the fragment
       // child is a real glass collision. Accept an existing 120..123 material as
       // physical evidence. Also accept strongly named WINDOW/WINDSCREEN groups,
       // but mark them for material conversion instead of silently treating a door
       // or body child as glass.
-      const namedWindowBinding = !fragGlassBinding && !vehicleGlassBinding && !hasVehicleGlassMaterial && stronglyNamedWindow(groupName);
+      const namedWindowBinding = !fragGlassBinding && !vehicleGlassBinding && !hasVehicleGlassMaterial && (stronglyNamedWindow(groupName) || Boolean(boneName));
       const validGlassBinding = fragGlassBinding || vehicleGlassBinding || hasVehicleGlassMaterial || namedWindowBinding;
 
       result.push({
@@ -772,6 +837,10 @@ export function inspectYftGlassCollisionChildren(originalFile: Uint8Array): YftG
         requiresMaterialConversion: namedWindowBinding,
         damageHealth,
         validGlassBinding,
+        box: roots.map((root) => compositeChildBox(root, childIndex)).find(Boolean),
+        boneName,
+        mixedGlass: glassParts.some((part) => part.mixed),
+        glassSpots: glassParts.find((part) => part.spots.length)?.spots || [],
       });
     }
   }
@@ -1024,7 +1093,7 @@ export function patchYftGlassCollisionMaterials(
       const groupName = readAsciiStruct(view, groupNamePointer, 40);
       const roots = [archetype1Bound, archetype2Bound, directBound];
       const materialGlassBinding = roots.some((root) => compositeChildContainsVehicleGlassMaterial(root, childIndex));
-      const namedWindowBinding = stronglyNamedWindow(groupName);
+      const namedWindowBinding = stronglyNamedWindow(groupName) || (canRead(child + 0x12, 2) && WINDOW_BONES.has(view.getUint16(child + 0x12, true)));
       const validGlassBinding = fragGlassBinding || vehicleGlassBinding || materialGlassBinding || namedWindowBinding || manualWindowOverride;
       if (!validGlassBinding) {
         rejectedGroupAddresses.add(group);

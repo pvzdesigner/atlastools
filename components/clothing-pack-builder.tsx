@@ -495,7 +495,7 @@ export function ClothingPackBuilder({ onBack }: { onBack: () => void }) {
   </div>;
 
   return <ToolShell title={title} badge="V2" status="ZIP · 3D TEXTURED PREVIEW" onBack={onBack} aside={aside}>
-    <input ref={inputRef} hidden multiple type="file" accept=".zip,.oiv,.rpf,.ydd,.ytd,.ymt,.meta,.xml" onChange={(event) => {
+    <input ref={inputRef} hidden multiple type="file" accept=".zip,.rar,.7z,.oiv,.rpf,.ydd,.ytd,.ymt,.meta,.xml" onChange={(event) => {
       const input = event.currentTarget;
       const selectedFiles = Array.from(input.files ?? []);
       if (!selectedFiles.length) return;

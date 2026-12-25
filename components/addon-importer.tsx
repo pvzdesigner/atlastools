@@ -7,6 +7,7 @@ import { extensionOf, readableBytes } from "@/lib/rage/client";
 import { downloadBlobWithCredits } from "@/lib/credits/client";
 import { makeFxmanifest, STREAM_EXTENSIONS, type ResourceEntry } from "@/lib/resource/files";
 import { scanRpf7 } from "@/lib/rage/rpf";
+import { unpack } from "@/lib/archive";
 import { ToolShell } from "./tool-shell";
 
 const folderAttrs = { webkitdirectory: "", directory: "" } as unknown as InputHTMLAttributes<HTMLInputElement>;
@@ -52,6 +53,8 @@ async function collectEntries(files: File[]): Promise<Collection> {
   let zipArchives = 0;
   let rpfArchives = 0;
 
+// O FiveM usa a versão Legacy. Quando o pacote traz Legacy e Enhanced, só a Legacy entra.
+  const legacy = (names: string[]) => { const has = (w: string) => names.some((n) => new RegExp("(^|/)[^/]*" + w + "[^/]*/", "i").test(n)); return has("legacy") && has("enhanced") ? (n: string) => !/(^|\/)[^/]*enhanced[^/]*\//i.test(n) || /(^|\/)[^/]*legacy[^/]*\//i.test(n) : () => true; };
   const expand = async (path: string, bytes: Uint8Array, depth: number): Promise<void> => {
     if (depth > MAX_NESTING) { warnings.push(`${path}: muitos pacotes aninhados; nível ignorado.`); return; }
     const ext = extensionOf(path);
@@ -60,14 +63,21 @@ async function collectEntries(files: File[]): Promise<Collection> {
       zipArchives += 1;
       try {
         const zip = await JSZip.loadAsync(bytes);
+        const keep = legacy(Object.keys(zip.files));
         for (const entry of Object.values(zip.files)) {
-          if (entry.dir) continue;
+          if (entry.dir || !keep(entry.name)) continue;
           const nested = await entry.async("uint8array");
           await expand(cleanPath(`${path}/${entry.name}`), nested, depth + 1);
         }
       } catch (error) {
         warnings.push(`${findBase(path)}: ZIP/OIV não pôde ser aberto (${error instanceof Error ? error.message : "formato inválido"}).`);
       }
+      return;
+    }
+    if (kind === "rar" || kind === "7z") {
+      zipArchives += 1;
+      try { const list = await unpack(bytes, kind), keep = legacy(list.map((f) => f.path)); for (const file of list) if (keep(file.path)) await expand(cleanPath(path + "/" + file.path), file.bytes, depth + 1); }
+      catch (error) { warnings.push(findBase(path) + ": " + (error instanceof Error ? error.message : "não foi possível abrir")); }
       return;
     }
     if (kind === "rpf") {
@@ -79,10 +89,6 @@ async function collectEntries(files: File[]): Promise<Collection> {
       } catch (error) {
         warnings.push(error instanceof Error ? error.message : `${findBase(path)}: falha ao abrir RPF.`);
       }
-      return;
-    }
-    if (kind === "rar" || kind === "7z") {
-      warnings.push(`${findBase(path)}: arquivo ${kind.toUpperCase()} detectado. O navegador não extrai este formato sem uma biblioteca externa; extraia-o e envie a pasta/ZIP.`);
       return;
     }
     output.push({ path: cleanPath(path), bytes });
@@ -152,13 +158,13 @@ export function AddonImporter({ onBack }: { onBack: () => void }) {
       const base = findBase(entry.path);
       const lower = base.toLowerCase();
       const ext = extensionOf(base);
-      if (/^fxmanifest\.lua$|^__resource\.lua$/i.test(base) || /\.(log|md)$/i.test(base)) continue;
+      if (/^fxmanifest\.lua$|^__resource\.lua$/i.test(base) || /\.(log|md|gxt2)$/i.test(base) || /^(content|setup2)\.xml$/i.test(base)) continue;
       let target: string;
       if (STREAM_EXTENSIONS.has(ext)) {
         target = `stream/${uniqueStreamName(base, duplicateNames)}`;
         streamed += 1;
       } else if (lower.endsWith(".meta") || lower.endsWith(".xml")) {
-        target = lower;
+        target = lower; for (let n = 2; normalized.some((item) => item.path === target); n++) target = "data" + n + "/" + lower;
         metas += 1;
       } else if (/\.(lua|js|json|cfg)$/i.test(lower)) {
         target = `config/${base}`;
@@ -231,8 +237,7 @@ export function AddonImporter({ onBack }: { onBack: () => void }) {
       const rawName = filenameFromResponse(response);
       const probe = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
       const kind = bytesKind(probe);
-      if (kind === "rar" || kind === "7z") throw new Error(`O GTA5-Mods entregou um ${kind.toUpperCase()}. O download funcionou, mas este formato ainda precisa ser extraído antes da conversão. Baixe-o e envie a pasta extraída ou recompacte em ZIP.`);
-      const filename = /\.(zip|oiv|rpf)$/i.test(rawName) ? rawName : `${rawName.replace(/\.[^.]+$/, "")}.${kind === "rpf" ? "rpf" : "zip"}`;
+      const filename = /\.(zip|oiv|rpf|rar|7z)$/i.test(rawName) ? rawName : `${rawName.replace(/\.[^.]+$/, "")}.${kind === "file" ? "zip" : kind}`;
       const file = new File([blob], filename, { type: blob.type || "application/octet-stream" });
       const inferredResource = linkInfo?.title
         ? safeResource(String(linkInfo.title).replace(/\b(add-on|fivem|gta\s*v|gta5)\b/ig, ""))

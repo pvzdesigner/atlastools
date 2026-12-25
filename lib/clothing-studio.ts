@@ -1,10 +1,11 @@
-export type ClothingStudioModule = "catalog" | "texture" | "files" | "ped" | "pack" | "export";
+export type ClothingStudioModule = "catalog" | "texture" | "files" | "ped" | "pack" | "export" | "paint";
 
-const MODULES = new Set<ClothingStudioModule>(["catalog", "texture", "files", "ped", "pack", "export"]);
+const MODULES = new Set<ClothingStudioModule>(["catalog", "texture", "files", "ped", "pack", "export", "paint"]);
 
 export function normalizeClothingStudioModule(value?: string | null): ClothingStudioModule {
   const normalized = String(value || "").trim().toLowerCase();
-  if (["clothing", "clothing-textures", "clothing-texture", "texture", "files"].includes(normalized)) return "catalog";
+  if (["clothing", "clothing-textures", "clothing-texture", "texture", "paint", "pintar"].includes(normalized)) return "paint";
+  if (normalized === "files") return "catalog";
   if (["pedstudio", "ped-editor", "ped-textures", "ped-texture", "ped"].includes(normalized)) return "catalog";
   if (MODULES.has(normalized as ClothingStudioModule)) return normalized as ClothingStudioModule;
   if (["clothingcatalog", "clothing-catalog"].includes(normalized)) return "catalog";

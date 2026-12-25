@@ -1,14 +1,11 @@
 import type { PerTireArmor, TireArmorLevel, VehicleWindowSlot, WindowArmorEntry, WindowArmorLevel } from "./editor-types";
 
 /**
- * RageCore glass armor profile v8.27.5.
- *
- * Only the two in-game behaviors that were confirmed by testing are exposed:
- *   16T  = CAR_GLASS_STRONG (122)
- *   FULL = CAR_GLASS_BULLETPROOF / non-breakable (123)
- *
- * There is no synthetic 32T/64T layer runtime anymore. The YFT collision is
- * authoritative for glass, which avoids hidden FULL behavior and regeneration.
+ * Glass armour levels.
+ *   16T       CAR_GLASS_STRONG (122), native finite glass.
+ *   32T, 64T  non-breakable collision (123) plus a server-side hit counter that breaks the pane at the limit.
+ *   FULL      non-breakable collision (123), no counter.
+ * The game has no native material for 32 or 64 hits, so those two need the resource scripts and OneSync.
  */
 export function fullTyreModelFlags(rawValue: string | number | null | undefined) {
   const raw = String(rawValue ?? "0").trim().replace(/^0x/i, "") || "0";
@@ -29,17 +26,18 @@ export function finiteTyreModelFlags(rawValue: string | number | null | undefine
 }
 
 export type WindowArmorPhysicalProfile = {
-  mode: "native_16" | "full";
-  maxHits: 16 | null;
+  mode: "native_16" | "counted" | "full";
+  maxHits: 16 | 32 | 64 | null;
   collisionMaterial: 122 | 123;
   collisionLayers: 1 | null;
-  hitsPerLayer: 16 | null;
+  hitsPerLayer: 16 | 32 | 64 | null;
   damageHealth: number;
-  nativeGuard: "strong_122_native" | "non_breakable_123_full";
+  nativeGuard: "strong_122_native" | "counted_123_runtime" | "non_breakable_123_full";
 };
 
 export function windowArmorPhysicalProfile(level: WindowArmorLevel): WindowArmorPhysicalProfile {
   if (level === 16) return { mode: "native_16", maxHits: 16, collisionMaterial: 122, collisionLayers: 1, hitsPerLayer: 16, damageHealth: 1_600_000, nativeGuard: "strong_122_native" };
+  if (level === 32 || level === 64) return { mode: "counted", maxHits: level, collisionMaterial: 123, collisionLayers: 1, hitsPerLayer: level, damageHealth: 1_000_000_000, nativeGuard: "counted_123_runtime" };
   return { mode: "full", maxHits: null, collisionMaterial: 123, collisionLayers: null, hitsPerLayer: null, damageHealth: 1_000_000_000, nativeGuard: "non_breakable_123_full" };
 }
 
@@ -123,12 +121,12 @@ function stableWindowId(entry: WindowArmorEntry) {
   return entry.meshId;
 }
 
-export function serializeWindowArmor(model: string, entries: WindowArmorEntry[], tireArmorLevel: TireArmorLevel = "none", perTireArmor?: PerTireArmor) {
+export function serializeWindowArmor(model: string, entries: WindowArmorEntry[], tireArmorLevel: TireArmorLevel = "none", perTireArmor?: PerTireArmor, yftWindows?: ReadonlySet<string>) {
   return JSON.stringify({
     version: 14,
     generatedBy: "RageCore Vehicle Editor",
     model,
-    strategy: "proven_16t_122_or_full_123",
+    strategy: "16t_122_native__32t_64t_123_counted__full_123",
     tireArmor: tireArmorLevel,
     perTireArmor: perTireArmor ?? null,
     windows: entries
@@ -152,13 +150,16 @@ export function serializeWindowArmor(model: string, entries: WindowArmorEntry[],
         hits: entry.level === "full" ? null : entry.level,
         maxHits: entry.level === "full" ? null : entry.level,
         collisionMaterial: collisionMaterialForWindowArmor(entry.level),
-        logicalLayerMaterial: entry.level === "full" ? 123 : 122,
+        logicalLayerMaterial: collisionMaterialForWindowArmor(entry.level),
         collisionLayers: collisionLayerCountForWindowArmor(entry.level),
         hitsPerLayer: hitsPerCollisionLayerForWindowArmor(entry.level),
-        stackMode: entry.level === "full" ? "full_123" : "single_122_native",
+        stackMode: nativeGlassGuardForWindowArmor(entry.level),
         nativeGlassGuard: nativeGlassGuardForWindowArmor(entry.level),
         damageHealth: collisionDamageHealthForWindowArmor(entry.level),
         visual: entry.visual,
+        // false: the level is saved here, but the YFT has no collision of its own to block the bullet.
+        yftCollision: yftWindows ? yftWindows.has(entry.meshId) : entry.childIndex !== undefined,
+        sharedCollision: Boolean(entry.sharedCollision),
       })),
   }, null, 2);
 }
@@ -190,8 +191,8 @@ export function validateWindowArmor(entries: WindowArmorEntry[]) {
     if (nativeIndices.has(nativeIndex)) errors.push(`${entry.label}: eWindowId nativo duplicado (${nativeIndex}). Duas janelas não podem compartilhar o mesmo índice runtime.`);
     nativeIndices.add(nativeIndex);
 
-    if (![16, "full"].includes(entry.level)) errors.push(`${entry.label}: preset removido/não suportado. Use 16T ou FULL.`);
-    if (entry.sourceFile && entry.physicsLod !== undefined && entry.childIndex !== undefined) {
+    if (![16, 32, 64, "full"].includes(entry.level)) errors.push(`${entry.label}: nível de blindagem desconhecido.`);
+    if (!entry.sharedCollision && entry.sourceFile && entry.physicsLod !== undefined && entry.childIndex !== undefined) {
       const physicalKey = `${entry.sourceFile.toLowerCase()}:${entry.physicsLod}:${entry.childIndex}`;
       if (physicalChildren.has(physicalKey)) errors.push(`${entry.label}: PhysicsChild/collision duplicado com outro vidro (${physicalKey}).`);
       physicalChildren.add(physicalKey);
@@ -200,15 +201,15 @@ export function validateWindowArmor(entries: WindowArmorEntry[]) {
         const groupKey = `${entry.sourceFile.toLowerCase()}:${entry.physicsLod}:group:${entry.groupIndex}`;
         const previous = physicalGroups.get(groupKey);
         if (previous && previous !== id) {
-          errors.push(`${entry.label}: PhysicsGroup ${entry.groupIndex} também está ligado a ${previous}. O export foi bloqueado para impedir dano/quebra compartilhada entre vidros.`);
+          warnings.push(`${entry.label}: divide o grupo físico com outro vidro, então os dois podem quebrar juntos.`);
         } else {
           physicalGroups.set(groupKey, id);
         }
       }
     }
   }
-  if (entries.some((entry) => entry.level === 16)) warnings.push("16T = CAR_GLASS_STRONG 122, preset finito comprovado.");
-  if (entries.some((entry) => entry.level === "full")) warnings.push("FULL = collision 123 non-breakable.");
+  if (entries.some((entry) => entry.level === 16)) warnings.push("16T usa a colisão 122 no YFT.");
+  if (entries.some((entry) => entry.level === "full")) warnings.push("Full usa a colisão 123, que não quebra.");
   return { valid: errors.length === 0, errors, warnings };
 }
 
@@ -236,12 +237,9 @@ const TIRE_DEFS: TireSlotDef[] = [
 ];
 
 export function resolvePerTireArmor(tireArmorLevel: TireArmorLevel, perTireArmor?: PerTireArmor): PerTireArmor {
-  // Public tyre presets are deliberately isolated from body/glass armor:
-  // ORIGINAL, 16T and FULL. Legacy 32T/64T values are downgraded to the
-  // supported finite 16T preset instead of silently becoming FULL.
   const normalize = (value: TireArmorLevel | undefined): TireArmorLevel => {
     if (value === "full") return "full";
-    if (value === 16 || value === 32 || value === 64) return 16;
+    if (value === 16 || value === 32 || value === 64) return value;
     return "none";
   };
   if (perTireArmor) {
@@ -305,14 +303,14 @@ export function buildWindowArmorConfigLua(modelName: string, entries: WindowArmo
       const glassWindowIndex = entry.glassWindowIndex === undefined ? "nil" : String(entry.glassWindowIndex);
       const physicsLod = entry.physicsLod === undefined ? "nil" : String(entry.physicsLod);
       const childIndex = entry.childIndex === undefined ? "nil" : String(entry.childIndex);
-      return `            [${luaString(stableWindowId(entry))}] = { id = ${luaString(stableWindowId(entry))}, mode = ${luaString(mode)}, selectedPreset = ${luaString(String(entry.level))}, hits = ${hits}, maxHits = ${hits}, layers = ${layers}, hitsPerLayer = ${hitsPerLayer}, collision = ${collisionMaterialForWindowArmor(entry.level)}, logicalLayerMaterial = ${entry.level === "full" ? 123 : 122}, nativeGuard = ${luaString(nativeGlassGuardForWindowArmor(entry.level))}, logicalIndex = ${entry.gtaWindowIndex}, nativeIndex = ${nativeIndex}, slot = ${luaString(entry.slot)}, label = ${luaString(entry.label)}, sourceFile = ${luaString(entry.sourceFile || "")}, physicsLod = ${physicsLod}, childIndex = ${childIndex}, groupIndex = ${groupIndex}, glassWindowIndex = ${glassWindowIndex} },`;
+      return `            [${luaString(stableWindowId(entry))}] = { id = ${luaString(stableWindowId(entry))}, mode = ${luaString(mode)}, selectedPreset = ${luaString(String(entry.level))}, hits = ${hits}, maxHits = ${hits}, layers = ${layers}, hitsPerLayer = ${hitsPerLayer}, collision = ${collisionMaterialForWindowArmor(entry.level)}, logicalLayerMaterial = ${collisionMaterialForWindowArmor(entry.level)}, nativeGuard = ${luaString(nativeGlassGuardForWindowArmor(entry.level))}, logicalIndex = ${entry.gtaWindowIndex}, nativeIndex = ${nativeIndex}, slot = ${luaString(entry.slot)}, label = ${luaString(entry.label)}, sourceFile = ${luaString(entry.sourceFile || "")}, physicsLod = ${physicsLod}, childIndex = ${childIndex}, groupIndex = ${groupIndex}, glassWindowIndex = ${glassWindowIndex} },`;
     })
     .join("\n");
   const tiresMode = effectiveTiresMode(perTire);
   return `-- Generated by RageCore Vehicle Editor
--- v14: glass remains 16T (122)/FULL (123); tyre presets are ORIGINAL/16T/FULL.
+-- 16T = 122. 32T/64T = 123 with hit counter (see glass_*.lua). FULL = 123.
 -- Window state is keyed by a stable per-pane ID, never by a generic "front/rear" key.
-AtlasVehicleArmor = {
+RageCoreVehicleArmor = {
     version = 14,
     -- Production default: no per-hit console spam. Set to true manually only
     -- when diagnosing a specific resource/window.
@@ -336,7 +334,7 @@ ${tireConfigRows(perTire)}
 }
 
 export function buildWindowArmorServerLua() {
-  return `-- Generated by RageCore Vehicle Editor v8.27.5
+  return `-- Generated by RageCore Vehicle Editor
 -- Glass is physical YFT-only: 16T=122, FULL=123.
 -- Tyres are deliberately isolated from weaponDamageEvent.
 --
@@ -351,19 +349,18 @@ export function buildWindowArmorServerLua() {
 `;
 }
 
-export function buildWindowArmorClientLua(modelName = "", fullTyresEnabled = true, finite16TyresEnabled = false) {
+export function buildWindowArmorClientLua(modelName = "", fullTyresEnabled = true, finiteTyresEnabled = false) {
   const safeModel = modelName.replace(/[^a-zA-Z0-9_]/g, "");
-  return `-- Generated by RageCore Vehicle Editor v8.27.5
--- Glass durability is YFT-only: 16T=122 / FULL=123.
+  return `-- Generated by RageCore Vehicle Editor
+-- Tyres only. Glass uses the YFT collision and, for 32T/64T, armor/glass_client.lua.
 -- Tyre protection is client-only and never cancels weaponDamageEvent, so a tyre
 -- preset cannot make glass/body damage disappear.
 -- FULL tyres use GTA/FiveM's native anti-burst switches.
--- 16T tyres count actual burst attempts independently per wheel and repair only
--- the first 16 attempts; the following burst is allowed to remain.
+-- Finite tyres count burst attempts per wheel and repair up to the configured hits.
 
 local MODEL_HASH = ${safeModel ? `joaat(${luaString(safeModel)})` : "nil"}
 local FULL_TYRES_ENABLED = ${fullTyresEnabled ? "true" : "false"}
-local FINITE_16_TYRES_ENABLED = ${finite16TyresEnabled ? "true" : "false"}
+local FINITE_TYRES_ENABLED = ${finiteTyresEnabled ? "true" : "false"}
 local STANDARD_TYRES = { 0, 1, 4, 5 }
 local ALL_TYRE_INDICES = { 0, 1, 2, 3, 4, 5, 45, 47 }
 local FINITE_HITS = 16
@@ -372,19 +369,19 @@ local protected = {}
 local finiteState = {}
 
 local function isProtectedVehicle(vehicle)
-    if not FULL_TYRES_ENABLED and not FINITE_16_TYRES_ENABLED then return false end
+    if not FULL_TYRES_ENABLED and not FINITE_TYRES_ENABLED then return false end
     if vehicle == 0 or not DoesEntityExist(vehicle) then return false end
     if MODEL_HASH and MODEL_HASH ~= 0 and GetEntityModel(vehicle) ~= MODEL_HASH then return false end
     return true
 end
 
 local function tyreModeForIndex(tyreIndex)
-    local config = AtlasVehicleArmor and AtlasVehicleArmor.models and MODEL_HASH and AtlasVehicleArmor.models[MODEL_HASH]
+    local config = RageCoreVehicleArmor and RageCoreVehicleArmor.models and MODEL_HASH and RageCoreVehicleArmor.models[MODEL_HASH]
     local tires = config and config.tires
     local def = tires and tires.indices and (tires.indices[tyreIndex] or tires.indices[tostring(tyreIndex)])
     if def and def.mode then return def.mode, math.max(1, math.floor(tonumber(def.hits) or FINITE_HITS)) end
     if FULL_TYRES_ENABLED then return 'full', nil end
-    if FINITE_16_TYRES_ENABLED then return 'finite', FINITE_HITS end
+    if FINITE_TYRES_ENABLED then return 'finite', FINITE_HITS end
     return 'none', nil
 end
 
@@ -444,7 +441,7 @@ end
 local function enforceTyres(vehicle)
     if not isProtectedVehicle(vehicle) then return false end
 
-    if FULL_TYRES_ENABLED and not FINITE_16_TYRES_ENABLED then
+    if FULL_TYRES_ENABLED and not FINITE_TYRES_ENABLED then
         protectFullTyres(vehicle)
         return true
     end
@@ -510,6 +507,122 @@ CreateThread(function()
 
         Wait(active and 0 or 100)
     end
+end)
+`;
+}
+
+export type GlassPane = { index: number; hits: number; min: [number, number, number]; max: [number, number, number] };
+
+function glassPaneRows(panes: GlassPane[]) {
+  const n = (v: number) => v.toFixed(3);
+  return panes.map((p) => "    [" + p.index + "] = { hits = " + p.hits + ", min = vector3(" + p.min.map(n).join(", ") + "), max = vector3(" + p.max.map(n).join(", ") + ") },").join("\n");
+}
+
+/** Shared by client and server: only 32T/64T panes. Boxes are in vehicle space (x right, y forward, z up). */
+export function buildGlassCounterConfigLua(modelName: string, panes: GlassPane[]) {
+  return "-- Vidros 32T e 64T. Gerado pelo RageCore.\nRageCoreGlass = {\n    model = joaat(" + luaString(modelName.replace(/[^a-zA-Z0-9_]/g, "")) + "),\n    panes = {\n" + glassPaneRows(panes).replace(/^/gm, "    ") + "\n    }\n}\n";
+}
+
+export function buildGlassCounterClientLua() {
+  return `-- Conta os tiros que acertam cada vidro 32T/64T. O servidor guarda o total e decide quando quebra.
+local PAD = 0.14
+local cars = {}
+
+local function key(i) return 'ragecoreGlass' .. i end
+
+CreateThread(function()
+    while true do
+        local found = {}
+        for _, v in ipairs(GetGamePool('CVehicle')) do
+            if GetEntityModel(v) == RageCoreGlass.model and NetworkGetEntityIsNetworked(v) then
+                found[#found + 1] = v
+                for i, pane in pairs(RageCoreGlass.panes) do
+                    -- Mantém quebrado para quem chegou depois.
+                    if (Entity(v).state[key(i)] or 0) >= pane.hits and IsVehicleWindowIntact(v, i) then
+                        SmashVehicleWindow(v, i)
+                    end
+                end
+            end
+        end
+        cars = found
+        Wait(#found > 0 and 500 or 1500)
+    end
+end)
+
+local function paneAt(vehicle, coords)
+    local p = GetOffsetFromEntityGivenWorldCoords(vehicle, coords.x, coords.y, coords.z)
+    local best, bestDist
+    for i, pane in pairs(RageCoreGlass.panes) do
+        local a, b = pane.min, pane.max
+        if p.x > a.x - PAD and p.x < b.x + PAD and p.y > a.y - PAD and p.y < b.y + PAD and p.z > a.z - PAD and p.z < b.z + PAD then
+            local d = #(p - (a + b) * 0.5)
+            if not bestDist or d < bestDist then best, bestDist = i, d end
+        end
+    end
+    return best
+end
+
+CreateThread(function()
+    while true do
+        local ped = PlayerPedId()
+        if #cars == 0 or not IsPedArmed(ped, 4) then
+            Wait(200)
+        else
+            local hit, coords = GetPedLastWeaponImpactCoord(ped)
+            if hit then
+                for _, v in ipairs(cars) do
+                    if DoesEntityExist(v) and #(GetEntityCoords(v) - coords) < 8.0 then
+                        local i = paneAt(v, coords)
+                        if i then
+                            TriggerServerEvent('ragecore:glass:hit', NetworkGetNetworkIdFromEntity(v), i)
+                            break
+                        end
+                    end
+                end
+            end
+            Wait(0)
+        end
+    end
+end)
+`;
+}
+
+export function buildGlassCounterServerLua() {
+  return `-- Contador de tiros por vidro. Precisa de OneSync.
+local last = {}
+
+local function key(i) return 'ragecoreGlass' .. i end
+
+RegisterNetEvent('ragecore:glass:hit', function(netId, index)
+    local src = source
+    if type(netId) ~= 'number' or type(index) ~= 'number' then return end
+    local pane = RageCoreGlass.panes[index]
+    if not pane then return end
+
+    -- No máximo 25 impactos por segundo por jogador.
+    local now = GetGameTimer()
+    local l = last[src]
+    if not l or now - l.at > 1000 then l = { at = now, n = 0 } last[src] = l end
+    l.n = l.n + 1
+    if l.n > 25 then return end
+
+    local vehicle = NetworkGetEntityFromNetworkId(netId)
+    if vehicle == 0 or not DoesEntityExist(vehicle) or GetEntityModel(vehicle) ~= RageCoreGlass.model then return end
+    local ped = GetPlayerPed(src)
+    if ped == 0 or #(GetEntityCoords(ped) - GetEntityCoords(vehicle)) > 400.0 then return end
+
+    local state = Entity(vehicle).state
+    local hits = state[key(index)] or 0
+    if hits < pane.hits then state:set(key(index), hits + 1, true) end
+end)
+
+AddEventHandler('playerDropped', function() last[source] = nil end)
+
+-- Chame ao reparar o veículo: exports['nome_do_resource']:resetGlass(vehicle)
+exports('resetGlass', function(vehicle)
+    if not DoesEntityExist(vehicle) then return false end
+    for i in pairs(RageCoreGlass.panes) do Entity(vehicle).state:set(key(i), 0, true) end
+    return true
 end)
 `;
 }

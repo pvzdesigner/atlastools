@@ -9,6 +9,7 @@ import { ToolsHub, type AtlasToolId } from "./tools-hub";
 import { useAtlasLanguage } from "./language-provider";
 import { LEGACY_CLOTHING_TOOL_MODULE, normalizeClothingStudioModule, type ClothingStudioModule } from "@/lib/clothing-studio";
 import { ATLAS_TOOL_CREDIT_COSTS } from "@/lib/plans";
+import { isPanelTool } from "./panel-tools/panel-tools";
 import ThoughtLine from "./react-bits/ThoughtLine/ThoughtLine";
 
 function ToolLoading() {
@@ -32,6 +33,7 @@ const ClothingStudio = dynamic(() => import("./clothing-studio").then(module => 
 const VehicleWorkshop = dynamic(() => import("./vehicle-workshop").then(module => module.VehicleWorkshop), { ssr: false, loading: ToolLoading });
 const TattooCreator = dynamic(() => import("./tattoo-creator").then(module => module.TattooCreator), { ssr: false, loading: ToolLoading });
 const SirenStudio = dynamic(() => import("./siren-studio").then(module => module.SirenStudio), { ssr: false, loading: ToolLoading });
+const PanelTool = dynamic(() => import("./panel-tools/panel-tools").then(module => module.PanelTool), { ssr: false, loading: ToolLoading });
 const AssetLibraryTool = dynamic(() => import("./uploaded-file-library").then(module => module.AssetLibraryTool), { ssr: false, loading: ToolLoading });
 
 export type AtlasAccessUser = {
@@ -174,8 +176,9 @@ export function AtlasWorkspace({ accessUser, clerkEnabled = true, initialTool = 
   let content;
   if (!sessionRestored) content = <ToolLoading/>;
   else if (!tool) content = <ToolsHub user={user} onOpen={openTool} onLogout={logout} onUnlinkLicense={unlinkLicense} creditError={creditError} openingTool={openingTool} clerkEnabled={clerkEnabled}/>;
+  else if (isPanelTool(tool)) content = <PanelTool tool={tool} onBack={back}/>;
   else if (tool === "xray") content = <ResourceXray onBack={back}/>;
-  else if (tool === "vehicle" || tool === "armor") content = <VehicleWorkshop onBack={back}/>;
+  else if (tool === "vehicle" || tool === "armor") content = <VehicleWorkshop onBack={back} start={tool === "armor" ? "armor" : "parts"}/>;
   else if (tool === "weapons") content = <WeaponStudio onBack={back}/>;
   else if (tool === "handlinglab") content = <HandlingLab onBack={back}/>;
   else if (tool === "sirens") content = <SirenStudio onBack={back}/>;

@@ -3649,3 +3649,7 @@ img,svg,canvas{max-width:100%}
 
 .v73-brand-logo{overflow:hidden}
 img[src*="ragecore-logo"]{position:static!important;width:100%!important;height:100%!important;max-width:100%!important;object-fit:contain!important;transform:none!important}
+
+/* Tattoo Creator: "Adicione a primeira tatuagem" abre o seletor de PNG, como no painel. */
+button.tattoo-empty-v2{pointer-events:auto;cursor:pointer;color:var(--text);text-align:left;z-index:4}
+button.tattoo-empty-v2:hover{border-color:#8c909a;background:#1b1c20}

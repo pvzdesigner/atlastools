@@ -17,6 +17,11 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   outputFileTracingRoot: process.cwd(),
+  // 7z-wasm (RAR/7Z) só carrega o módulo "module" do Node quando roda no Node; no navegador esse caminho nunca executa.
+  webpack: (config, { isServer }) => {
+    if (!isServer) config.resolve.fallback = { ...config.resolve.fallback, module: false };
+    return config;
+  },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },

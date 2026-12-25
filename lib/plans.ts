@@ -65,6 +65,22 @@ export const ATLAS_TOOL_CREDIT_COSTS = {
   mapopt: 20,
   vehicleopt: 20,
 
+  // Ferramentas do painel RageCore (Core, Shield e Assets).
+  manifest: 10,
+  luaperf: 10,
+  frameworks: 10,
+  converters: 10,
+  scriptaudit: 10,
+  servercfg: 10,
+  eventguard: 10,
+  escrow: 10,
+  metaarmor: 10,
+  compliance: 10,
+  uvmodel: 10,
+  ytdstudio: 10,
+  rageformats: 10,
+  metaxml: 10,
+
 } as const;
 
 export type AtlasCreditToolId = keyof typeof ATLAS_TOOL_CREDIT_COSTS;
@@ -95,6 +111,20 @@ export const ATLAS_TOOL_MIN_PLAN: Record<AtlasCreditToolId, Exclude<AtlasPlanTie
   optimiser: "free",
   mapopt: "free",
   vehicleopt: "free",
+  manifest: "free",
+  luaperf: "free",
+  frameworks: "free",
+  converters: "free",
+  scriptaudit: "free",
+  servercfg: "free",
+  eventguard: "free",
+  escrow: "free",
+  metaarmor: "free",
+  compliance: "free",
+  uvmodel: "free",
+  ytdstudio: "free",
+  rageformats: "free",
+  metaxml: "free",
 };
 
 /** Packs são top-ups. Ficam na wallet do Discord e não expiram; exigem uma key ativa para serem usados. */

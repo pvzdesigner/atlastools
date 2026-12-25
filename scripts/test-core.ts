@@ -55,8 +55,8 @@ function testPlans() {
 }
 
 function testProductRestructure() {
-  check(normalizeClothingStudioModule("clothing-textures") === "catalog", "Alias antigo de Clothing Textures não foi retirado do editor de roupa.");
-  check(normalizeClothingStudioModule("texture") === "catalog" && normalizeClothingStudioModule("ped") === "catalog", "Módulos antigos de textura/Ped ainda aparecem no Clothing Studio.");
+  check(normalizeClothingStudioModule("clothing-textures") === "paint", "Alias de Clothing Textures não abre Pintar roupa.");
+  check(normalizeClothingStudioModule("texture") === "paint" && normalizeClothingStudioModule("ped") === "catalog", "Pintar roupa ou Ped antigo não foram mapeados como esperado.");
   check(normalizeClothingStudioModule("ped-editor") === "catalog", "Alias antigo de Ped Editor não foi retirado do Clothing Studio.");
   check(normalizeClothingStudioModule("clothing-pack-builder") === "pack", "Alias do Pack Builder não migrou para Pack Builder.");
   const migrated = migrateClothingProject("pedstudio", { projectName: "Legacy ped" });

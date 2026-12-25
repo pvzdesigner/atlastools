@@ -10,7 +10,7 @@ const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://atlastools.vercel.app"),
+  metadataBase: new URL("https://ragecoretools.vercel.app"),
   title: "RageCore | Ferramentas para FiveM, UV Map e Assets",
   description:
     "Suíte online para criadores de FiveM editarem UV Maps, texturas, veículos, roupas, tatuagens, props e outros assets com preview 3D e exportação.",

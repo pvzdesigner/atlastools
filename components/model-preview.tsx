@@ -6,13 +6,14 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { decodeTexture } from "@/lib/rage/texture";
 import type { ParsedMesh, ParsedTexture } from "@/lib/rage/types";
 import { resolveMeshTexture, textureKey, type TextureDomain } from "@/lib/rage/texture-target";
+import { hasVehicleGlassShader } from "@/lib/vehicle/glass-panes";
 import { pedTextureSlotsForMesh } from "@/lib/ped-studio/texture-binding";
 
-const MATERIAL_COLORS = [0xff6846, 0xe7e6df, 0x86a7a1, 0xd3ad68, 0x8f8dff, 0x6f797f];
+const MATERIAL_COLORS = [0xd6d4cf, 0xe6e4de, 0x9a9ea9, 0xd6d4cf, 0xd6d4cf, 0x707583];
 
 function vehicleSurfaceHint(mesh: ParsedMesh) {
   const text = `${mesh.name} ${mesh.drawableName} ${mesh.materialName} ${mesh.textureName || ""} ${(mesh.textureNames || []).join(" ")}`.toLowerCase();
-  const isGlass = /(glass|window|windscreen|windshield|parabrisa|vidro)/.test(text);
+  const isGlass = /(glass|window|windscreen|windshield|parabrisa|vidro)/.test(text) || hasVehicleGlassShader(mesh);
   const isWheel = /(wheel|rim|roda|caliper|brake|freio|hub)/.test(text);
   const isTire = /(tire|tyre|pneu)/.test(text);
   const isBody = /(body|shell|door|hood|bonnet|roof|bumper|fender|trunk|quarter|carroceria|porta|cap[oô]|teto|lateral|para-?choque)/.test(text);
@@ -43,10 +44,12 @@ export type ModelPreviewCameraMemory = {
   lastCommandId: number;
 };
 
-export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorVisuals, selectedFaces, hiddenIds, onPick, neutral = false, blenderSolid = false, framing = "default", wireframe = false, textureOverrides, uvOverrides, liveTextureCanvas, liveTextureName, liveTextureCanvases, liveTextureMeshIds, liveTextureFlipY = true, liveTextureUnlit = false, liveTextureRevision, textureDomain, autoRotate = false, xray = false, showGrid = true, showBoundingBoxes = false, showPivots = false, cameraCommand, cameraMemory, viewportQuality = "balanced", maxFps = 60, ambient = 1, showroom = false, mannequin = false, handReference = false, paintOn3d = false, onSurfaceUv, selectionTint = true }: { meshes: ParsedMesh[]; textures: ParsedTexture[]; selectedIds?: Set<string>; armoredIds?: Set<string>; armorVisuals?: Record<string, "original" | "light" | "dark">; selectedFaces?: Record<string, number[]>; hiddenIds?: Set<string>; onPick?: (id: string, hit?: ModelPreviewPick) => void; neutral?: boolean; blenderSolid?: boolean; framing?: "default" | "vehicle" | "ped"; wireframe?: boolean; textureOverrides?: Record<string, TextureOverride>; uvOverrides?: Record<string, Float32Array>; liveTextureCanvas?: HTMLCanvasElement | null; liveTextureName?: string; liveTextureCanvases?: Record<string, HTMLCanvasElement>; liveTextureMeshIds?: Set<string>; liveTextureFlipY?: boolean; liveTextureUnlit?: boolean; liveTextureRevision?: number; textureDomain?: TextureDomain; autoRotate?: boolean; xray?: boolean; showGrid?: boolean; showBoundingBoxes?: boolean; showPivots?: boolean; cameraCommand?: ModelPreviewCommand; cameraMemory?: MutableRefObject<ModelPreviewCameraMemory | null>; viewportQuality?: ViewportQuality; maxFps?: 30 | 60 | 0; ambient?: number; showroom?: boolean; mannequin?: boolean; handReference?: boolean; paintOn3d?: boolean; onSurfaceUv?: (u: number, v: number, phase: "start" | "move" | "end", meshId?: string) => void; selectionTint?: boolean }) {
+export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorVisuals, selectedFaces, selectedFacesColor = 0xf2f0ea, removedFaces, tintFaces, hiddenIds, onPick, pickFirst, neutral = false, blenderSolid = false, framing = "default", wireframe = false, textureOverrides, uvOverrides, liveTextureCanvas, liveTextureName, liveTextureCanvases, liveTextureMeshIds, liveTextureFlipY = true, liveTextureUnlit = false, liveTextureRevision, textureDomain, autoRotate = false, xray = false, showGrid = true, showBoundingBoxes = false, showPivots = false, cameraCommand, cameraMemory, viewportQuality = "balanced", maxFps = 60, ambient = 1, showroom = false, mannequin = false, handReference = false, paintOn3d = false, onSurfaceUv, selectionTint = true }: { meshes: ParsedMesh[]; textures: ParsedTexture[]; selectedIds?: Set<string>; armoredIds?: Set<string>; armorVisuals?: Record<string, "original" | "light" | "dark">; selectedFaces?: Record<string, number[]>; selectedFacesColor?: number; removedFaces?: Record<string, number[]>; tintFaces?: Record<string, number[]>; hiddenIds?: Set<string>; onPick?: (id: string, hit?: ModelPreviewPick) => void; pickFirst?: (id: string, faceIndex: number) => boolean; neutral?: boolean; blenderSolid?: boolean; framing?: "default" | "vehicle" | "ped"; wireframe?: boolean; textureOverrides?: Record<string, TextureOverride>; uvOverrides?: Record<string, Float32Array>; liveTextureCanvas?: HTMLCanvasElement | null; liveTextureName?: string; liveTextureCanvases?: Record<string, HTMLCanvasElement>; liveTextureMeshIds?: Set<string>; liveTextureFlipY?: boolean; liveTextureUnlit?: boolean; liveTextureRevision?: number; textureDomain?: TextureDomain; autoRotate?: boolean; xray?: boolean; showGrid?: boolean; showBoundingBoxes?: boolean; showPivots?: boolean; cameraCommand?: ModelPreviewCommand; cameraMemory?: MutableRefObject<ModelPreviewCameraMemory | null>; viewportQuality?: ViewportQuality; maxFps?: 30 | 60 | 0; ambient?: number; showroom?: boolean; mannequin?: boolean; handReference?: boolean; paintOn3d?: boolean; onSurfaceUv?: (u: number, v: number, phase: "start" | "move" | "end", meshId?: string) => void; selectionTint?: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const meshObjectsRef = useRef(new Map<string, THREE.Mesh>());
   const onPickRef = useRef(onPick);
+  const pickFirstRef = useRef(pickFirst);
+  pickFirstRef.current = pickFirst;
   const paintOn3dRef = useRef(paintOn3d);
   const onSurfaceUvRef = useRef(onSurfaceUv);
   const liveCanvasTexturesRef = useRef<THREE.CanvasTexture[]>([]);
@@ -117,7 +120,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
 
     const scene = new THREE.Scene();
     sceneRef.current = scene;
-    if (blenderSolid) scene.background = new THREE.Color(0x2b2d30);
+    if (blenderSolid) scene.background = new THREE.Color(0x2a2c31);
     const camera = new THREE.PerspectiveCamera(36, 1, 0.001, 10000);
     const renderer = new THREE.WebGLRenderer({ antialias: viewportQuality !== "performance", alpha: !blenderSolid, powerPreference: "high-performance" });
     const qualityRatio = viewportQuality === "performance" ? 1 : viewportQuality === "high" ? 2 : 1.5;
@@ -133,14 +136,14 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     controls.dampingFactor = 0.07;
     controls.screenSpacePanning = true;
 
-    scene.add(new THREE.HemisphereLight(0xffffff, blenderSolid ? 0x4a4d52 : showroom ? 0x111820 : 0x1a2026, (blenderSolid ? 2.0 : showroom ? 2.45 : 2.85) * Math.max(0.15, ambient)));
-    const key = new THREE.DirectionalLight(0xffffff, blenderSolid ? 2.5 : showroom ? 3.45 : 3.9);
+    scene.add(new THREE.HemisphereLight(0xfffdf7, blenderSolid ? 0x484b54 : showroom ? 0x161719 : 0x1d1f22, (blenderSolid ? 2.0 : showroom ? 2.45 : 2.85) * Math.max(0.15, ambient)));
+    const key = new THREE.DirectionalLight(0xfffdf7, blenderSolid ? 2.5 : showroom ? 3.45 : 3.9);
     key.position.set(3, 5, 4);
     scene.add(key);
-    const fill = new THREE.DirectionalLight(showroom ? 0xd8e5ff : 0xbcd2ff, blenderSolid ? 1.0 : showroom ? 1.75 : 1.55);
+    const fill = new THREE.DirectionalLight(showroom ? 0xe4e2dd : 0xd1cfca, blenderSolid ? 1.0 : showroom ? 1.75 : 1.55);
     fill.position.set(-2.5, 3, 2.5);
     scene.add(fill);
-    const rim = new THREE.DirectionalLight(blenderSolid ? 0xdfe5ec : 0xff704f, blenderSolid ? 1.25 : showroom ? 1.65 : 2.35);
+    const rim = new THREE.DirectionalLight(blenderSolid ? 0xe4e2dd : 0xd6d4cf, blenderSolid ? 1.25 : showroom ? 1.65 : 2.35);
     rim.position.set(-4, 1, -3);
     scene.add(rim);
 
@@ -259,16 +262,16 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       const specularMap = textureDomain === "ped" && !neutral && !blenderSolid ? findTexture(pedSlots?.specular?.name, "linear") : undefined;
       const surface = textureDomain === "vehicle" ? vehicleSurfaceHint(mesh) : { isGlass: false, isWheel: false, isTire: false, isBody: false };
       const mapLooksPlaceholder = diffuseSource ? (diffuseSource.width <= 16 || diffuseSource.height <= 16 || /(^blank$|placeholder|dummy|default)/i.test(diffuseSource.name)) : false;
-      const baseColor = blenderSolid ? 0x969ba1 : neutral ? 0xaeb5bf : (map && !mapLooksPlaceholder ? 0xffffff : MATERIAL_COLORS[index % MATERIAL_COLORS.length]);
+      const baseColor = blenderSolid ? 0x9599a4 : neutral ? 0xaeb2bf : (map && !mapLooksPlaceholder ? 0xfffdf7 : MATERIAL_COLORS[index % MATERIAL_COLORS.length]);
       const material = referencesLive && liveTextureUnlit && map
-        ? new THREE.MeshBasicMaterial({ color: 0xffffff, map, side: textureDomain === "ped" ? THREE.FrontSide : THREE.DoubleSide, wireframe, transparent: xray, opacity: xray ? 0.34 : 1, depthWrite: !xray })
+        ? new THREE.MeshBasicMaterial({ color: 0xfffdf7, map, side: textureDomain === "ped" ? THREE.FrontSide : THREE.DoubleSide, wireframe, transparent: xray, opacity: xray ? 0.34 : 1, depthWrite: !xray })
         : textureDomain === "ped"
           ? new THREE.MeshPhongMaterial({
               color: baseColor,
               map: map || null,
               normalMap: normalMap || null,
               specularMap: specularMap || null,
-              specular: specularMap ? new THREE.Color(0xffffff) : new THREE.Color(0x303030),
+              specular: specularMap ? new THREE.Color(0xfffdf7) : new THREE.Color(0x2d2f35),
               shininess: specularMap ? 58 : 22,
               side: THREE.FrontSide,
               wireframe,
@@ -278,7 +281,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
             })
           : surface.isGlass
             ? new THREE.MeshPhysicalMaterial({
-                color: map && !mapLooksPlaceholder ? 0xffffff : 0xc9d4dc,
+                color: map && !mapLooksPlaceholder ? 0xfffdf7 : 0xd2d1cb,
                 map: mapLooksPlaceholder ? null : (map || null),
                 metalness: 0,
                 roughness: 0.12,
@@ -293,7 +296,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
               })
             : surface.isTire
               ? new THREE.MeshStandardMaterial({
-                  color: 0x181b1f,
+                  color: 0x191a1d,
                   map: null,
                   metalness: 0.06,
                   roughness: 0.92,
@@ -305,7 +308,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
                 })
               : surface.isWheel
                 ? new THREE.MeshStandardMaterial({
-                    color: 0x9ba3aa,
+                    color: 0x9ca0ac,
                     map: mapLooksPlaceholder ? null : (map || null),
                     metalness: 0.86,
                     roughness: 0.28,
@@ -367,7 +370,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     scene.add(group);
 
     if (mannequin) {
-      const mat = new THREE.MeshStandardMaterial({ color: 0x5f6970, transparent: true, opacity: 0.24, roughness: 1, depthWrite: false });
+      const mat = new THREE.MeshStandardMaterial({ color: 0x616572, transparent: true, opacity: 0.24, roughness: 1, depthWrite: false });
       const mannequinGroup = new THREE.Group();
       const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.62, 5, 12), mat); torso.position.y = 1.18; torso.scale.x = 1.38; mannequinGroup.add(torso);
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 14), mat); head.position.y = 1.78; mannequinGroup.add(head);
@@ -384,7 +387,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     const size = bounds.getSize(new THREE.Vector3());
     if (handReference) {
       const span = Math.max(size.x, size.y, size.z, 0.4);
-      const skin = new THREE.MeshStandardMaterial({ color: 0xb67f67, transparent: true, opacity: 0.32, roughness: 1, depthWrite: false });
+      const skin = new THREE.MeshStandardMaterial({ color: 0xd6d4cf, transparent: true, opacity: 0.32, roughness: 1, depthWrite: false });
       const hands = new THREE.Group();
       for (const side of [-1, 1]) {
         const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(span * 0.045, span * 0.32, 4, 8), skin);
@@ -411,7 +414,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     controls.update();
     const initialPosition = camera.position.clone();
 
-    const grid = new THREE.GridHelper(sceneRadius, 18, blenderSolid ? 0x666b70 : 0x3c4144, blenderSolid ? 0x414449 : 0x262a2d);
+    const grid = new THREE.GridHelper(sceneRadius, 18, blenderSolid ? 0x646875 : 0x3c3f47, blenderSolid ? 0x40424a : 0x27292e);
     grid.position.y = -Math.max(size.y / 2, 0.01);
     grid.visible = showGrid;
     scene.add(grid);
@@ -419,17 +422,25 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    let pressedAt: [number, number] | null = null;
+    const rememberPress = (event: PointerEvent) => { pressedAt = [event.clientX, event.clientY]; };
     const handlePick = (event: PointerEvent) => {
       if (paintOn3dRef.current || !onPickRef.current) return;
+      // Turning the camera also ends in a click. Only a still press picks something.
+      if (pressedAt && Math.hypot(event.clientX - pressedAt[0], event.clientY - pressedAt[1]) > 6) return;
       const rect = renderer.domElement.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hit = raycaster.intersectObjects(raycastMeshes.filter((item) => item.visible), false)[0];
+      const hits = raycaster.intersectObjects(raycastMeshes.filter((item) => item.visible), false);
+      // A wiper, a trim or an inner layer right in front of the wanted surface must not steal the click.
+      const wanted = pickFirstRef.current && hits.find((item) => item.distance - hits[0].distance < 0.25 && typeof item.faceIndex === "number" && pickFirstRef.current!(item.object.userData.meshId, item.faceIndex));
+      const hit = wanted || hits[0];
       const id = hit?.object.userData.meshId;
       if (typeof id === "string") onPickRef.current?.(id, { faceIndex: typeof hit?.faceIndex === "number" ? hit.faceIndex : undefined, additive: event.ctrlKey || event.metaKey, range: event.shiftKey });
     };
+    renderer.domElement.addEventListener("pointerdown", rememberPress, true);
     renderer.domElement.addEventListener("click", handlePick);
 
     let drawingOnSurface = false;
@@ -522,6 +533,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       observer.disconnect();
       visibilityObserver?.disconnect();
       controls.dispose();
+      renderer.domElement.removeEventListener("pointerdown", rememberPress, true);
       renderer.domElement.removeEventListener("click", handlePick);
       renderer.domElement.removeEventListener("pointerdown", surfaceDown, true);
       renderer.domElement.removeEventListener("pointermove", surfaceMove, true);
@@ -621,11 +633,11 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       const selected = (selectedIds?.has(id) ?? false) && selectionTint;
       const armored = armoredIds?.has(id) ?? false;
       const armorVisual = armorVisuals?.[id] ?? (armored ? "original" : undefined);
-      const baseColor = Number(object.userData.baseColor ?? 0xffffff);
-      const armoredColor = armorVisual === "dark" ? 0x355b59 : armorVisual === "light" ? 0x9bd8d0 : baseColor;
-      material.color.setHex(selected ? (blenderSolid ? 0xff8a63 : neutral ? 0xa8d0ff : 0xff8a6e) : armoredColor);
+      const baseColor = Number(object.userData.baseColor ?? 0xfffdf7);
+      const armoredColor = armorVisual === "dark" ? 0x4e515b : armorVisual === "light" ? 0xcac9c4 : baseColor;
+      material.color.setHex(selected ? (blenderSolid ? 0xd6d4cf : neutral ? 0xcbc9c4 : 0xd6d4cf) : armoredColor);
       if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshPhongMaterial) {
-        material.emissive.setHex(selected ? (blenderSolid ? 0x3a1408 : neutral ? 0x18314b : 0x3a1008) : armorVisual ? 0x12372f : 0x000000);
+        material.emissive.setHex(selected ? (blenderSolid ? 0x1a1b1e : neutral ? 0x2b2d32 : 0x17181b) : armorVisual ? 0x2c2e33 : 0x000000);
         material.emissiveIntensity = selected ? (blenderSolid ? 0.7 : neutral ? 0.42 : 0.85) : armorVisual ? (armorVisual === "original" ? 0.12 : 0.3) : 0;
       }
       material.needsUpdate = true;
@@ -643,7 +655,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     selectedIds.forEach((id) => {
       const base = meshObjectsRef.current.get(id);
       if (!base || !base.visible) return;
-      const material = new THREE.MeshBasicMaterial({ color: 0xff6846, side: THREE.BackSide, transparent: true, opacity: 0.85, depthWrite: false });
+      const material = new THREE.MeshBasicMaterial({ color: 0xd6d4cf, side: THREE.BackSide, transparent: true, opacity: 0.85, depthWrite: false });
       const outline = new THREE.Mesh(base.geometry, material);
       outline.scale.setScalar(1.006);
       outline.renderOrder = 18;
@@ -671,7 +683,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
     meshObjectsRef.current.forEach((object, id) => {
       if (!object.visible || (selectedIds?.size && !selectedIds.has(id))) return;
       if (showBoundingBoxes) {
-        const helper = new THREE.BoxHelper(object, selectedIds?.has(id) ? 0xff8a6e : 0x53616a);
+        const helper = new THREE.BoxHelper(object, selectedIds?.has(id) ? 0xd6d4cf : 0x595d68);
         helper.raycast = () => undefined;
         scene.add(helper); viewportHelpersRef.current.push(helper);
       }
@@ -741,9 +753,20 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       else overlay.material.dispose();
     }
     selectionOverlaysRef.current = [];
-    if (!selectedFaces) return;
+    // Removed islands collapse to a point: they stop drawing and stop taking clicks, and face numbers stay the same.
+    for (const [meshId, base] of meshObjectsRef.current) {
+      const index = base.geometry.index; if (!index) continue;
+      const faces = removedFaces?.[meshId], kept = base.userData.fullIndex as ArrayLike<number> | undefined;
+      if (!faces?.length && !kept) continue;
+      const full = kept || (base.userData.fullIndex = index.array.slice());
+      const next = Uint32Array.from(full);
+      for (const face of faces || []) { next[face * 3 + 1] = next[face * 3]; next[face * 3 + 2] = next[face * 3]; }
+      base.geometry.setIndex(new THREE.BufferAttribute(next, 1));
+    }
+    const layers = [...Object.entries(tintFaces || {}).map((e) => [...e, 0x46484d] as const), ...Object.entries(selectedFaces || {}).map((e) => [...e, selectedFacesColor] as const)];
+    if (!layers.length) return;
 
-    for (const [meshId, faces] of Object.entries(selectedFaces)) {
+    for (const [meshId, faces, color] of layers) {
       if (!faces?.length || selectedIds?.has(meshId)) continue;
       const base = meshObjectsRef.current.get(meshId);
       if (!base) continue;
@@ -769,9 +792,10 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.BufferAttribute(offset === vertices.length ? vertices : vertices.slice(0, offset), 3));
       const material = new THREE.MeshBasicMaterial({
-        color: 0xff6846,
+        color,
+        toneMapped: false,
         transparent: true,
-        opacity: 0.66,
+        opacity: 0.85,
         side: THREE.DoubleSide,
         depthWrite: false,
         polygonOffset: true,
@@ -794,7 +818,7 @@ export function ModelPreview({ meshes, textures, selectedIds, armoredIds, armorV
       }
       selectionOverlaysRef.current = [];
     };
-  }, [selectedFaces, selectedIds]);
+  }, [selectedFaces, selectedFacesColor, removedFaces, tintFaces, selectedIds, meshes]);
 
   return <div className="model-preview" ref={containerRef} aria-label="Prévia 3D do modelo" />;
 }

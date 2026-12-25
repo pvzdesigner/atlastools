@@ -23,7 +23,7 @@ export type VehicleWindowSlot =
   | "middle_right";
 
 export type VehicleWheelSlot = "front_left" | "front_right" | "rear_left" | "rear_right" | "unknown";
-export type WindowArmorLevel = 16 | "full";
+export type WindowArmorLevel = 16 | 32 | 64 | "full";
 export type ArmorGlassVisual = "original" | "light" | "dark";
 export type TireArmorLevel = "none" | 16 | 32 | 64 | "full";
 export type VehicleTireSlot = "front_left" | "front_right" | "rear_left" | "rear_right";
@@ -104,6 +104,10 @@ export type WindowArmorEntry = {
   /** Exact Fragment physics binding. Different panes must not silently share these. */
   groupIndex?: number;
   glassWindowIndex?: number;
+  /** The collision was paired by place or by hand, so the YFT itself does not flag it as glass. */
+  manualOverride?: boolean;
+  /** Other windows use this same collision, so the strongest level among them goes to the YFT. */
+  sharedCollision?: boolean;
   label: string;
   level: WindowArmorLevel;
   visual: ArmorGlassVisual;

@@ -35,6 +35,20 @@ const tools: Tool[] = [
   { id: "doctor", title: "Resource Doctor", description: "Encontre manifest ausente, META não declarado, pares quebrados e arquivos pesados.", status: "LIVE", icon: "doctor", section: "shield", tags: ["REPAIR", "SCAN"] },
   { id: "builder", title: "Resource Builder", description: "Transforme arquivos soltos, ZIPs ou pastas em uma estrutura limpa com fxmanifest.", status: "LIVE", icon: "package", section: "core", tags: ["BUILD", "FXMANIFEST"] },
   { id: "optimiser", title: "RageCore Optimiser", description: "Um único optimizador para veículos, mapas/MLOs e resources, com ações conservadoras e relatório.", status: "LIVE", icon: "zap", section: "core", tags: ["CAR", "MAP", "MEMORY"] },
+  { id: "manifest", title: "Manifest", description: "Gere o fxmanifest.lua a partir da pasta, confira um existente ou baixe um resource base.", status: "NEW", icon: "package", section: "core", tags: ["FXMANIFEST"] },
+  { id: "luaperf", title: "Desempenho Lua", description: "Encontre loops por quadro, natives pesadas e eventos em excesso. Lê também o resmon.", status: "NEW", icon: "zap", section: "core", tags: ["LUA", "RESMON"] },
+  { id: "frameworks", title: "Frameworks", description: "QBCore, Qbox, ESX, vRP e Creative lado a lado, com bridge automática.", status: "NEW", icon: "grid", section: "core", tags: ["BRIDGE", "FRAMEWORK"] },
+  { id: "converters", title: "Conversores", description: "Hash joaat, coordenadas em cinco formatos e tempo em milissegundos.", status: "NEW", icon: "grid", section: "core", tags: ["JOAAT", "COORDS"] },
+  { id: "scriptaudit", title: "Auditor de scripts", description: "Ache triggers abertos, SQL injection, webhooks e backdoors. Baixe a versão blindada.", status: "NEW", icon: "doctor", section: "shield", tags: ["LUA", "BACKDOOR"] },
+  { id: "servercfg", title: "Servidor", description: "Gere o server.cfg blindado, confira o atual e revise o txAdmin.", status: "NEW", icon: "package", section: "shield", tags: ["SERVER.CFG", "TXADMIN"] },
+  { id: "eventguard", title: "Anticheat de eventos", description: "Resource pronto contra explosões, armas, entidades e tarefas forjadas.", status: "NEW", icon: "doctor", section: "shield", tags: ["ANTICHEAT", "EVENTOS"] },
+  { id: "escrow", title: "Escrow e anti-dump", description: "Decida o que fica editável e baixe o pacote pronto para o portal do Cfx.re.", status: "NEW", icon: "archive", section: "shield", tags: ["ESCROW", "ANTI-DUMP"] },
+  { id: "metaarmor", title: "Blindagem por META", description: "Resistência no handling.meta e flags de vidro no vehicles.meta.", status: "NEW", icon: "car", section: "shield", tags: ["HANDLING", "VEHICLES.META"] },
+  { id: "compliance", title: "Regras do Cfx.re", description: "Marcas reais, mecânicas proibidas e pagamento fora da Tebex.", status: "NEW", icon: "grid", section: "shield", tags: ["CFX", "REGRAS"] },
+  { id: "uvmodel", title: "UV e modelo", description: "Mapa UV, modelo 3D com textura, ajuste de UV e exportação em PNG e OBJ.", status: "NEW", icon: "box", section: "assets", tags: ["UV", "OBJ", "PNG"] },
+  { id: "ytdstudio", title: "YTD Studio", description: "Extraia, troque e reduza texturas, com a memória de streaming ao vivo.", status: "NEW", icon: "image", section: "assets", tags: ["YTD", "STREAMING"] },
+  { id: "rageformats", title: "Formatos RAGE", description: "Tipo, edição, memória e integridade de qualquer arquivo do jogo.", status: "NEW", icon: "box", section: "assets", tags: ["RSC7", "FORMATO"] },
+  { id: "metaxml", title: "META e XML", description: "Valide com a linha exata do erro, formate e descubra o data_file.", status: "NEW", icon: "grid", section: "core", tags: ["META", "XML"] },
  ];
 
 const toolDescriptionsEn: Partial<Record<AtlasToolId, string>> = {

@@ -15,7 +15,7 @@
     "test:ped": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-ped-studio.ts",
     "security:scan": "node scripts/security-scan.mjs",
     "security:audit": "npm run security:scan && npm audit --omit=dev --audit-level=high",
-    "prebuild": "node scripts/restore-brand-assets.mjs && npm run security:scan",
+    "prebuild": "node scripts/restore-brand-assets.mjs && node scripts/copy-7z-wasm.mjs && npm run security:scan",
     "test:pedtextures": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-ped-textures.ts",
     "test:developer": "node --require ./scripts/node-userinfo-shim.cjs --import tsx scripts/test-developer-suite.ts",
     "test:ui": "node scripts/ui-regression-check.mjs",
@@ -33,6 +33,7 @@
   },
   "dependencies": {
     "@clerk/nextjs": "7.8.0",
+    "7z-wasm": "^1.2.0",
     "fflate": "^0.8.2",
     "gsap": "^3.13.0",
     "jose": "^6.2.10",
@@ -41,11 +42,11 @@
     "motion": "^12.23.12",
     "next": "16.3.2",
     "ogl": "^1.0.11",
+    "postgres": "^3.4.7",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "three": "^0.180.0",
-    "tweetnacl": "^1.0.3",
-    "postgres": "^3.4.7"
+    "tweetnacl": "^1.0.3"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
